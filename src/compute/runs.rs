@@ -78,6 +78,18 @@ impl Runs {
             Self::Many(runs) => Box::new(runs.values()),
         }
     }
+    /// The first tick of each run.
+    pub fn starts(&self) -> Box<dyn Iterator<Item = u64> + '_> {
+        match self {
+            Self::Few(runs) => Box::new(runs.iter().map(|(start, _)| *start)),
+            Self::Many(runs) => Box::new(runs.keys().copied()),
+        }
+    }
+    /// Where the first run starts and where it ends, if another one follows.
+    pub fn first_ends(&self) -> Option<(u64, u64)> {
+        let mut starts = self.starts();
+        starts.next().zip(starts.next())
+    }
     /// The run that a tick belongs to and all that follow, with their first ticks.
     #[cfg(feature = "sqlite")]
     pub fn from(&self, tick: u64) -> Box<dyn Iterator<Item = (u64, &Held)> + '_> {

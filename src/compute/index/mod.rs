@@ -43,7 +43,7 @@ use std::collections::HashSet;
 /// those of the graph, and retain its pin.
 ///
 /// If one is lost, opening asks about every occurrence again, and no answer changes. A
-/// session that runs with it and reads it on use is refused with [`Error::Missing`], until
+/// session that runs with it and reads it on use is refused with [`Error::Incomplete`], until
 /// it is opened again.
 #[derive(Clone, Debug)]
 pub struct Index {

@@ -30,7 +30,16 @@ class Invalid(Refused):
 
 
 class Missing(Refused):
-    """Something required is not there."""
+    """What was asked for is not there."""
+
+
+class Incomplete(Refused):
+    """The store lacks something that a graph or a session names. This says nothing
+    about whether what was asked for exists."""
+
+
+class Lost(Refused):
+    """A result was let go or lost. It existed, and `Session.settle` brings it back."""
 
 
 class Absent(Missing):
@@ -123,6 +132,16 @@ class OutOfBudget(Refused):
     """The change would need more than its budget."""
 
 
+class NoProgress(Refused):
+    """A limit is too small for the next step alone, so the same call without a larger
+    limit would do the same work for nothing. The message says how much the step needs.
+    `tick` is where it stands, or None."""
+
+    def __init__(self, details):
+        super().__init__(details)
+        self.tick = details.get("tick")
+
+
 class Stopped(Refused):
     """`Session.stop` ended the change."""
 
@@ -172,8 +191,9 @@ KINDS = {
     "absent": Absent, "budget": OutOfBudget, "busy": Busy, "closed": Closed,
     "committed": Committed, "conflict": Conflict, "contract": OtherContract, "cycle": Cycle,
     "damaged": Damaged, "database": DatabaseFailed, "file": FileFailed,
-    "file_exists": FileExists, "foreign": Foreign, "format": WrongFormat, "invalid": Invalid,
-    "limit": LimitExceeded, "missing": Missing, "no_file": NoFile, "operation": OperationRefused,
+    "file_exists": FileExists, "foreign": Foreign, "format": WrongFormat,
+    "incomplete": Incomplete, "invalid": Invalid, "limit": LimitExceeded, "lost": Lost,
+    "missing": Missing, "no_file": NoFile, "no_progress": NoProgress, "operation": OperationRefused,
     "operations": TooManyOperations, "other": Refused, "other_graph": OtherGraph,
     "panicked": Panicked, "request": BadRequest, "stale": Stale, "stopped": Stopped,
     "stranded": Stranded, "unpublished": Unpublished, "unread": Unread, "unsupported": Unsupported}

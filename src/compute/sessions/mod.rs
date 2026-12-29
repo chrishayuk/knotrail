@@ -7,28 +7,40 @@
 #[cfg(test)]
 mod again;
 #[cfg(test)]
+mod alone;
+mod based;
+mod corrected;
+#[cfg(test)]
 mod meanwhile;
 mod open;
 mod refused;
+mod reread;
 
+pub use corrected::{Corrected, Origin, Uncorrected};
 pub use refused::Unopened;
+use reread::Reader;
 
 use super::{
-    log::tables::{self, Failed, Gate, Ledger, SessionRow, Start},
-    memo::Recall,
-    timeline::Kept,
-    Checkpoint, Codec, Evolution, Evolve, Index, Log, Operations, Session, Subject,
+    bases::Looked,
+    evidence::{Filed, Filing, Reread},
+    log::tables::{
+        self, Failed, Gate, Heard, Ledger, Limit, Listener, Parents, Put, SessionRow, Start,
+    },
+    memo::{Recall, Recalled},
+    unwind::concluded,
+    Checkpoint, Codec, Evolution, Evolve, Index, Log, Operations, Session, Subject, Unread,
 };
 use crate::{
-    ordered2::{sessions, Commit, Failure, Repository},
+    ordered2::{seen::Seen, sessions, Commit, Failure, Repository},
     Error, Pin,
 };
-use rusqlite::Connection;
+use rusqlite::Transaction;
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
+    fmt::Write,
     sync::{
         atomic::{AtomicU64, Ordering},
-        Mutex, MutexGuard, PoisonError,
+        Arc, Mutex, MutexGuard, PoisonError,
     },
 };
 
@@ -61,8 +73,8 @@ pub struct Sessions<C> {
     copy: Pin,
     /// Finds results by cause while the caller writes. None for a repository in
     /// memory, which has no second connection.
-    reader: Option<Mutex<Connection>>,
-    codec: C,
+    reader: Option<Arc<Mutex<Listener>>>,
+    codec: Arc<C>,
     /// The most bytes of everything derived, for all sessions together.
     capacity: u64,
     /// The most bytes that a save may write.
@@ -73,11 +85,13 @@ pub struct Sessions<C> {
     #[cfg(test)]
     during: Mutex<Option<again::During>>,
 }
+/// What the session has to be told once a save is certain.
+type Stored<V> = (super::Saved, Option<Filing<V>>);
 /// Every write is a transaction, so a panic elsewhere leaves nothing torn.
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
-impl<C: Codec> Sessions<C> {
+impl<C: Codec + 'static> Sessions<C> {
     /// Save sessions in this repository, and let their results take at most this
     /// many bytes. That covers the rows that say where each holds. What a session
     /// was told is kept in full and does not count.
@@ -114,8 +128,10 @@ impl<C: Codec> Sessions<C> {
         }
         Ok(Self {
             copy: repository.copy(),
-            reader: repository.reader()?.map(Mutex::new),
-            codec,
+            reader: repository
+                .reader()?
+                .map(|db| Arc::new(Mutex::new(Listener::new(db)))),
+            codec: Arc::new(codec),
             capacity,
             most: u64::MAX,
             changed: Mutex::default(),
@@ -161,7 +177,7 @@ impl<C: Codec> Sessions<C> {
     /// this is refused as [`Failed::File`] and changes nothing.
     pub fn forget_results(&self, repository: &mut Repository) -> Result<(), Failed> {
         self.belongs(repository)?;
-        let done = repository.save_with(&[], (&[], Failed::Unpublished), None, |tx| {
+        let done = repository.save_with(&[], (&[], Failed::Unpublished), (None, None), |tx| {
             tables::guarded(tx, Start::Forget, |_| Ok(()))
         });
         done.map_err(|failed| self.explain(repository, failed))
@@ -215,9 +231,11 @@ impl<C: Codec> Sessions<C> {
     /// sessions if they are still damaged. No answer changes. Damage anywhere else is
     /// refused and drops nothing, as [`Failed::File`] if SQLite finds it.
     ///
-    /// **This reads the whole log of the session,** so it takes longer the longer the log
-    /// is. If an entry is missing, out of order or damaged, the save is refused and the
-    /// session in memory goes on.
+    /// **The first save of a session through a [`Repository`] reads its whole log,** and so
+    /// does one after another process wrote. One that goes on reads what it wrote and wrote
+    /// over, and a stretch of the rest. If it finds an entry missing, out of order or
+    /// damaged, the save is refused and the session in memory goes on. The document on the
+    /// format says what is noticed when.
     ///
     /// **A saved session keeps its name.** Saving it under a second one is refused as
     /// [`Error::Stale`] too, although nobody else saved anything: there is no log
@@ -259,11 +277,17 @@ impl<C: Codec> Sessions<C> {
         if session.subject() == Subject::Evolution {
             return Err(Error::Unsupported.into());
         }
-        let saved = self.store(repository, name, branch, session, &[], None)?;
-        Ok(session.hand_over(saved)?)
+        let (saved, filed) = self.store(repository, name, branch, session, (&[], &[]), None)?;
+        session.hand_over(saved)?;
+        session.file(filed);
+        Ok(())
     }
     /// Save an evolution with every commit that it learned and still names. See
     /// [`Sessions::save`].
+    ///
+    /// If everything was [learned again](Evolution::learn_again), this completes it or says
+    /// why it does not, as [`Failed::Refuted`] if nothing was written and as
+    /// [`Failed::Superseded`] if the rest was saved.
     pub fn save_evolution<O>(
         &self,
         repository: &mut Repository,
@@ -288,9 +312,37 @@ impl<C: Codec> Sessions<C> {
     where
         O: Evolve<Value = C::Value>,
     {
-        let session = evolution.session();
-        let saved = self.store(repository, name, branch, session, evolution.learned(), None)?;
-        Ok(evolution.hand_over(saved)?)
+        let is_learned = evolution.is_learned();
+        if evolution.is_ready() {
+            // The old history is saved first, so that a branch can keep it.
+            let session = evolution.session();
+            if session.unsaved() > 0 || session.last_save().is_none() {
+                self.write_evolution(repository, name, None, evolution, None)?;
+            }
+        }
+        if !evolution.start_completing() {
+            self.write_evolution(repository, name, branch, evolution, None)?;
+            if is_learned {
+                // The caller expects that this completed it.
+                evolution.give_up_learned();
+                return Err(Failed::Superseded);
+            }
+            return Ok(());
+        }
+        let write =
+            |evolution: &mut _| self.write_evolution(repository, name, branch, evolution, None);
+        let done = concluded(evolution, write, Evolution::end_completing);
+        if matches!(done, Err(Failed::Refuted)) {
+            // What was learned again does not count. The next call begins once more.
+            let refuted = repository.read(|tx| tables::refutations(tx))?;
+            evolution.session_mut().questioned_by(refuted);
+        }
+        if done.is_ok() {
+            // It can have been learned again on another base, or on the wrong one.
+            let looked = based::look_in(repository, evolution.session(), Limit::UNASKED);
+            evolution.session_mut().found_of_base(looked);
+        }
+        done
     }
     /// Save a session with a [checkpoint](Session::checkpoint) that it just made.
     /// Both are kept or neither. The session goes on following the branch that it
@@ -313,8 +365,17 @@ impl<C: Codec> Sessions<C> {
         if session.subject() == Subject::Evolution {
             return Err(Error::Unsupported.into());
         }
-        let saved = self.store(repository, name, None, session, &[], Some(checkpoint))?;
-        Ok(session.hand_over(saved)?)
+        let (saved, filed) = self.store(
+            repository,
+            name,
+            None,
+            session,
+            (&[], &[]),
+            Some(checkpoint),
+        )?;
+        session.hand_over(saved)?;
+        session.file(filed);
+        Ok(())
     }
     /// The same for an evolution.
     pub fn save_evolution_checkpoint<O>(
@@ -327,9 +388,51 @@ impl<C: Codec> Sessions<C> {
     where
         O: Evolve<Value = C::Value>,
     {
-        let (session, learned) = (evolution.session(), evolution.learned());
-        let saved = self.store(repository, name, None, session, learned, Some(checkpoint))?;
-        Ok(evolution.hand_over(saved)?)
+        self.write_evolution(repository, name, None, evolution, Some(checkpoint))
+    }
+    fn write_evolution<O>(
+        &self,
+        repository: &mut Repository,
+        name: &str,
+        branch: Option<&str>,
+        evolution: &mut Evolution<O>,
+        checkpoint: Option<&Checkpoint>,
+    ) -> Result<(), Failed>
+    where
+        O: Evolve<Value = C::Value>,
+    {
+        let (session, learned) = (
+            evolution.session(),
+            (evolution.learned(), evolution.mended()),
+        );
+        let (saved, filed) = self.store(repository, name, branch, session, learned, checkpoint)?;
+        evolution.hand_over(saved)?;
+        evolution.session_mut().file(filed);
+        Ok(())
+    }
+    /// Tell a new evolution which results were found to be wrong before it began. Without
+    /// this it counts as [doubtful](crate::compute::Trust::Doubtful) from its first save on,
+    /// if there is one in the repository. Refused as [`Error::Unsupported`] after its first tick,
+    /// and as [`Failed::Refuted`] if the file does not say any more what was found to be wrong.
+    /// Then the evolution would stay in doubt here, so begin it in a new repository. A row
+    /// of a session that is damaged is [`Damage::Sessions`](crate::ordered2::Damage::Sessions).
+    pub fn begin_evolution<O>(
+        &self,
+        repository: &Repository,
+        evolution: &mut Evolution<O>,
+    ) -> Result<(), Failed>
+    where
+        O: Evolve<Value = C::Value>,
+    {
+        self.belongs(repository)?;
+        if evolution.session().ticks() > 0 {
+            return Err(Error::Unsupported.into());
+        }
+        let refuted = repository.read(|tx| tables::refutations_or_why(tx))?;
+        evolution.session_mut().begins(refuted);
+        let looked = based::look_in(repository, evolution.session(), Limit::UNASKED);
+        evolution.session_mut().found_of_base(looked);
+        Ok(())
     }
     /// The log of a saved session with its checkpoints, to verify one while the
     /// session goes on. None if there is none of that name.
@@ -343,9 +446,9 @@ impl<C: Codec> Sessions<C> {
         name: &str,
         branch: Option<&str>,
         session: &Session<O>,
-        learned: &[Commit],
+        (learned, mended): (&[Commit], &[Pin]),
         checkpoint: Option<&Checkpoint>,
-    ) -> Result<super::Saved, Failed>
+    ) -> Result<Stored<C::Value>, Failed>
     where
         O: Operations<Value = C::Value>,
     {
@@ -353,34 +456,52 @@ impl<C: Codec> Sessions<C> {
         if session.state().is_probe() {
             return Err(Error::Unsupported.into());
         }
-        let named = named(session);
-        // The same one can have been learned again after a correction.
-        let mut seen = BTreeSet::new();
-        let mut commits: Vec<&Commit> = learned.iter().collect();
-        commits.retain(|c| named.contains(&c.pin()) && seen.insert(c.pin()));
+        let mut named = named(session);
+        // A base that is there already does not say what it builds on.
+        named.extend(mended);
+        let commits = needed(learned, &mut named);
         let named: Vec<Pin> = named.into_iter().collect();
         let lineage = repository.lineage();
         let head = branch.map(|branch| (branch, session.revision()));
-        let write = |gate: &Gate<'_>, is_anew| {
-            let mut ledger = Ledger::open(gate)?;
-            let (codec, to) = (&self.codec, branch.map(Some));
-            let mut put = tables::put(gate, &lineage, name, codec, session, to)?;
+        let old = session.completing().zip(session.state().notes.end());
+        let old = old.map(|(old, (begin, entries, _))| (replaced(&begin, entries), old, true));
+        let old = match corrected::branch(&lineage, name, &*self.codec, session)? {
+            Some((name, base)) => Some((name, base, false)),
+            None => old,
+        };
+        let old = old
+            .as_ref()
+            .map(|(name, at, is_any)| (name.as_str(), *at, *is_any));
+        let write = |gate: &Gate<'_>, seen: &Seen, is_anew| {
+            // A second attempt relies on nothing that the first one did.
+            let id = match is_anew {
+                true => None,
+                false => tables::seen(gate.tx(), seen, name),
+            };
+            let whose = (&lineage, name, id.is_some());
+            let mut ledger = Ledger::open_for(gate, id, seen.held())?;
+            let (codec, to) = (&*self.codec, branch.map(Some));
+            let mut put = tables::put(gate, whose, codec, session, to)?;
             let known = &put.known;
             if is_anew {
                 ledger.doubt(known.id)?;
             }
-            let lacks = tables::derive(&mut ledger, &put, session, |ledger| match put.is_sound {
+            let lacks = tables::derive(&mut ledger, &put, session, |ledger| match put.is_shared {
                 true => tables::place(ledger, known, codec, session, self.capacity),
                 // It holds results from before somebody found one to be wrong.
                 false => Ok(true),
             })?;
             if let Some(checkpoint) = checkpoint {
-                tables::keep(gate.tx(), &lineage, name, checkpoint)?;
+                tables::keep_in(gate.tx(), whose, checkpoint)?;
             }
-            let written = tables::vouch(&mut ledger, known, session, lacks);
+            let before = ledger.turn(known.id);
+            let mut written = tables::vouch(&mut ledger, known, session, lacks)?;
             let (bytes, rows, results) = ledger.written;
-            ledger.close()?;
-            put.confirm(gate.tx())?;
+            let held = ledger.close()?;
+            written.is_listed = tables::list(gate.tx(), known, session, (before, written.turn))?;
+            put.keep_doubt(gate.tx())?;
+            let read = put.confirm(gate.tx(), id.map(|id| seen.cursor(id)))?;
+            let left = put.left(gate.tx(), &read, held)?;
             let changed = Changed {
                 entries: put.entries,
                 rows,
@@ -390,17 +511,21 @@ impl<C: Codec> Sessions<C> {
             if changed.bytes > self.most {
                 return Err(Error::Limit.into());
             }
-            put.saved.with(written, (put.refuted, put.is_sound));
+            put.saved.with(written, put.verdict);
             #[cfg(test)]
             self.meet(again::Moment::Written, is_anew);
-            Ok((put.saved, changed))
+            Ok(((put, changed), left))
         };
         let mut save = |start| {
             // Somebody else can have repaired it since the first attempt.
             let is_anew = start == Start::Damaged;
-            repository.save_with(&commits, (&named, Failed::Unpublished), head, |tx| {
-                tables::guarded(tx, start, |gate| write(gate, is_anew))
-            })
+            let more = |tx: &Transaction<'_>, seen: &Seen| {
+                tables::guarded(tx, start, |gate| write(gate, seen, is_anew))
+            };
+            let again =
+                |tx: &Transaction<'_>, (put, _): &(Put, Changed), written| put.is_kept(tx, written);
+            let named = (&named[..], Failed::Unpublished);
+            repository.save_seen(&commits, named, (head, old), more, again)
         };
         // What is derived contradicts itself, and nothing was written. After damage SQLite
         // refuses every other write of a transaction, so this takes a new one. Somebody
@@ -411,12 +536,42 @@ impl<C: Codec> Sessions<C> {
             self.meet(again::Moment::Between, true);
             done = save(Start::Damaged);
         }
-        let (saved, changed) = done.map_err(|failed| self.explain(repository, failed))?;
+        let (put, changed) = done.map_err(|failed| self.refused(repository, failed))?;
         *lock(&self.changed) = changed;
-        Ok(saved)
+        let filed = self.filing(put.known.id, put.filed);
+        Ok((put.saved, filed))
+    }
+    /// How a session gives up saved evidence. None if nobody could read it again.
+    fn filing(&self, session: i64, ticks: Vec<(u64, Filed, usize)>) -> Option<Filing<C::Value>> {
+        let source = self.source(session)?;
+        Some(Filing { source, ticks })
+    }
+    /// Where the log of a session is read again. None if nobody could.
+    fn source(&self, session: i64) -> Option<Arc<dyn Reread<C::Value>>> {
+        Some(Arc::new(Reader {
+            db: self.reader.clone()?,
+            codec: self.codec.clone(),
+            session,
+        }))
     }
 }
 impl<C> Sessions<C> {
+    /// The same as [`Self::explain`] for a save. A page that has two owners can also show as
+    /// something saved that is not whole. Then the name stays, but no later write may meet
+    /// the same page and not notice it.
+    fn refused(&self, repository: &Repository, failed: Failed) -> Failed {
+        let failed = self.explain(repository, failed);
+        let is_saved = matches!(
+            failed,
+            Failed::Unread(Unread::Damaged { .. })
+                | Failed::Session
+                | Failed::Store(Failure::Damaged(_))
+        );
+        if is_saved {
+            repository.check_once(tables::damage);
+        }
+        failed
+    }
     /// Name the damage, if SQLite only says that there is some. If it cannot be repaired,
     /// the repository takes no write any more.
     pub(super) fn explain(&self, repository: &Repository, failed: Failed) -> Failed {
@@ -435,6 +590,29 @@ impl<C> Sessions<C> {
         failed
     }
 }
+/// The branch that keeps the graphs of an evolution that were learned again since, by the
+/// digest of the first entry of its log and the number of entries that it had by then.
+fn replaced(begin: &Pin, entries: u64) -> String {
+    let mut name = String::from(tables::REPLACED);
+    begin.iter().for_each(|byte| _ = write!(name, "{byte:02x}"));
+    _ = write!(name, "/{entries}");
+    name
+}
+/// The learned commits that a save has to write: those that it names and all that they
+/// build on. The base of a [rebase](Evolution::rebase) can be one that no tick ran on
+/// since. Their parents are added to what has to be there after the save.
+fn needed<'l>(learned: &'l [Commit], named: &mut BTreeSet<Pin>) -> Vec<&'l Commit> {
+    let parents: BTreeMap<Pin, &[Pin]> = learned.iter().map(|c| (c.pin(), c.parents())).collect();
+    let mut next: Vec<Pin> = named.iter().copied().collect();
+    while let Some(pin) = next.pop() {
+        let behind = parents.get(&pin).copied().unwrap_or_default();
+        next.extend(behind.iter().filter(|parent| named.insert(**parent)));
+    }
+    // The same one can have been learned again after a correction.
+    let mut seen = BTreeSet::new();
+    let is_needed = |c: &&Commit| named.contains(&c.pin()) && seen.insert(c.pin());
+    learned.iter().filter(is_needed).collect()
+}
 /// Commits that this save names and no earlier one did.
 fn named<O: Operations>(session: &Session<O>) -> BTreeSet<Pin> {
     let notes = &session.state().notes;
@@ -446,17 +624,60 @@ fn named<O: Operations>(session: &Session<O>) -> BTreeSet<Pin> {
     named.insert(session.revision());
     named
 }
-impl<C: Codec> Recall<C::Value> for Sessions<C> {
-    fn recall(&self, cause: &Pin) -> Option<Kept<C::Value>> {
-        let reader = lock(self.reader.as_ref()?);
-        let found: Result<Option<Kept<C::Value>>, _> = tables::recall(&reader, &self.codec, cause);
-        found.unwrap_or_else(|failure| {
+impl<C: Codec + 'static> Recall<C::Value> for Sessions<C> {
+    fn look_at(&self, bases: &[Pin], parents: Parents<'_>) -> Looked {
+        self.look_beside(bases, parents)
+    }
+    fn refuted(&self) -> Option<Pin> {
+        lock(self.reader.as_ref()?).refuted().ok().flatten()
+    }
+    fn recall(&self, known: Option<Pin>, cause: &Pin) -> Recalled<C::Value> {
+        let Some(reader) = &self.reader else {
+            return Recalled::Nothing;
+        };
+        let codec = &*self.codec;
+        let found = lock(reader).look(known, |tx| tables::recall(tx, codec, cause));
+        let found = match found {
+            Ok(Heard::Same(found)) => found,
+            Ok(Heard::Refuted) => return Recalled::Refuted,
+            // What cannot be read now is as good as missing, here and below.
+            Ok(Heard::Unsure) | Err(_) => return Recalled::Nothing,
+        };
+        let found = found.unwrap_or_else(|failure| {
             // One that could not be read now, for example because the database is
             // busy, is as good as missing. That says nothing against it.
             let is_damaged = matches!(failure, Failure::Graph(_));
             self.rejected
                 .fetch_add(is_damaged.into(), Ordering::Relaxed);
             None
-        })
+        });
+        found.map_or(Recalled::Nothing, |kept| Recalled::Found(Box::new(kept)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ordered2::{commit, Body, Edit, Store};
+
+    /// So a save does not follow the whole history: what is behind the first commit that
+    /// it has no copy of is in the file with it.
+    #[test]
+    fn a_save_follows_what_was_learned_and_one_commit_more() {
+        let (mut store, mut learned) = (Store::new(), vec![]);
+        let mut chain: Vec<Pin> = vec![];
+        for id in 1..=8 {
+            let put = Edit::PutNode(id, Body::new("Op", id, &[]).unwrap());
+            let parents = Vec::from_iter(chain.last().copied());
+            let next = commit(&store, &parents, &[put]).unwrap();
+            chain.push(next.clone().admit(&mut store).unwrap());
+            learned.push(next);
+        }
+        let (saved, newest) = (5, chain[7]);
+        let mut named = BTreeSet::from([newest]);
+        let written = needed(&learned[saved..], &mut named);
+        let written: Vec<Pin> = written.iter().map(|c| c.pin()).collect();
+        assert_eq!(written, chain[saved..]);
+        assert_eq!(named, chain[saved - 1..].iter().copied().collect());
     }
 }

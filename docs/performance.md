@@ -149,6 +149,30 @@ cargo run --release --locked -p knotrail --example trials --features compute -- 
 
 Each time is the median of three processes, on an M3 Max that was busy with other work. Single processes ranged from 0.057 to 0.109 ms, without an order by size. The counts are exact. So a trial costs what the change reaches, whatever the size of the graph. The first tick, which computes everything, took 0.04, 0.43 and 5.1 s.
 
+### Trying one change after another
+
+A search tries many changes on one small graph, and each reaches much of what the last one did. The [tries example](../examples/tries.rs) does that on two graphs. The board has 1,723 operations: cells, matches that read a few cells each, terms that add matches, and a sum of all terms. Only values count there, and provenance is not traced. The chain has 200 operations that each read up to three before them, with all history. A trial replaces one result, or observes a new tick.
+
+```sh
+cargo run --release --locked -p knotrail --example tries --features compute -- 1000
+```
+
+| Trial | Examined | Ran again | Thousand instructions, before | After | Fewer | Allocations, before | After |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Board, replace | 109 | 42 | 7,720 | 3,425 | 56% | 2,511 | 1,609 |
+| Board, observe | 150 | 43 | 8,170 | 3,923 | 52% | 2,702 | 1,811 |
+| Chain, replace | 102 | 101 | 5,776 | 3,565 | 38% | 3,369 | 2,974 |
+| Chain, observe | 200 | 102 | 10,121 | 6,342 | 37% | 5,394 | 4,671 |
+
+Each figure is the mean of 1,000 trials in one process on an M3 Max with macOS, the only system on which the example counts instructions. Two runs of the same program differed by less than half a percent. The machine was too busy for times to say much, so none are given. "Before" already hashes uses as they are stored.
+
+Most of the saving on the board comes from two things:
+
+- **What a trial read is kept for the next one:** occurrences, rows, who reads them, and what the consumer said of each use. Reading them again took about two fifths of the instructions of a trial on the board.
+- **Results are found by the first word of their cause.** A cause is a digest, so hashing all of it again gained nothing.
+
+The chain gains less, because nearly all that it examines runs again.
+
 ## A pattern query on both formats
 
 **A record.** Measured on 27 December 2026 at commit `e97d8bb`, after v0.8.0, when the engine still ran queries on ordered1.
@@ -244,6 +268,72 @@ A third number limits the bytes of results in the file. With 1,000 occurrences, 
 
 Version 0.4.0 took 833 and 977 ms per later save in two runs of the first row, and 9,197 ms in one of the second. Most of what is left is the time until the drive confirms the write.
 
+## A hundred thousand ticks with limits on memory
+
+A synthetic session of 74 occurrences that learns: 64 cells of 8 bytes, 8 terms that read eight cells each, a total that reads the terms and its own value of the tick before, and one operation that learns a commit at every tick. Each tick observes four cells. Every tenth is followed by a correction ten ticks back, and every hundredth by a save. `held_ticks` was 50, `held_evidence` and `Store::hold_at_most` 4 MB each. v0.9.0 has none of these. Saved results were limited to 64 MB in both. All values, graphs and causes that the program compares were the same in both versions.
+
+**Memory,** as the most physical memory of the process until then, in MB. A correction comes after an opening in a new process, so it includes that:
+
+| | v0.9.0 | With limits |
+|---|---:|---:|
+| Training, with its saves | 643 | 105 |
+| Opening | 466 | 68 |
+| Correction 1,000 ticks back | 477 | 70 |
+| Correction of the first tick | 3,920 | 65 |
+
+The 105 MB are short peaks when segments are joined, which no limit bounds.
+
+**What it costs,** in thousand million instructions of the process:
+
+| | v0.9.0 | With limits |
+|---|---:|---:|
+| Training, with its saves | 910 | 809 |
+| Opening | 80 | 306 |
+| Correction 1,000 ticks back | 0.3 | **642** |
+| Correction of the first tick | 295 | 747 |
+
+**Seconds,** on a quiet Mac, one run of each. The dense plan does not learn, and is described below:
+
+| | Learning, v0.9.0 | Learning, with limits | Dense, v0.9.0 | Dense, with limits |
+|---|---:|---:|---:|---:|
+| Training, with its saves | 91.8 | 77.7 | 346.3 | 202.0 |
+| A save at the end | 0.100 | 0.070 | 0.424 | 0.197 |
+| Opening | 6.5 | **25.8** | 4.3 | 3.6 |
+| The first save after opening | 0.034 | 0.056 | 0.181 | 0.274 |
+| Correction 1,000 ticks back | 0.044 | **46.5** | 0.010 | **31.9** |
+
+- **A correction behind `held_ticks` is the price of the limit.** Here the total goes on from its own value, so everything from the first tick on is computed again, however few results change. Without a limit that correction took about two thousand times less. [What helps against that](compute.md#limits-on-memory).
+- **A tick by itself costs more with limits, and here the saves make up for it.** Without its save it took 1.9 million instructions in v0.9.0 and 2.5 with limits in the first 10,000 ticks, and 2.4 and 4.4 in the last.
+- **Opening takes more with so tight a limit.** It read 30.6 GB from files, much of it the same bytes again, against 1.0 in v0.9.0. The 4 MB for the graph leave too little room for the directories that say where 384,000 objects lie. Without that limit it is 1.1 GB, and a larger one is in between.
+
+**Two plans that do not learn,** with the same limits, the same graph for the rest and no corrections on the way. In the dense one all 64 cells are observed at each tick. The other observes four, as above, and makes a checkpoint every 100 ticks:
+
+| | Dense, v0.9.0 | Dense, with limits | Checkpoints, v0.9.0 | Checkpoints, with limits |
+|---|---:|---:|---:|---:|
+| Most memory in training, MB | 2,283 | 32 | 253 | 84 |
+| Most memory in opening, MB | 739 | 47 | 276 | 46 |
+| Most memory in a correction 1,000 ticks back and its save, MB | 740 | 58 | 370 | 53 |
+| Most memory in a correction of the first tick and its save, MB | 7,865 | 69 | 605 | 77 |
+| Training, thousand million instructions | 3,698 | 2,184 | 13,116 | 12,703 |
+| Opening | 17.9 | 14.3 | 43.0 | 5.4 |
+| Correction 1,000 ticks back | 0.12 | **433** | 0.12 | **40** |
+| Correction of the first tick | 409 | 439 | 26 | 41 |
+
+**Regular checkpoints get dearer the longer the history is, in both versions.** Training to 50,000 ticks took 1,889 thousand million instructions in v0.9.0 and 1,779 with limits, and to 100,000 ticks 13,116 and 12,703, about seven times as much. **The same run with limits and without checkpoints took 150,** so nearly all of it is for the checkpoints. The cause is not known yet. So with a history that long, make checkpoints seldom.
+
+**Where v0.10 is dearer than v0.9.0, in million instructions.** Everything is observed at each tick, with a save after every ten:
+
+| | 2,000 ticks, v0.9.0 | 2,000, with limits | 10,000 ticks, v0.9.0 | 10,000, with limits |
+|---|---:|---:|---:|---:|
+| A tick at the end, with its part of a save | 31.7 | **37.4** | 59.8 | 57.4 |
+| A save at the end | 292 | **344** | 574 | 544 |
+| The first save after opening | 59 | **103** | 177 | **366** |
+
+- **In a short run a tick and a save take more,** and a save also reads more: it looks at what it wrote and at what stood there before. In a long one it no longer reads the whole log each time, and at 10,000 ticks that has made up for it.
+- **The first save after opening takes about twice as much,** 1.7 to 2.5 times in all plans of 2,000 and of 10,000 ticks, with and without limits.
+
+The figures with limits are those of v0.10.0 as it was before the last changes of documents, commit `caa28c22`. Each was run once, and all but the seconds on a shared Mac under load. The most memory of a process varies from run to run: training that learns gave 100 to 105 MB with limits in three runs, and 643 and 704 in v0.9.0.
+
 ## How large the limit on saved results should be
 
 `Sessions::of` takes the most bytes that saved results may have, for all sessions in the repository together. **The limit changes time and memory, and never an answer.** Two facts decide it:
@@ -304,6 +394,8 @@ session.intervene(&graph, tick, node, Some(value))?;
 // Then call this until it is no longer refused, and make the change again.
 session.settle(&graph)?;
 ```
+
+After each refusal `Session::settling` says up to which tick it came. If the bound is too small for even one step, the refusal is `Refusal::NoProgress` and says what the step needs. Calling it again would not help then.
 
 The example does this in `change_in_steps`. In the long case without any saved result it took 50 calls of up to 10,000 operations, 25% more instructions than one call, and half its peak memory. `settle` brings back everything that is lost, also what the change does not need. In the wide case that is 400,000 operations, and the change alone needs 2,845.
 

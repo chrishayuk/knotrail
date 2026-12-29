@@ -2,11 +2,16 @@
 //! one opens with.
 use super::Sessions;
 use crate::{
-    compute::{log::tables, Call, Codec, DeclaredIndex, Operations, Options, Session},
+    compute::{
+        log::tables::{self, Heard},
+        memo::{Recall, Recalled},
+        Budget, Call, Codec, DeclaredIndex, Evolution, Evolve, Finding, Operations, Options,
+        Refusal, Session, Trust, Unmade, Unopened,
+    },
     ordered2::{
         commit,
         outside::{Outside, Source},
-        Body, Durability, Edit, Failure, Graph, Repository, Store, Verify,
+        Body, Durability, Edit, Failure, Graph, Occurrence, Repository, Store, Verify,
     },
     pin, Error, Pin,
 };
@@ -58,7 +63,7 @@ fn a_session_that_was_saved_during_a_compaction_is_whole_after_it() {
     let learned = commit(&store, &[first], &[put(2)]).unwrap();
     let orphan = |_: &rusqlite::Transaction<'_>| Ok::<_, Failure>(());
     let none = |_| Failure::from(Error::Missing);
-    repo.save_with(&[&learned], (&[], none), None, orphan)
+    repo.save_with(&[&learned], (&[], none), (None, None), orphan)
         .unwrap();
     let learned = learned.admit(&mut store).unwrap();
 
@@ -97,11 +102,77 @@ impl Source for Broken {
     fn length(&self, _: &Pin) -> Result<Option<usize>, Error> {
         Err(self.0)
     }
-    fn read(&self, _: &Pin) -> Result<Vec<u8>, Error> {
+    fn read(&self, _: &Pin) -> Result<Option<Vec<u8>>, Error> {
         Err(self.0)
     }
     fn size(&self) -> (usize, usize) {
         (0, 0)
+    }
+    fn hold_directories(&self, _: Option<usize>) {}
+}
+impl Evolve for Given {
+    fn is_editor(&self, node: &Occurrence<'_>) -> bool {
+        node.id == 1
+    }
+    fn edits(&self, _: &Occurrence<'_>, value: &u64) -> Vec<Edit> {
+        vec![put(100 + value)]
+    }
+}
+/// A learned graph that could not be read just then is not lost. So nothing is learned
+/// again, and no checkpoint is passed over.
+#[test]
+fn a_learned_graph_is_learned_again_only_if_it_is_lost_or_damaged() {
+    let mut repo = Repository::create(":memory:".as_ref(), Durability::System).unwrap();
+    let mut store = Store::new();
+    let first = commit(&store, &[], &[put(1)]).unwrap();
+    repo.publish("main", &first, &[]).unwrap();
+    let base = first.clone();
+    let first = first.admit(&mut store).unwrap();
+    let sessions = Arc::new(Sessions::of(&mut repo, Bytes, 1 << 20).unwrap());
+    let graph = Graph::open(&store, first).unwrap();
+    let mut evolution = Evolution::new(Given, &graph, Options::DEFAULT).unwrap();
+    for value in 0..3 {
+        evolution.observe(&mut store, [(1, value)]).unwrap();
+    }
+    sessions
+        .save_evolution(&mut repo, "one", &mut evolution)
+        .unwrap();
+    let checkpoint = evolution.checkpoint(&store, &Bytes).unwrap();
+    sessions
+        .save_evolution_checkpoint(&mut repo, "one", &mut evolution, &checkpoint)
+        .unwrap();
+    let log = sessions.log(&repo, "one").unwrap().unwrap();
+    let entry = log.entries().last().unwrap().number();
+    const FREE: Budget = Budget::UNLIMITED;
+    const PLAIN: Options = Options::DEFAULT;
+    let receipt = log.verify_evolution(entry, Given, &Bytes, &mut store, PLAIN, FREE);
+    assert_eq!(evolution.admit(&receipt.unwrap()), Ok(true));
+    sessions
+        .save_evolution(&mut repo, "one", &mut evolution)
+        .unwrap();
+    let log = sessions.log(&repo, "one").unwrap().unwrap();
+
+    let last = evolution.session().revision();
+    for error in [Error::Unread, Error::Missing, Error::Damaged] {
+        // Only the commit that it began with is at hand.
+        let at_hand = || {
+            let mut store = Store::new();
+            base.clone().admit(&mut store).unwrap();
+            store.read_from(Outside::new(Broken(error)));
+            store
+        };
+        let opened = sessions.open_evolution(&repo, "one", Given, &mut at_hand(), PLAIN);
+        let made = log.evolution(Given, &Bytes, &mut at_hand(), PLAIN, FREE);
+        if error == Error::Unread {
+            let unread = Refusal::Graph(Error::Unread);
+            assert!(matches!(opened, Err(Unopened::Refused(e)) if e == unread));
+            assert!(matches!(made, Err(Unmade::Refused { refusal, .. }) if refusal == unread));
+            continue;
+        }
+        let opened = opened.unwrap().unwrap();
+        assert_eq!(opened.session().revision(), last, "{error:?}");
+        assert_eq!(opened.trust(), Trust::Unquestioned);
+        assert_eq!(made.unwrap().session().revision(), last, "{error:?}");
     }
 }
 /// A session that runs reads its index on use. So one that only could not be read just
@@ -155,5 +226,107 @@ fn a_compaction_drops_an_index_only_if_it_is_lost_or_damaged() {
         repo.compact(&store, &[], 9).unwrap();
         assert!(!is_kept(&repo), "{error:?}");
     }
+    fs::remove_dir_all(&dir).unwrap();
+}
+/// Somebody else finds a result to be wrong, or writes results and knows nothing of that.
+/// Whoever looks something up is told in the same transaction.
+#[test]
+fn whoever_looks_something_up_hears_of_a_refutation() {
+    let dir = env::temp_dir().join(format!("knotrail-heard-{}", process::id()));
+    fs::create_dir(&dir).unwrap();
+    let file = dir.join("graph");
+    let mut repo = Repository::create(&file, Durability::System).unwrap();
+    let mut store = Store::new();
+    let first = commit(&store, &[], &[put(1)]).unwrap();
+    repo.publish("main", &first, &[]).unwrap();
+    let first = first.admit(&mut store).unwrap();
+    let graph = Graph::open(&store, first).unwrap();
+    let sessions = Arc::new(Sessions::of(&mut repo, Bytes, 1 << 20).unwrap());
+    let mut session = Session::new(Given, &graph, Options::DEFAULT).unwrap();
+    session.observe(&graph, [(1, 5)]).unwrap();
+    sessions.save(&mut repo, "one", &mut session).unwrap();
+    let checkpoint = session.checkpoint(&graph, &Bytes).unwrap();
+    sessions
+        .save_checkpoint(&mut repo, "one", &mut session, &checkpoint)
+        .unwrap();
+    let log = sessions.log(&repo, "one").unwrap().unwrap();
+    let entry = log.entries().last().unwrap().number();
+    let (options, budget) = (Options::DEFAULT, Budget::UNLIMITED);
+    let receipt = log.verify_session(entry, Given, &Bytes, &store, options, budget);
+    let mut receipt = receipt.unwrap();
+    receipt.finding = Some(Finding::Result { tick: 0, node: 1 });
+
+    let results = "SELECT count(*) FROM knotrail_result";
+    let count = |db: &rusqlite::Connection| db.query_row(results, [], |r| r.get::<_, i64>(0));
+    let reader = sessions.reader.clone().unwrap();
+    let hear = |known| super::lock(&reader).look(known, |_| ()).unwrap();
+    let none = Some(tables::NOTHING);
+    assert_eq!(hear(none), Heard::Same(()));
+    assert_eq!(hear(None), Heard::Unsure);
+    assert_eq!(session.admit(&receipt), Ok(true));
+    // What is read together with the answer is from the same time, whoever writes then.
+    let looked = super::lock(&reader).look(none, |tx| {
+        sessions.save(&mut repo, "one", &mut session).unwrap();
+        count(tx).unwrap()
+    });
+    assert_eq!(looked.unwrap(), Heard::Same(1));
+    let now = repo.read(|tx| tables::refutations(tx)).unwrap();
+    for _ in 0..2 {
+        assert_eq!(hear(none), Heard::Refuted);
+        assert_eq!(hear(now), Heard::Same(()));
+        assert_eq!(hear(None), Heard::Unsure);
+    }
+
+    let other = rusqlite::Connection::open(&file).unwrap();
+    // Each is taken back by the line behind it.
+    for (harm, repair) in [
+        (
+            "CREATE TABLE kept AS SELECT * FROM knotrail_derived WHERE session=0;
+             DELETE FROM knotrail_derived WHERE session=0",
+            "INSERT INTO knotrail_derived SELECT * FROM kept; DROP TABLE kept",
+        ),
+        (
+            "ALTER TABLE knotrail_doubt RENAME TO away",
+            "ALTER TABLE away RENAME TO knotrail_doubt",
+        ),
+    ] {
+        other.execute_batch(harm).unwrap();
+        assert_eq!(hear(now), Heard::Unsure, "{harm}");
+        // The logs still say what was refuted.
+        assert_eq!(hear(none), Heard::Refuted, "{harm}");
+        other.execute_batch(repair).unwrap();
+        assert_eq!(hear(now), Heard::Same(()), "{repair}");
+    }
+    // Somebody writes results and knows nothing of the row. The next save here knows, and
+    // may not vouch for them. So it drops them, and what it writes itself counts.
+    let foreign = "UPDATE knotrail_derived SET digest=randomblob(32) WHERE session=0";
+    let lost = "DELETE FROM knotrail_doubt";
+    for harm in [foreign, lost] {
+        let graph = Graph::open(&store, first).unwrap();
+        let mut two = Session::new(Given, &graph, Options::DEFAULT).unwrap();
+        two.observe(&graph, [(1, 70)]).unwrap();
+        sessions
+            .save(&mut repo, &format!("two {harm}"), &mut two)
+            .unwrap();
+        assert!(count(&other).unwrap() > 0);
+        other.execute_batch(harm).unwrap();
+        assert_eq!(hear(now), Heard::Unsure, "{harm}");
+        let mut three = Session::new(Given, &graph, Options::DEFAULT).unwrap();
+        three.observe(&graph, [(1, 80)]).unwrap();
+        sessions
+            .save(&mut repo, &format!("three {harm}"), &mut three)
+            .unwrap();
+        assert_eq!(hear(now), Heard::Same(()), "{harm}");
+        let of = |session: &Session<Given>| session.cause(0, 1).unwrap();
+        let has = |session| {
+            let found = sessions.recall(now, &of(session));
+            matches!(found, Recalled::Found(_))
+        };
+        assert_eq!((has(&two), has(&three)), (false, true), "{harm}");
+    }
+    // Without the row and with a damaged session nobody can tell.
+    let harm = "DROP TABLE knotrail_doubt; UPDATE knotrail_session SET digest=zeroblob(32)";
+    other.execute_batch(harm).unwrap();
+    assert_eq!([now, none].map(hear), [Heard::Unsure; 2]);
     fs::remove_dir_all(&dir).unwrap();
 }

@@ -33,6 +33,31 @@ impl Work {
             edits: self.edits.saturating_add(more.edits),
         }
     }
+    /// What is left of a bound. One that allows everything still does.
+    #[cfg(feature = "sqlite")]
+    fn minus(self, spent: &Self) -> Self {
+        let left = |most: u64, spent: u64| match most {
+            u64::MAX => most,
+            _ => most.saturating_sub(spent),
+        };
+        Self {
+            operations: left(self.operations, spent.operations),
+            reads: left(self.reads, spent.reads),
+            cost: left(self.cost, spent.cost),
+            bytes: left(self.bytes, spent.bytes),
+            edits: left(self.edits, spent.edits),
+        }
+    }
+    /// How much of one resource this is.
+    pub fn of(&self, resource: Resource) -> u64 {
+        match resource {
+            Resource::Operations => self.operations,
+            Resource::Reads => self.reads,
+            Resource::Cost => self.cost,
+            Resource::Bytes => self.bytes,
+            Resource::Edits => self.edits,
+        }
+    }
     /// The first resource of which this is more than allowed.
     pub(super) fn excess(&self, allowed: &Self) -> Option<Resource> {
         let pairs = [
@@ -86,9 +111,13 @@ pub enum Measure {
     Physical,
     /// The logical work of computing what the call needs and what a session that
     /// never stopped still has. Only one that was [made again](super::Log::session)
-    /// has such work. It has a bound of its own, [`super::Options::restoring`], and
-    /// is not part of [`Measure::Logical`], so that one refuses the same calls.
+    /// or that [holds only so many ticks](super::Options::held_ticks) has such work.
+    /// It has a bound of its own, [`super::Options::restoring`], and is not part of
+    /// [`Measure::Logical`], so that one refuses the same calls.
     Restoring,
+    /// The operations examined in one pass, which [`super::Options::operations`] bounds.
+    /// Only [`super::Refusal::NoProgress`] names it.
+    Pass,
 }
 impl fmt::Display for Measure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -96,6 +125,7 @@ impl fmt::Display for Measure {
             Self::Logical => "logical",
             Self::Physical => "physical",
             Self::Restoring => "restoring",
+            Self::Pass => "examined",
         })
     }
 }
@@ -133,6 +163,15 @@ impl Budget {
         physical: Work::UNLIMITED,
         stop: None,
     };
+    /// What is left of this for the next step of the same call.
+    #[cfg(feature = "sqlite")]
+    pub(super) fn after(&self, spent: &Spent) -> Self {
+        Self {
+            logical: self.logical.minus(&spent.logical),
+            physical: self.physical.minus(&spent.physical),
+            stop: self.stop.clone(),
+        }
+    }
 }
 impl fmt::Debug for Budget {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

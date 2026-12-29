@@ -5,6 +5,7 @@ use crate::{
         meter::Meter,
         order::{self, uses, Heights, Order},
         reach::between,
+        rows::Rows,
         Operations, Refusal,
     },
     ordered2::{
@@ -137,7 +138,16 @@ impl<'a> OrderIndex<'a> {
         self.root.expect(before.state(), ops.version())?;
         let meter = Meter::default();
         let difference = between(&meter, before, after)?;
-        let Some(plan) = order::follow(self, ops, &meter, before, after, &difference)? else {
+        let Some(plan) = order::follow(
+            self,
+            ops,
+            &meter,
+            before,
+            after,
+            &difference,
+            &Rows::default(),
+        )?
+        else {
             return Ok(None);
         };
         let mut changes = Changes::new();

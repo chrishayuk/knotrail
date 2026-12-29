@@ -27,6 +27,8 @@ struct Reading {
     /// Which state of the database the list describes.
     version: Option<i64>,
     listing: Listing,
+    /// Bytes for the directories of all segments, or None for all that is read of them.
+    room: Option<usize>,
 }
 /// Reads the repository as it is at that moment and not as it was when the store
 /// was loaded. An object is what its digest says, wherever it lies, so it does
@@ -38,7 +40,8 @@ pub(super) struct Shelf {
     reading: Mutex<Reading>,
 }
 impl Shelf {
-    pub fn open(files: &Files, held: BTreeSet<Pin>) -> Result<Self, Failure> {
+    /// `room` as in [`Listing::share`].
+    pub fn open(files: &Files, held: BTreeSet<Pin>, room: Option<usize>) -> Result<Self, Failure> {
         let db = connect_safely(&files.file, OpenFlags::empty())?;
         db.pragma_update(None, sql::ONLY_READ, true)?;
         let shelf = Self {
@@ -48,6 +51,7 @@ impl Shelf {
                 db,
                 version: None,
                 listing: Listing::default(),
+                room,
             }),
         };
         // Whatever is wrong with the list or with a file is said now.
@@ -64,6 +68,7 @@ impl Shelf {
             db,
             version,
             listing,
+            room,
         } = &mut *reading;
         let mut tries = 0;
         loop {
@@ -77,6 +82,7 @@ impl Shelf {
                     let before = mem::take(listing);
                     *listing =
                         Listing::read(&tx, &self.files, before, |pin| !self.held.contains(pin))?;
+                    listing.share(*room);
                     *version = Some(now);
                 }
                 read(&tx, listing)
@@ -107,8 +113,14 @@ impl Source for Shelf {
         let found = self.with(|db, listing| listing.find(db, id));
         Ok(found.map_err(told)?.map(|(_, entry)| entry.len))
     }
-    fn read(&self, id: &Pin) -> Result<Vec<u8>, Error> {
-        self.with(|db, listing| listing.get(db, id)).map_err(told)
+    fn read(&self, id: &Pin) -> Result<Option<Vec<u8>>, Error> {
+        self.with(|db, listing| listing.read_object(db, id))
+            .map_err(told)
+    }
+    fn hold_directories(&self, room: Option<usize>) {
+        let mut reading = self.reading.lock().unwrap_or_else(PoisonError::into_inner);
+        reading.room = room;
+        reading.listing.share(room);
     }
     fn size(&self) -> (usize, usize) {
         let reading = self.reading.lock().unwrap_or_else(PoisonError::into_inner);
@@ -117,5 +129,50 @@ impl Source for Shelf {
             held.iter().map(|held| held.objects).sum(),
             held.iter().map(|held| held.length).sum(),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{levels::add_segment, segments::READS, Repository};
+    use crate::{
+        ordered2::{store::Objects, Durability, Segment, Verify},
+        pin,
+    };
+    use std::{env, fs, process};
+
+    /// **A store without a limit reads no window of a directory twice.** For a while it did,
+    /// and opening a session of 100,000 ticks read twelve times as much as v0.9.0.
+    #[test]
+    fn whoever_sets_no_limit_reads_each_window_once() {
+        const MANY: usize = 5_000;
+        let body = |n: usize| n.to_le_bytes().to_vec();
+        let windows = (32 + 48 * MANY).div_ceil(4_032);
+        let dir = env::temp_dir().join(format!("knotrail-shelf-{}", process::id()));
+        fs::create_dir(&dir).unwrap();
+        let mut repo = Repository::create(&dir.join("graph"), Durability::System).unwrap();
+        let objects = (0..MANY).map(|n| (pin(&body(n)), body(n))).collect();
+        let segment = Segment::seal(objects);
+        repo.transact(|tx| add_segment(tx, &segment)).unwrap();
+        for (most, is_once) in [
+            (None, true),
+            (Some(0), false),
+            (Some(8 * 4_032 * windows), true),
+            (Some(usize::MAX), true),
+        ] {
+            let mut store = repo.load(Verify::OnRead).unwrap();
+            if let Some(most) = most {
+                store.hold_at_most(most);
+            }
+            READS.set(0);
+            for n in 0..MANY {
+                assert_eq!(store.get(&pin(&body(n))).unwrap(), body(n));
+            }
+            let read = READS.get();
+            assert_eq!(read == windows, is_once, "{most:?}: {read} of {windows}");
+            assert!(is_once || read > 10 * windows);
+        }
+        drop(repo);
+        fs::remove_dir_all(&dir).unwrap();
     }
 }

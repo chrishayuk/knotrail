@@ -14,7 +14,7 @@ fn digest(branch: &str, (tip, commits): (Pin, i64)) -> Pin {
     row.number(commits).digest()
 }
 /// All of them in the order of their names, compared with what there has to be.
-pub(super) fn all(db: &Connection) -> Result<Vec<(String, Pin, i64)>, Failure> {
+pub(crate) fn all(db: &Connection) -> Result<Vec<(String, Pin, i64)>, Failure> {
     let mut stmt = db.prepare_cached(sql::HEADS)?;
     let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
     let (mut found, mut heads) = (Tally::default(), vec![]);
@@ -53,6 +53,20 @@ pub(super) fn start(tx: &Transaction<'_>, branch: &str, head: (Pin, i64)) -> Res
         return Err(Error::Stale.into());
     }
     fill(tx, &[(branch, head)])
+}
+/// Start a branch under this name, or under the first free one with a number behind it.
+#[cfg(feature = "compute")]
+pub(super) fn start_free(
+    tx: &Transaction<'_>,
+    branch: &str,
+    head: (Pin, i64),
+) -> Result<(), Failure> {
+    let (mut name, mut number) = (branch.to_owned(), 1_u64);
+    while tip(tx, &name)?.is_some() {
+        number += 1;
+        name = format!("{branch}/{number}");
+    }
+    fill(tx, &[(&name, head)])
 }
 /// Add branches that are known not to be there.
 pub(super) fn fill(tx: &Transaction<'_>, heads: &[(&str, (Pin, i64))]) -> Result<(), Failure> {

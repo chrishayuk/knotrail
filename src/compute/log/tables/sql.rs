@@ -64,8 +64,11 @@ pub const SET_SESSION: &str = "UPDATE knotrail_session SET content=?2,digest=?3 
 pub const ADD_ENTRY: &str = "INSERT INTO knotrail_log(session,number,entry,digest)
      VALUES(?1,?2,?3,?4)";
 pub const ENTRY: &str = "SELECT entry,digest FROM knotrail_log WHERE session=?1 AND number=?2";
+pub const ENTRY_DIGEST: &str = "SELECT digest FROM knotrail_log WHERE session=?1 AND number=?2";
 pub const ENTRIES: &str =
     "SELECT number,entry,digest FROM knotrail_log WHERE session=?1 ORDER BY number";
+pub const ENTRIES_FROM: &str = "SELECT number,entry,digest FROM knotrail_log
+     WHERE session=?1 AND number>=?2 ORDER BY number";
 
 pub const SET_TICK: &str = "INSERT INTO knotrail_tick(session,tick,content,digest)
      VALUES(?1,?2,?3,?4) ON CONFLICT(session,tick)
@@ -100,6 +103,7 @@ pub const PLACED_FROM: &str =
 pub const PLACED_UNTIL: &str = "SELECT first FROM knotrail_placed INDEXED BY knotrail_placed_until
      WHERE until=?1 AND session=?2 AND node=?3 AND first<?4";
 pub const OLDEST_PLACED: &str = placed!("ORDER BY p.until LIMIT 1");
+pub const PLACED_ALL: &str = placed!("");
 pub const ADD_PLACED: &str =
     "INSERT INTO knotrail_placed(session,node,first,until,provenance,digest,result)
      VALUES(?1,?2,?3,?4,?5,?6,?7)";
@@ -117,11 +121,52 @@ pub const RESULTS: &str =
 pub const ADD_RESULT: &str =
     "INSERT INTO knotrail_result(cause,codec,kind,identity,value,digest,holders)
      VALUES(?1,?2,?3,?4,?5,?6,0)";
+pub const DROP_RESULT: &str = "DELETE FROM knotrail_result WHERE number=?1";
 pub const HOLD: &str = "UPDATE knotrail_result SET holders=holders+?2 WHERE number=?1";
+/// For which places without a row a call pays. v0.9.0 leaves it alone.
+pub const DROPPED_SCHEMA: &str = "CREATE TABLE knotrail_dropped(
+      owner BLOB NOT NULL,
+      part INTEGER NOT NULL,
+      content BLOB NOT NULL,
+      digest BLOB NOT NULL,
+      PRIMARY KEY(owner,part)) STRICT, WITHOUT ROWID;";
+/// The first entry of every log.
+pub const OWNERS: &str = "SELECT digest FROM knotrail_log WHERE number=0";
+pub const HAS_DROPPED: &str = "SELECT EXISTS(SELECT 1 FROM knotrail_dropped WHERE owner=
+    (SELECT digest FROM knotrail_log WHERE session=?1 AND number=0))";
+pub const DROPPED: &str = "SELECT part,content,digest FROM knotrail_dropped WHERE owner=?1";
+pub const DROPPED_PART: &str =
+    "SELECT content,digest FROM knotrail_dropped WHERE owner=?1 AND part=?2";
+pub const SET_DROPPED: &str =
+    "INSERT OR REPLACE INTO knotrail_dropped(owner,part,content,digest) VALUES(?1,?2,?3,?4)";
+pub const DROP_DROPPED: &str = "DELETE FROM knotrail_dropped WHERE owner=?1";
+pub const DROP_DROPPED_PART: &str = "DELETE FROM knotrail_dropped WHERE owner=?1 AND part=?2";
 /// Numbers go up, so the lowest is the oldest.
 pub const DROP_FREE: &str = "DELETE FROM knotrail_result WHERE number=(
     SELECT number FROM knotrail_result WHERE holders<=0 ORDER BY number LIMIT 1)
     RETURNING digest,length(value)";
+
+/// What helps to know which results were found to be wrong. v0.9.0 leaves it alone.
+pub const DOUBT_SCHEMA: &str = "CREATE TABLE knotrail_doubt(
+      owner BLOB PRIMARY KEY,
+      content BLOB NOT NULL,
+      digest BLOB NOT NULL) STRICT, WITHOUT ROWID;";
+pub const DOUBT: &str = "SELECT content,digest FROM knotrail_doubt WHERE owner=?1";
+pub const DOUBTS_OF_SESSIONS: &str = "SELECT owner FROM knotrail_doubt WHERE owner<>x''";
+pub const SET_DOUBT: &str = "INSERT OR REPLACE INTO knotrail_doubt(owner,content,digest)
+     VALUES(?1,?2,?3)";
+/// The digest of a row that says what is there of a session, or of the results.
+pub const DERIVED_DIGEST: &str = "SELECT digest FROM knotrail_derived WHERE session=?1";
+/// Every session and the first entry of its log.
+pub const SESSIONS_WITH_BEGIN: &str = "SELECT s.content,s.name,s.digest,
+     (SELECT l.digest FROM knotrail_log l WHERE l.session=s.id AND l.number=0),s.id
+     FROM knotrail_session s";
+pub const DIGEST_AT: &str = "SELECT digest FROM knotrail_log WHERE session=?1 AND number=?2";
+/// The entries of one kind, the last one first, each with the digest of the one before. The
+/// kind stands behind the number, which has 8 bytes.
+pub const RECEIPTS_BACKWARDS: &str = "SELECT l.number,l.entry,l.digest,
+     (SELECT b.digest FROM knotrail_log b WHERE b.session=l.session AND b.number=l.number-1)
+     FROM knotrail_log l WHERE l.session=?1 AND substr(l.entry,9,1)=?2 ORDER BY l.number DESC";
 
 /// The last entry of a log, by its digest.
 macro_rules! last_of {
@@ -140,13 +185,21 @@ pub const END_OF: &str = concat!(
     last_of!("s.id"),
     ") FROM knotrail_session s WHERE s.id=?1"
 );
+macro_rules! tallies {
+    ($owners:literal) => {
+        concat!(
+            "SELECT o.id,t.turn,t.rows,t.sum,t.bytes,t.gaps,t.digest,(",
+            last_of!("o.id"),
+            ") FROM (",
+            $owners,
+            ") o LEFT JOIN knotrail_derived t ON t.session=o.id"
+        )
+    };
+}
 /// What is counted for every session and for the results, also where no row says it.
-pub const TALLIES: &str = concat!(
-    "SELECT o.id,t.turn,t.rows,t.sum,t.bytes,t.gaps,t.digest,(",
-    last_of!("o.id"),
-    ") FROM (SELECT 0 AS id UNION ALL SELECT id FROM knotrail_session) o
-     LEFT JOIN knotrail_derived t ON t.session=o.id"
-);
+pub const TALLIES: &str = tallies!("SELECT 0 AS id UNION ALL SELECT id FROM knotrail_session");
+/// The same for one of them.
+pub const TALLY: &str = tallies!("SELECT ?1 AS id");
 pub const SET_TALLY: &str =
     "INSERT OR REPLACE INTO knotrail_derived(session,turn,rows,sum,bytes,gaps,digest)
      VALUES(?1,?2,?3,?4,?5,?6,?7)";

@@ -26,7 +26,7 @@ mod diff;
 mod edge;
 pub(crate) mod edit;
 mod failure;
-mod header;
+pub(crate) mod header;
 mod history;
 mod load;
 mod merge;
@@ -57,16 +57,22 @@ pub use failure::Damage;
 pub use failure::Failure;
 pub use history::{compact, compact_to};
 pub use load::{load, Declared};
+#[cfg(feature = "compute")]
+pub(crate) use merge::revert_if_there;
 pub use merge::{merge, revert, Conflict, Merged};
+#[cfg(feature = "compute")]
+pub(crate) use record::Checked;
 pub use record::{Body, Record, Value};
 #[cfg(all(feature = "compute", feature = "sqlite"))]
-pub(crate) use repository::{seal, sessions, soundness};
+pub(crate) use repository::{heads, pages, seal, seen, sessions, soundness};
 #[cfg(feature = "sqlite")]
 pub use repository::{Durability, Note, Pack, Recognised, Recovered, Repository, UnfitCheckpoint};
 #[cfg(feature = "query")]
 pub(crate) use schema::{node_key, slot_key, use_key, Map};
 pub use segment::{Segment, Verify};
 pub use store::Store;
+#[cfg(feature = "compute")]
+pub(crate) use store::{ByPin, Prefix};
 pub use view::{Graph, Occurrence, Row, Rows};
 #[cfg(any(feature = "compute", feature = "query"))]
 pub(crate) use view::{Lookups, Maps};

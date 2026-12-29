@@ -66,6 +66,8 @@ impl From<Error> for Refused {
             Error::Unread => "unread",
             Error::Invalid => "invalid",
             Error::Missing => "missing",
+            Error::Incomplete => "incomplete",
+            Error::Lost => "lost",
             Error::Limit => "limit",
             _ => OTHER,
         };
@@ -125,6 +127,7 @@ impl From<Refusal<String>> for Refused {
             Refusal::Limit => ("operations", None, None),
             Refusal::Budget(..) => ("budget", None, None),
             Refusal::Stopped => ("stopped", None, None),
+            Refusal::NoProgress { tick, .. } => ("no_progress", None, *tick),
             _ => (OTHER, None, None),
         };
         Self::new(kind, refusal).at(node, tick)
@@ -161,6 +164,7 @@ impl From<Unopened<String>> for Refused {
         match unopened {
             Unopened::Saved(failed) => failed.into(),
             Unopened::Refused(refusal) => refusal.into(),
+            Unopened::Lacking(_) => Self::new("incomplete", unopened),
             Unopened::Unmade(Unmade::Contract { .. }) => Self::new("contract", unopened),
             Unopened::Unmade(Unmade::Subject { .. }) => Self::new("unsupported", unopened),
             Unopened::Unmade(Unmade::Unread(unread)) => Failed::Unread(unread).into(),
@@ -172,7 +176,7 @@ impl From<Unopened<String>> for Refused {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use knotrail::compute::{Measure, Resource};
+    use knotrail::compute::{Measure, Resource, Work};
 
     #[test]
     fn every_refusal_keeps_its_kind_and_place() {
@@ -180,6 +184,8 @@ mod tests {
         let error = "why".to_string();
         for (refusal, kind, at) in [
             (Refusal::Graph(Error::Missing), "missing", None),
+            (Refusal::Graph(Error::Incomplete), "incomplete", None),
+            (Refusal::Graph(Error::Lost), "lost", None),
             (Refusal::OtherGraph, "other_graph", None),
             (
                 Refusal::Absent(Absent::Tick(3)),
@@ -200,6 +206,17 @@ mod tests {
                 None,
             ),
             (Refusal::Stopped, "stopped", None),
+            (
+                Refusal::NoProgress {
+                    tick: Some(3),
+                    measure: Measure::Restoring,
+                    resource: Resource::Reads,
+                    needs: Work::UNLIMITED,
+                    allowed: Work::UNLIMITED,
+                },
+                "no_progress",
+                Some((None, Some(3))),
+            ),
             (
                 Refusal::Operation { node, tick, error },
                 "operation",

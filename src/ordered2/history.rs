@@ -30,6 +30,9 @@ fn beyond(
 ) -> Result<BTreeMap<Pin, Header>, Error> {
     let mut out = BTreeMap::new();
     let mut todo = tips.to_vec();
+    for tip in tips {
+        Header::asked(store, tip)?;
+    }
     while let Some(pin) = todo.pop() {
         if known.contains(&pin) || out.contains_key(&pin) {
             continue;
@@ -43,13 +46,14 @@ fn beyond(
     }
     Ok(out)
 }
-/// Look for a commit in the history of another one, nearest first.
+/// Whether a commit is in the history of another one, nearest first.
 pub(crate) fn find_ancestor(
     store: &Store<'_>,
     from: Pin,
     wanted: Pin,
     limit: usize,
-) -> Result<(), Error> {
+) -> Result<bool, Error> {
+    Header::asked(store, &from)?;
     let (mut seen, mut todo) = (BTreeSet::from([from]), VecDeque::from([from]));
     let mut searched = 0;
     while let Some(pin) = todo.pop_front() {
@@ -58,12 +62,12 @@ pub(crate) fn find_ancestor(
         }
         searched += 1;
         if pin == wanted {
-            return Ok(());
+            return Ok(true);
         }
         let parents = Header::load(store, &pin)?.parents;
         todo.extend(parents.into_iter().filter(|pin| seen.insert(*pin)));
     }
-    Err(Error::Missing)
+    Ok(false)
 }
 /// The single latest common ancestor. Criss-cross histories can have several.
 /// Refuse those as unsupported instead of choosing one.

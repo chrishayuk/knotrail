@@ -41,9 +41,11 @@
 //! | What a session was told | `log` |
 //! | What must run | `reach`, `order`, `pass`, `step`, `trail` |
 //! | What is kept beside a graph | `index` |
-//! | What is known | `state`, `revisions`, `editors`, `evidence`, `timeline`, `stale`, `memo` |
+//! | What is known | `state`, `revisions`, `editors`, `evidence`, `timeline`, `stale`, `memo`, `rows` |
 //! | What a call may spend | `budget`, `meter` |
 //! | Identity and the consumer's side | `cause`, `operation`, `refusal` |
+#[cfg(feature = "sqlite")]
+mod bases;
 mod basis;
 mod budget;
 mod cause;
@@ -54,11 +56,15 @@ mod dirty;
 mod editors;
 mod evidence;
 mod evolution;
+mod evolution_again;
 mod evolution_probe;
+mod grow;
 mod index;
 mod log;
+mod lost;
 mod memo;
 mod meter;
+mod names;
 mod operation;
 mod options;
 mod order;
@@ -67,6 +73,7 @@ mod probe;
 mod reach;
 mod refusal;
 mod revisions;
+mod rows;
 mod runs;
 mod session;
 #[cfg(feature = "sqlite")]
@@ -80,7 +87,10 @@ mod trace;
 mod trail;
 mod unread;
 mod unwind;
+mod window;
 
+#[cfg(feature = "sqlite")]
+pub use bases::{BaseTrust, Refuted, Suspect, Unsure};
 pub use basis::{Basis, Given, Used};
 pub use budget::{Budget, Measure, Resource, Spent, Stop, Work};
 pub use cause::CAUSE_VERSION;
@@ -89,6 +99,7 @@ pub use codec::Codec;
 pub use contract::ExecutionContract;
 pub use evidence::Observed;
 pub use evolution::{Evolution, Evolve, Evolved};
+pub use evolution_again::{Amend, Misplaced, NoPlace, Relearned, Supply, Trust};
 pub use evolution_probe::EvolutionProbe;
 pub use index::{DeclaredIndex, Index, OrderIndex};
 #[cfg(feature = "sqlite")]
@@ -101,9 +112,9 @@ pub use operation::{Call, Dependence, Input, Methods, Operations, Read, Topic, W
 pub use options::Options;
 pub use probe::{Effect, Probe};
 pub use refusal::{Absent, Refusal, Unindexed};
-pub use session::{Evaluation, Schedule, Session, Status};
+pub use session::{Evaluation, Schedule, Session, Settling, Status};
 #[cfg(feature = "sqlite")]
-pub use sessions::{Changed, Sessions, Unopened};
+pub use sessions::{Changed, Corrected, Origin, Sessions, Uncorrected, Unopened};
 pub use trace::{Outcome, Trace};
 
 /// One operation at one tick, ordered by tick.

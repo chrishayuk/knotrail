@@ -2,7 +2,13 @@
 //! many equal parts, and each call here concerns one of them.
 use super::{super::*, Session};
 use crate::{
-    compute::{evidence::Evidence, memo::Recall, timeline::Kept},
+    compute::{
+        bases::Looked,
+        evidence::{Evidence, Tick},
+        log::tables::Parents,
+        memo::Recall,
+        memo::Recalled,
+    },
     ordered2::{
         commit,
         outside::{Outside, Source},
@@ -61,24 +67,28 @@ impl Operations for Sums {
 struct Counting(Arc<Store<'static>>, Counted);
 impl Source for Counting {
     fn length(&self, id: &Pin) -> Result<Option<usize>, Error> {
-        match self.0.get(id) {
-            Err(Error::Missing) => Ok(None),
-            found => Ok(Some(found?.len())),
-        }
+        Ok(self.0.find(id)?.map(|body| body.len()))
     }
-    fn read(&self, id: &Pin) -> Result<Vec<u8>, Error> {
-        let body = self.0.get(id)?.to_vec();
+    fn read(&self, id: &Pin) -> Result<Option<Vec<u8>>, Error> {
+        let body = self.0.find(id)?.map(<[u8]>::to_vec);
         self.1.add();
         Ok(body)
     }
     fn size(&self) -> (usize, usize) {
         (0, 0)
     }
+    fn hold_directories(&self, _: Option<usize>) {}
 }
 struct NoResults;
 impl Recall<u64> for NoResults {
-    fn recall(&self, _: &Pin) -> Option<Kept<u64>> {
+    fn refuted(&self) -> Option<Pin> {
         None
+    }
+    fn look_at(&self, _: &[Pin], _: Parents<'_>) -> Looked {
+        Looked::default()
+    }
+    fn recall(&self, _: Option<Pin>, _: &Pin) -> Recalled<u64> {
+        Recalled::Nothing
     }
 }
 fn graph(occurrences: u64) -> Vec<Edit> {
@@ -128,10 +138,8 @@ fn costs(occurrences: u64) -> (Vec<u64>, Vec<Cost>) {
     let (read, ops) = (Counted::default(), Sums::default());
     let mut store = Store::new();
     store.read_from(Outside::new(Counting(Arc::new(whole), read.clone())));
-    let evidence = Evidence {
-        observations: (0..TICKS).map(|_| Default::default()).collect(),
-        ..Evidence::default()
-    };
+    let mut evidence = Evidence::default();
+    (0..TICKS).for_each(|_| evidence.push(Tick::from_iter([])));
     let options = Options {
         index: Some(index),
         needs_index: true,

@@ -7,6 +7,7 @@ use crate::{
         meter::Meter,
         order::{self, Heights, Order},
         reach::between,
+        rows::Rows,
         Call, Dependence, Operations, Topic,
     },
     ordered2::{commit, tree::Changes, Body, EdgeDecl, Edit, Graph, Occurrence, Outgoing},
@@ -171,7 +172,16 @@ fn an_order_index_follows_edits_as_memory_does() {
             let after = Graph::open(&store, next).unwrap();
             let meter = Meter::default();
             let difference = between::<Infallible>(&meter, &before, &after).unwrap();
-            let plan = order::follow(&memory, &Uses, &meter, &before, &after, &difference).unwrap();
+            let plan = order::follow(
+                &memory,
+                &Uses,
+                &meter,
+                &before,
+                &after,
+                &difference,
+                &Rows::default(),
+            )
+            .unwrap();
             let opened = OrderIndex::open(&store, index).unwrap();
             let followed = opened.follow(&Uses, &before, &after).unwrap();
             assert_eq!(plan.is_some(), followed.is_some());
@@ -259,11 +269,12 @@ struct Counting<'a> {
     bytes: Cell<u64>,
 }
 impl Stored for Counting<'_> {
-    fn get(&self, id: &Pin) -> Result<&[u8], Error> {
-        let bytes = self.store.get(id)?;
+    fn find(&self, id: &Pin) -> Result<Option<&[u8]>, Error> {
+        let found = self.store.find(id)?;
+        let bytes = found.map_or(0, <[u8]>::len);
         self.objects.set(self.objects.get() + 1);
-        self.bytes.set(self.bytes.get() + bytes.len() as u64);
-        Ok(bytes)
+        self.bytes.set(self.bytes.get() + bytes as u64);
+        Ok(found)
     }
 }
 fn counted(store: &Store<'_>, run: impl FnOnce(&Counting<'_>)) -> String {

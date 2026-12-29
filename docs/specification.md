@@ -1,6 +1,6 @@
 # Knotrail specification
 
-**Draft. This document promises nothing until v1.0 is released.** It says what v1.0 could promise, and how much of that is shown today. It was written for v0.8 and follows v0.9 where that changed it. Until v1.0, [what you can count on](adopting.md#replace-your-own-graph-structures) and the [changelog](../CHANGELOG.md) apply.
+**Draft. This document promises nothing until v1.0 is released.** It says what v1.0 could promise, and how much of that is shown today. It was written for v0.8 and follows v0.9 and v0.10 where they changed it. Until v1.0, [what you can count on](adopting.md#replace-your-own-graph-structures) and the [changelog](../CHANGELOG.md) apply.
 
 Parts 1 to 9, 12 and 14 describe what the code does, and each rule in them was found in the code or in a test. Parts 10 and 11, the levels in part 13 and every "proposal" are not rules yet and need a decision. The [conformance table](#13-conformance) names the evidence for each promise and says where there is none.
 
@@ -111,6 +111,8 @@ Their digest is the **cause** of the result. It also covers the ids of the occur
 
 **Learning.** Edits proposed at a tick hold from the next tick on. All edits of a tick form one commit. If the past is changed, the later graphs that this affects are derived again.
 
+**A result found to be wrong.** A receipt that finds a difference in a checkpoint is kept in the log of its session. From then on no session of the repository takes a result, a checkpoint or a learned graph from before for granted, after any restart. If the file cannot tell whether something still counts, it does not count. That costs computation, and never an answer. Knotrail knows only what a receipt has shown. Two sessions with different results for one cause are no refutation: neither result is kept.
+
 **Determinism.** The same graph, evidence and operations give the same results, causes and learned commits. The number of workers, the schedule, what is cached, evaluation on demand and restarts change none of them. This holds only if the consumer keeps to its part:
 
 - Each method is a function of its arguments and of what `version` names.
@@ -148,6 +150,9 @@ Their digest is the **cause** of the result. It also covers the ids of the occur
 | `Cycle` | Uses without a delay form a cycle |
 | `Limit` | A pass would examine more operations than the options allow |
 | `Budget` | The call would need more than its budget, with the measure and the resource |
+| `NoProgress` | A limit is too small for even one step of a call that can go on where it ended, with what the step needs. The same call with the same limit never helps |
+| `Stuck` | The call needs a result and found no way to have it. This is a fault of Knotrail and never one of the call, so report it |
+| `Doubtful` | The evolution learned from a result that was found to be wrong. Nothing changes until its graphs are learned again |
 | `Stopped` | The caller stopped the call |
 | `Operation` | An operation refused, with its id, the tick and its reason |
 
@@ -162,7 +167,9 @@ The errors of every layer:
 | `Damaged` | Content that does not have its digest: a changed bit in an object, in the directory of a segment or in a note, or a segment under the pin of another one. Trying again does not help |
 | `Unread` | A file or database behind a store could not be read. This says nothing about what is in it |
 | `Invalid` | Values or bytes that no valid graph has: an id of zero, NaN, a use id given twice, a slot beyond the row, malformed bytes |
-| `Missing` | An occurrence, target or commit that is not there, or a commit that was never published where a published one is needed |
+| `Missing` | An occurrence, target or commit that was asked for is not there, or a commit was never published where a published one is needed. Everything that could say so was read |
+| `Incomplete` | The store lacks something that a graph or a saved session names, for example after a file was put back to an older copy. This says nothing about whether what was asked for exists |
+| `Lost` | A result was let go, for example because of `Options::held_ticks`, or was lost with what was saved. It existed, and demanding it brings it back |
 | `Limit` | A limit of the caller or of the format |
 
 A `Failure` of a repository adds errors of files and of the database. A missing file is `NotFound`, a name that is in use is `AlreadyExists`, a file that holds something else is `Unsupported`, and a database that stays locked is an error of the database. `Failed` says why a session was not saved. `Unopened` tells what was wrong with the saved one from a refusal. An error tells its cause, but the wording is not promised.
@@ -197,11 +204,14 @@ Both count operations, reads, the cost that the consumer declares, bytes of resu
 | Bytes | After the run, and before the result is kept |
 | Edits | When an editor has a result |
 
-- **A logical bound refuses the same calls whatever is cached,** and with any number of workers.
+- **A logical bound refuses the same calls whatever is cached,** with any number of workers, whatever `Options::held_ticks` let go and after an opening. There is one exception: if the file does not tell what a limit had dropped, a call can be charged for more. It can then be charged for less only by what the opening itself established, from a checkpoint or by learning graphs again.
+- What a call computes again because it was lost or let go counts as restoring, with a bound of its own.
 - `Options::operations` bounds each pass and not the whole call.
 - The caller can also stop a call. The engine asks before each step, and a running operation can ask too.
 
 **Not covered:** memory, time, work inside the consumer's code beyond the cost it declares, and saving. `Sessions::with_most_written` bounds a save. `commit.segment()` gives the bytes of a commit's own part. That is no bound for a publication: `publish` also writes whatever the commit shares with something that was never published in this repository, such as an earlier trial.
+
+**The goal for every release:** what a call costs follows from the work that it affects, and not from the age of the session, the size of the graph or the number of other sessions. Opening does not reach it yet, since it reads the whole log of the session, and so does the first save after it. [Limits on memory](compute.md#limits-on-memory) bound most of what a session holds, and not all of it.
 
 ### Limits
 
@@ -398,7 +408,7 @@ Each named test was read for this draft. The [check script](../scripts/check.sh)
 | Readers come by owner, then use id | [`readers_come_by_owner_and_then_by_use`](../tests/ordered2.rs) | Proven |
 | Edits of one tick apply in the order of their editors | [`rival_edits_apply_in_the_order_of_their_editors`](../tests/evolution_edits.rs) | Proven |
 | Signed zero survives, infinities and NaN are refused | [`typed_properties_are_canonical_and_block_a_lossy_export`, `refused_edits_name_the_reason_and_prepare_nothing`](../tests/ordered2.rs) | Proven |
-| A result is reused only under its method | [`a_new_kernel_runs_its_own_operations_again_and_what_follows`](../tests/method.rs) | Proven |
+| A result is reused only under its method | [`another_method_runs_its_own_operations_again_and_what_follows`](../tests/sessions_methods.rs) | Proven |
 | Accelerated operations state their numerical contract | [The contract](bindings.md#a-contract-for-accelerated-operations), tried with [two ways to add on the processor](../bindings/python/tests/test_methods.py) | Partly. No real accelerator was used |
 
 ### Execution
@@ -487,8 +497,7 @@ Each named test was read for this draft. The [check script](../scripts/check.sh)
 - **Digests do not show who wrote something,** and an older copy looks valid. See [trust](#trust).
 - **Nothing notices when a use id is used again** after it was removed in an earlier commit. The consumer has to avoid it.
 - **The engine believes the consumer.** A wrong `identity` or a wrong declaration gives wrong results, and only `check` or the qualification suite can show it.
+- **Memory grows with the ticks of a session,** by 128 to 165 bytes for each after opening and 319 to 337 while it opens, measured with 10,000 ticks and all [limits](compute.md#limits-on-memory) set. A call also notes each result that it reaches, 53 bytes for each tick in one measured correction, and what it reads of the graph that it is given stays until it ends.
 - An evolution cannot stop early where values stay the same, and neither can a session under a logical budget.
 - One writer at a time publishes to a branch. The others are refused and have to try again.
-- `merge` and `revert` can name [a conflict that is none](ordered2.md#a-conflict-that-is-none) if the store cannot find an object. To be repaired in v0.10.0.
-- A save can [leave out commits](compute.md#commits-that-a-save-leaves-out) that an evolution learned before a `rebase`, and say that it is done. Save it immediately before every rebase. To be repaired in v0.10.0.
 - The roadmap calls resource accounting a prototype. The rows above show what it does today, not that its rules are final.

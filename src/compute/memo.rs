@@ -1,19 +1,69 @@
 //! Results found by cause.
 use super::timeline::Kept;
-use crate::Pin;
-use std::collections::{HashMap, HashSet, VecDeque};
+#[cfg(feature = "sqlite")]
+use super::{bases::Looked, log::tables::Parents};
+use crate::{ordered2::ByPin, Pin};
+use std::{
+    collections::{HashSet, VecDeque},
+    sync::atomic::{AtomicBool, Ordering::Relaxed},
+};
 
-/// Somewhere outside the session that may still hold a result. Returning
-/// None is always safe.
+/// Somewhere outside the session that may still hold a result.
 pub(super) trait Recall<V>: Send + Sync {
-    fn recall(&self, cause: &Pin) -> Option<Kept<V>>;
+    /// For a session that knows of these refutations. See `docs/doubted-learning.md`.
+    fn recall(&self, known: Option<Pin>, cause: &Pin) -> Recalled<V>;
+    /// Whether these commits, which a session was given, can come from a wrong result, and
+    /// the refutations that this is about.
+    #[cfg(feature = "sqlite")]
+    fn look_at(&self, bases: &[Pin], parents: Parents<'_>) -> Looked;
+    /// All refutations of now. None if they are not known.
+    #[cfg(feature = "sqlite")]
+    fn refuted(&self) -> Option<Pin>;
+}
+#[cfg_attr(not(feature = "sqlite"), allow(dead_code))]
+pub(super) enum Recalled<V> {
+    /// Boxed, since most lookups find nothing.
+    Found(Box<Kept<V>>),
+    /// There is none, or it could not be read. Always safe to say.
+    Nothing,
+    /// Another result was found to be wrong since.
+    Refuted,
+}
+/// What a session may look up elsewhere.
+pub(super) struct Lent<'s, V> {
+    pub from: &'s dyn Recall<V>,
+    pub known: Option<Pin>,
+    /// Set once somebody was found to have refuted a result. The session looks at the
+    /// beginning of its next call.
+    pub is_refuted: &'s AtomicBool,
+}
+impl<V> Clone for Lent<'_, V> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<V> Copy for Lent<'_, V> {}
+impl<V> Lent<'_, V> {
+    pub fn recall(&self, cause: &Pin) -> Option<Kept<V>> {
+        if self.is_refuted.load(Relaxed) {
+            return None;
+        }
+        match self.from.recall(self.known, cause) {
+            Recalled::Found(kept) => Some(*kept),
+            Recalled::Nothing => None,
+            Recalled::Refuted => {
+                self.is_refuted.store(true, Relaxed);
+                None
+            }
+        }
+    }
 }
 /// Superseded results that a later revision may need again. The oldest go
 /// first once their total size passes a fixed number of bytes.
 pub(super) struct Memo<V> {
     capacity: usize,
     held: usize,
-    results: HashMap<Pin, (usize, Kept<V>)>,
+    results: ByPin<(usize, Kept<V>)>,
     oldest: VecDeque<Pin>,
     /// Whether nothing is given up for now.
     keeps_all: bool,
@@ -25,7 +75,7 @@ impl<V> Memo<V> {
         Self {
             capacity,
             held: 0,
-            results: HashMap::new(),
+            results: ByPin::default(),
             oldest: VecDeque::new(),
             keeps_all: false,
             oversized: HashSet::new(),

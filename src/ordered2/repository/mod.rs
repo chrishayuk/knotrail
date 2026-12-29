@@ -18,16 +18,24 @@
 //! | `backup` | Copies, and files that nobody needs |
 mod backup;
 mod files;
-mod heads;
+#[cfg(feature = "compute")]
+mod frames;
+pub(crate) mod heads;
 mod levels;
 mod meta;
 mod notes;
+#[cfg(feature = "compute")]
+mod owners;
+#[cfg(feature = "compute")]
+pub(crate) mod pages;
 mod publish;
 mod recover;
 #[cfg(feature = "compute")]
 mod rescued;
 mod restore;
 pub(crate) mod seal;
+#[cfg(feature = "compute")]
+pub(crate) mod seen;
 mod segments;
 pub(crate) mod sessions;
 mod shelf;
@@ -58,6 +66,8 @@ use std::{
     path::{Path, PathBuf},
 };
 use turn::Turn;
+#[cfg(feature = "compute")]
+use {rusqlite::Transaction, std::cell::Cell};
 
 /// What an acknowledged publication has reached.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -101,6 +111,12 @@ pub struct Repository {
     /// The damage that a check of the whole file found and nobody can repair. From then
     /// on nothing is written here. It is not kept in the file.
     broken: OnceCell<String>,
+    /// What such a check left open for writes, as of this version of the file. Nothing was
+    /// written here since. So nobody checks it again who only tries the same again.
+    #[cfg(feature = "compute")]
+    checked: Cell<Option<i64>>,
+    #[cfg(feature = "compute")]
+    seen: seen::Seen,
 }
 /// Let everything here be of one moment. Inside a look or a transaction it is.
 fn at_once<T>(
@@ -331,6 +347,10 @@ impl Repository {
             lineage,
             place,
             broken: OnceCell::new(),
+            #[cfg(feature = "compute")]
+            checked: Cell::new(None),
+            #[cfg(feature = "compute")]
+            seen: seen::Seen::default(),
         })
     }
     /// What a SQLite database is, before anything else about it is asked. This
@@ -371,9 +391,63 @@ impl Repository {
     pub(crate) fn give_up(&self, damage: &str) {
         self.broken.get_or_init(|| damage.into());
     }
+    /// Something saved is not whole. If the file itself is broken too, and nobody can repair
+    /// that, refuse every write from now on. `check` says what is wrong in the whole file,
+    /// and whether it can be repaired. It is asked once until something is written.
+    #[cfg(feature = "compute")]
+    pub(crate) fn check_once(
+        &self,
+        check: impl FnOnce(&Transaction<'_>) -> Result<Option<(String, bool)>, Failure>,
+    ) {
+        // Read before the check, so a write in between only asks for another one.
+        let version = self.db.query_row(sql::VERSION, [], |r| r.get(0)).ok();
+        if version.is_some() && self.checked.get() == version {
+            return;
+        }
+        match self.read(check) {
+            Ok(Some((said, false))) => self.give_up(&said),
+            Ok(_) => self.checked.set(version),
+            // Nobody knows. The next one asks again.
+            Err(_) => {}
+        }
+    }
+    /// Whether [`Self::check_once`] would not ask.
+    #[cfg(all(test, feature = "compute"))]
+    pub(crate) fn is_checked(&self) -> bool {
+        self.checked.get().is_some()
+    }
     fn is_writable(&self) -> Result<(), Failure> {
         let damage = self.broken.get().cloned();
         damage.map_or(Ok(()), |damage| Err(Failure::File(damage)))
+    }
+    /// Whether a save can go on from the last one without reading everything.
+    #[cfg(all(test, feature = "compute"))]
+    pub(crate) fn has_map(&self) -> bool {
+        self.seen.has_map()
+    }
+    /// Let the commit of the next save fail.
+    #[cfg(all(test, feature = "compute"))]
+    pub(crate) fn refuse_next_save(&mut self) {
+        self.seen.is_refusing = true;
+    }
+    /// How many writes looked at their pages since the last question, and how many of them
+    /// asked for a check of the whole file.
+    #[cfg(all(test, feature = "compute"))]
+    pub(crate) fn looked(&self) -> [u32; 2] {
+        self.seen.looked.take()
+    }
+    /// Let the next save not know which pages it wrote.
+    #[cfg(all(test, feature = "compute"))]
+    pub(crate) fn doubt_next_save(&mut self) {
+        self.seen.is_unsure = true;
+    }
+    /// Damage a row so that nothing here notices that anybody wrote.
+    #[cfg(all(test, feature = "compute"))]
+    pub(crate) fn hurt_unseen(&mut self, sql: &str, with: impl rusqlite::Params) {
+        let seen = std::mem::take(&mut self.seen);
+        assert_eq!(self.db.execute(sql, with).unwrap(), 1, "{sql}");
+        self.seen = seen;
+        self.seen.pass_over(&self.db, self.place.log().unwrap());
     }
     /// Whether this is lent by [`Self::look`], in a read of its own.
     fn is_looking(&self) -> bool {
@@ -425,7 +499,7 @@ impl Repository {
         let mount = |store: &mut Store<'static>, pack: &Pack| {
             let mapped = map(pack.path.clone())?;
             pack.agrees(mapped.as_ref())?;
-            Ok(store.mount(mapped)?)
+            Ok(store.mount_as(mapped, pack.pin)?)
         };
         if self.can_lend() {
             let packs = self.packs()?;
@@ -439,7 +513,9 @@ impl Repository {
     /// Let a store read what it does not have from these files.
     fn lend(&self, store: &mut Store<'static>, held: &[Pack]) -> Result<(), Failure> {
         self.place.check()?;
-        let shelf = Shelf::open(&self.files, held.iter().map(|pack| pack.pin).collect())?;
+        let held = held.iter().map(|pack| pack.pin).collect();
+        // A store has no limit until somebody sets one.
+        let shelf = Shelf::open(&self.files, held, None)?;
         // It opened the files by their names.
         self.place.check()?;
         store.read_from(Outside::new(shelf));

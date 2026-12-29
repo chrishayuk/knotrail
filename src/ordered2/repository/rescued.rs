@@ -2,11 +2,14 @@
 //! sessions can read them.
 use super::{advised, files::found, recover::UnfitCheckpoint, sessions, Repository};
 use crate::{
-    compute::tables::{self, Failed},
-    ordered2::{history::ancestry, Damage, Failure, Store, Verify},
+    compute::{
+        tables::{self, Failed, Limit},
+        BaseTrust, Unsure,
+    },
+    ordered2::{header::Header, history::ancestry, Damage, Failure, Store, Verify},
     read_only, Error, Pin,
 };
-use rusqlite::Connection;
+use rusqlite::{Connection, Transaction};
 use std::{cell::RefCell, collections::BTreeSet, io, path::Path};
 
 /// Say which session it is. What the repository itself says of its lists stays as it is.
@@ -40,6 +43,15 @@ pub(super) fn unfit(db: &Connection, lineage: &Pin) -> Result<Vec<UnfitCheckpoin
         .map(|(id, entry, session)| UnfitCheckpoint { id, entry, session });
     Ok(unfit.collect())
 }
+/// Whether the logs of the sessions and their ticks are all there, and otherwise what is
+/// missing. This does not ask for the commits.
+pub(super) fn lacking(tx: &Transaction<'_>, lineage: &Pin) -> Result<Option<String>, Failure> {
+    if !sessions::are_kept(tx)? {
+        return Ok(None);
+    }
+    let checked = tables::check_all(tx, lineage, &|_| Ok(true)).map_err(refused);
+    Ok(checked.err().map(|why| why.to_string()))
+}
 /// The log of every session is whole, its ticks are those of the log, and every commit that
 /// it names is there with all its history.
 pub(super) fn check(db: &Connection, lineage: &Pin, store: &Store<'_>) -> Result<(), Failure> {
@@ -53,7 +65,8 @@ pub(super) fn check(db: &Connection, lineage: &Pin, store: &Store<'_>) -> Result
         }
         match ancestry(store, &[*commit], usize::MAX) {
             Ok(found) => whole.borrow_mut().extend(found.into_keys()),
-            Err(Error::Missing) => return Ok(false),
+            // It or something before it is not in the repository.
+            Err(Error::Missing | Error::Incomplete) => return Ok(false),
             Err(e) => return Err(e.into()),
         }
         Ok(true)
@@ -91,5 +104,40 @@ impl Repository {
             tables::check_results(&tx, lineage).map_err(refused)
         });
         looked.map_err(|e| advised(file, e))
+    }
+    /// Whether the graphs that saved sessions were given can come from a result that was found
+    /// to be wrong, with the name of each session. See [`BaseTrust`]. **It is empty while no
+    /// result was.** This is no damage, and nothing is repaired or written.
+    ///
+    /// It follows at most this many commits of all histories together, and as many that were
+    /// replaced, and reads at most 25 times as many entries. If that is not enough,
+    /// the answer is [`BaseTrust::NotKnown`]. It opens the file like [`Self::look`].
+    pub fn check_bases(file: &Path, commits: usize) -> Result<Vec<(String, BaseTrust)>, Failure> {
+        Self::look(file, |repository| {
+            let db = &repository.db;
+            if !sessions::are_kept(db)? || !tables::is_refuted(db) {
+                return Ok(vec![]);
+            }
+            let store = repository.load(Verify::OnRead)?;
+            let parents = |pin: &Pin| Ok(Header::load(&store, pin)?.parents);
+            let given = tables::given(db).map_err(|why| refused((None, why)))?;
+            let bases: BTreeSet<Pin> = given
+                .iter()
+                .flat_map(|(_, b)| b)
+                .flatten()
+                .copied()
+                .collect();
+            let Some(look) = tables::look_at(db, bases, &parents, Limit::of(commits)) else {
+                return Ok(vec![]);
+            };
+            let unread = BaseTrust::NotKnown(Unsure::Unread);
+            let says = given.into_iter().map(|(name, bases)| {
+                (
+                    name,
+                    bases.map_or(unread.clone(), |bases| look.says(&bases)),
+                )
+            });
+            Ok(says.collect())
+        })
     }
 }

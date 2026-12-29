@@ -98,6 +98,10 @@ pub const IS_PART: &str = "SELECT data=?2 FROM knotrail_part WHERE part=?1";
 /// One at a time. A range goes on from where it begins, over whatever lies there.
 pub const DROP_PART: &str = "DELETE FROM knotrail_part WHERE part=?1";
 
+/// The statements that made a table and its indexes, the table first.
+pub const MADE_BY: &str = "SELECT sql FROM sqlite_schema WHERE tbl_name=?1 AND sql IS NOT NULL
+     AND name NOT LIKE 'sqlite%' ORDER BY type DESC";
+
 /// Every index that is a tree of its own, and the table that it follows from.
 pub const INDEXES: &str =
     "SELECT name,tbl_name FROM sqlite_schema WHERE type='index' AND rootpage>0 ORDER BY name";
@@ -129,3 +133,24 @@ pub const SESSIONS: &str =
     "SELECT id,name,format,digest FROM knotrail_session NOT INDEXED ORDER BY id";
 #[cfg(feature = "compute")]
 pub const ONE_SESSION: &str = "SELECT id,name,format,digest FROM knotrail_session WHERE id=?1";
+#[cfg(feature = "compute")]
+pub const NAMED_SESSION: &str = "SELECT id,name,format,digest FROM knotrail_session WHERE name=?1";
+#[cfg(feature = "compute")]
+pub const SCHEMA_VERSION: &str = "PRAGMA schema_version";
+#[cfg(feature = "compute")]
+pub const PAGE_SIZE: &str = "PRAGMA page_size";
+/// Whether no page moves by itself, and changed ones can be written before a commit.
+#[cfg(feature = "compute")]
+pub const HAS_PLAIN_PAGES: &str = "SELECT (SELECT auto_vacuum FROM pragma_auto_vacuum)=0
+    AND (SELECT cache_spill FROM pragma_cache_spill)>0";
+/// Reads every page of a table. Whoever stops earlier pays less.
+#[cfg(feature = "compute")]
+pub const PAGES_OF: &str = "SELECT pageno,pagetype,path FROM dbstat WHERE name=?1";
+#[cfg(feature = "compute")]
+pub const FREE_PAGES: &str = "PRAGMA freelist_count";
+#[cfg(feature = "compute")]
+pub const ALL_PAGES: &str = "PRAGMA page_count";
+/// Every tree of the file, with its first page.
+#[cfg(feature = "compute")]
+pub const TREES: &str = "SELECT 'sqlite_schema',1 UNION ALL
+    SELECT name,rootpage FROM sqlite_schema WHERE rootpage>0";
