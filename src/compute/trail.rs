@@ -17,21 +17,32 @@ pub(super) fn provenance<O: Operations>(
     place: Place,
 ) -> Result<Option<Pin>, Refusal<O::Error>> {
     let mut known = Fresh::new();
-    let is_known = find(context, &mut known, place)?;
-    Ok(known.get(&place).filter(|_| is_known).map(|d| d.provenance))
+    find(context, &mut known, place)?;
+    Ok(known.get(&place).map(|done| done.provenance))
 }
-/// Results with their provenance, and the places without any.
-type Found<V> = (Vec<(Place, Placed<V>)>, BTreeSet<Place>);
-/// The same for many places, each looked at once. What is found comes with its
-/// result. The second part lists the places where nothing could be found.
+/// What is known of the provenance of many places.
+pub(super) struct Found<V> {
+    /// Results with their provenance.
+    pub placed: Vec<(Place, Placed<V>)>,
+    /// Nothing could be found, because it or something behind it is in doubt.
+    pub missing: BTreeSet<Place>,
+    /// The result is there, but something behind it was only let go of.
+    pub behind_lost: BTreeSet<Place>,
+}
+/// The same for many places, each looked at once. What was itself only let go of is in no
+/// part of the answer. Whoever restores it finds its provenance.
 pub(super) fn provenances<O: Operations>(
     context: &Context<'_, '_, O>,
     places: BTreeSet<Place>,
 ) -> Result<Found<O::Value>, Refusal<O::Error>> {
-    let (mut known, mut missing) = (Fresh::new(), BTreeSet::new());
+    let mut known = Fresh::new();
+    let (mut missing, mut behind_lost) = (BTreeSet::new(), BTreeSet::new());
     for place in &places {
-        if !find(context, &mut known, *place)? {
-            missing.insert(*place);
+        match find(context, &mut known, *place)? {
+            None => {}
+            Some(end) if !context.is_free(end) => _ = missing.insert(*place),
+            Some(end) if end == *place => {}
+            Some(_) => _ = behind_lost.insert(*place),
         }
     }
     let known = known
@@ -41,15 +52,19 @@ pub(super) fn provenances<O: Operations>(
         let (kept, provenance) = (done.kept, done.provenance);
         (place, Placed { kept, provenance })
     });
-    Ok((placed.collect(), missing))
+    Ok(Found {
+        placed: placed.collect(),
+        missing,
+        behind_lost,
+    })
 }
-/// Add a place and all that it needs to what is known. Returns whether that was
-/// possible.
+/// Add a place and all that it needs to what is known. Returns the first place found that
+/// has no result that holds, which ends it.
 fn find<O: Operations>(
     context: &Context<'_, '_, O>,
     known: &mut Fresh<O::Value>,
     place: Place,
-) -> Result<bool, Refusal<O::Error>> {
+) -> Result<Option<Place>, Refusal<O::Error>> {
     let nothing = Nothing::default();
     let looked = Context {
         traces: Traces::All,
@@ -64,7 +79,7 @@ fn find<O: Operations>(
         }
         let held = context.results.at(place).zip(context.results.origin(place));
         let Some((kept, origin)) = held.filter(|_| !context.stale.contains(place)) else {
-            return Ok(false);
+            return Ok(Some(place));
         };
         let provenance = match context.traces.covers(place.1) {
             true => origin.provenance,
@@ -88,5 +103,5 @@ fn find<O: Operations>(
         known.insert(place, Box::new(done));
         path.pop();
     }
-    Ok(true)
+    Ok(None)
 }

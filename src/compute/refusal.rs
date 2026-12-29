@@ -134,6 +134,15 @@ pub enum Refusal<E> {
         /// What the options allow.
         allowed: Work,
     },
+    /// The call needs this result and found no way to have it. Going on would do the same
+    /// again for ever. **That is a fault of Knotrail and not of the call,** so please report
+    /// it. Without [`super::Options::held_ticks`] the same call can succeed.
+    Stuck {
+        /// The occurrence whose result is needed.
+        node: Id,
+        /// The tick at which it is needed.
+        tick: u64,
+    },
     /// The caller stopped the call. See [`super::Stop`].
     Stopped,
     /// A saved result was found to be wrong, so the graphs that this evolution learned
@@ -192,6 +201,11 @@ impl<E: fmt::Display> fmt::Display for Refusal<E> {
                  at least {}, and {} are allowed",
                 needs.of(*resource),
                 allowed.of(*resource)
+            ),
+            Self::Stuck { node, tick } => write!(
+                f,
+                "the call found no way to have the result of {node} at tick {tick} that it \
+                 needs. This is a fault of Knotrail, please report it"
             ),
             Self::Stopped => f.write_str("the caller stopped the call"),
             Self::Operation { node, tick, error } => {

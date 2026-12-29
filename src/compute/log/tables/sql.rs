@@ -152,7 +152,7 @@ pub const DOUBT_SCHEMA: &str = "CREATE TABLE knotrail_doubt(
       content BLOB NOT NULL,
       digest BLOB NOT NULL) STRICT, WITHOUT ROWID;";
 pub const DOUBT: &str = "SELECT content,digest FROM knotrail_doubt WHERE owner=?1";
-pub const DOUBTS_OF_SESSIONS: &str = "SELECT 1 FROM knotrail_doubt WHERE owner<>x'' LIMIT 1";
+pub const DOUBTS_OF_SESSIONS: &str = "SELECT owner FROM knotrail_doubt WHERE owner<>x''";
 pub const SET_DOUBT: &str = "INSERT OR REPLACE INTO knotrail_doubt(owner,content,digest)
      VALUES(?1,?2,?3)";
 /// The digest of a row that says what is there of a session, or of the results.

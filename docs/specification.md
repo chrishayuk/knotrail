@@ -151,6 +151,7 @@ Their digest is the **cause** of the result. It also covers the ids of the occur
 | `Limit` | A pass would examine more operations than the options allow |
 | `Budget` | The call would need more than its budget, with the measure and the resource |
 | `NoProgress` | A limit is too small for even one step of a call that can go on where it ended, with what the step needs. The same call with the same limit never helps |
+| `Stuck` | The call needs a result and found no way to have it. This is a fault of Knotrail and never one of the call, so report it |
 | `Doubtful` | The evolution learned from a result that was found to be wrong. Nothing changes until its graphs are learned again |
 | `Stopped` | The caller stopped the call |
 | `Operation` | An operation refused, with its id, the tick and its reason |

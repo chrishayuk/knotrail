@@ -7,6 +7,7 @@
 //! | Module | Content |
 //! |---|---|
 //! | `checkpoint` | What a session was at one tick, and what came of verifying it |
+//! | `correct` | An evolution from the evidence of another one that still has a place |
 //! | `entry` | One entry as bytes, and the digests that chain them |
 //! | `notes` | Entries of a running session that no save has taken yet |
 //! | `outline` | What opening keeps of a log |
@@ -15,6 +16,8 @@
 //! | `standing` | Which checkpoints count |
 //! | `tables` | The log and what is derived from it in SQLite |
 mod checkpoint;
+#[cfg(feature = "sqlite")]
+mod correct;
 mod entry;
 #[cfg(feature = "sqlite")]
 mod mend;
@@ -32,6 +35,8 @@ pub mod tables;
 
 pub use checkpoint::{Checkpoint, Finding, Receipt};
 pub(super) use checkpoint::{Content, Stored, StoredAs};
+#[cfg(feature = "sqlite")]
+pub(super) use correct::first_entry;
 pub use entry::{Begin, Entry, Fact, Kind, Subject, Unread};
 pub use notes::Saved;
 #[cfg(feature = "sqlite")]
