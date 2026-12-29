@@ -139,6 +139,55 @@ fn what_never_ran_does_not_run_on_the_way_to_what_did() {
     }
 }
 
+/// Supply values where nothing has run and ask for them, take them all back, and ask for the
+/// last tick. Returns where something ran.
+fn supplied(graph: &Graph<'_>, seed: u64, held_ticks: u64) -> BTreeSet<(u64, Id)> {
+    let options = Options {
+        held_ticks,
+        evaluation: Evaluation::OnDemand,
+        ..Options::DEFAULT
+    };
+    let mut session = Session::new(Chooses::default(), graph, options).unwrap();
+    let mut random = Random(seed);
+    let mut places = vec![];
+    for tick in 0..TICKS {
+        let given = (1..=NODES).map(|id| (id, below(&mut random, 1000)));
+        let given: Vec<_> = given.chain([(CLOCK, tick)]).collect();
+        session.observe(graph, given).unwrap();
+        for id in 1..=NODES {
+            let value = below(&mut random, 1000);
+            if !value.is_multiple_of(3) {
+                continue;
+            }
+            session.intervene(graph, tick, id, Some(value)).unwrap();
+            session.demand(graph, tick, [id]).unwrap();
+            places.push((tick, id));
+        }
+    }
+    for (tick, id) in places {
+        session.intervene(graph, tick, id, None).unwrap();
+    }
+    session.demand(graph, TICKS - 1, 1..=NODES).unwrap();
+    let mut ran = session.operations().0.lock().unwrap();
+    take(&mut *ran)
+}
+#[test]
+fn what_was_only_supplied_has_not_run() {
+    let mut fewer = 0;
+    for seed in 0..120 {
+        let mut store = Store::new();
+        let first = commit(&store, &[], &edits(&mut Random(seed))).unwrap();
+        let first = first.admit(&mut store).unwrap();
+        let graph = Graph::open(&store, first).unwrap();
+        let [free, less] = [u64::MAX, 9].map(|held_ticks| supplied(&graph, seed, held_ticks));
+        let early: Vec<_> = less.difference(&free).collect();
+        assert!(early.is_empty(), "{seed}: {early:?}");
+        fewer += usize::from(free.len() < (TICKS * NODES) as usize);
+    }
+    // Otherwise there would be nothing that could run early.
+    assert!(fewer > 50, "{fewer}");
+}
+
 /// Release results, hold more ticks or fewer, and settle all in a probe. That restores what a
 /// limit let go of first, and it can need what was released. The probe asks for that
 /// afterwards, and it is in the window already.
