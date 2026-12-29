@@ -29,6 +29,8 @@ use std::{
     sync::Arc,
 };
 
+#[cfg(feature = "sqlite")]
+mod based;
 mod change;
 mod checkpoint;
 #[cfg(all(test, feature = "sqlite"))]
