@@ -4,6 +4,9 @@
 //!
 //! A repository that saves for the first time reads all evidence again and refuses such a
 //! save. One that goes on saving reads only what it wrote, and has to refuse the same save.
+#[path = "saved/free.rs"]
+#[allow(dead_code)]
+mod free;
 #[allow(dead_code)]
 mod learning;
 #[allow(dead_code)]
@@ -11,6 +14,7 @@ mod logged;
 #[path = "saved/scratch.rs"]
 mod scratch;
 
+use free::{free, number, PAGE};
 use knotrail::{
     compute::{tables::Failed, *},
     ordered2::*,
@@ -27,9 +31,6 @@ use std::{
     sync::Arc,
 };
 
-const PAGE: usize = 4096;
-/// Where the file names the first page of its free list.
-const FREE: usize = 32;
 const ROOM: u64 = 1 << 24;
 const TICKS: u32 = 40;
 const SAVES: u32 = 10;
@@ -95,19 +96,6 @@ fn open(file: &Path) -> Open {
         store,
         sessions,
     }
-}
-fn number(bytes: &[u8], at: usize) -> usize {
-    u32::from_be_bytes(bytes[at..at + 4].try_into().unwrap()) as usize
-}
-/// Where each entry of the free list stands in the file.
-fn free(bytes: &[u8]) -> Vec<usize> {
-    let (mut trunk, mut all) = (number(bytes, FREE), vec![]);
-    while trunk != 0 {
-        let at = (trunk - 1) * PAGE;
-        all.extend((0..number(bytes, at + 4)).map(|i| at + 8 + 4 * i));
-        trunk = number(bytes, at);
-    }
-    all
 }
 fn query<T>(file: &Path, sql: &str, read: fn(&rusqlite::Row<'_>) -> rusqlite::Result<T>) -> Vec<T> {
     let db = Connection::open(file).unwrap();
@@ -423,6 +411,34 @@ fn a_repository_that_goes_on_refuses_what_a_publish_would_write_over() {
         ..PLAIN
     });
     assert!(kinds.values().sum::<u32>() > 10, "{kinds:?}");
+}
+/// A publish meets a page that is broken, which SQLite says. The next one would not meet it, and
+/// can take other pages that are damaged too, so it is refused as well.
+#[test]
+fn a_broken_page_that_a_publish_meets_ends_all_writes() {
+    let scratch = Scratch::new();
+    let file = scratch.0.join("graph");
+    let mut repo = Repository::create(&file, Durability::System).unwrap();
+    let made = |n: u8| commit(&Store::new(), &[], &base(f64::from(n))).unwrap();
+    let note = |n: u8| Note {
+        kind: format!("kind {n}"),
+        data: vec![n; 100],
+    };
+    repo.publish("one", &made(1), &[note(1)]).unwrap();
+    drop(repo);
+    let page = pages(&file, "knotrail_note")[0].0;
+    let mut bytes = fs::read(&file).unwrap();
+    // No page has this kind.
+    bytes[(page - 1) * PAGE] = 0xFF;
+    put_back(&file, &bytes);
+    let mut repo = Repository::open(&file, Durability::System).unwrap();
+    let met = repo.publish("two", &made(2), &[note(2)]);
+    assert!(met.is_err());
+    let next = repo.publish("three", &made(3), &[]);
+    assert!(matches!(next, Err(Failure::File(_))), "{met:?}, {next:?}");
+    // What is there can still be read.
+    assert!(repo.head("one").unwrap().is_some());
+    assert_eq!(repo.head("three").unwrap(), None);
 }
 /// SQLite writes a page before the commit if it has no room for it, and again if it changes
 /// later. Until the commit, no frame behind that one has the salts of its log.

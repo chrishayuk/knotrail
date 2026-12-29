@@ -1,6 +1,9 @@
 #![cfg(all(feature = "compute", feature = "sqlite"))]
 //! An evolution has evidence for occurrences that only wrong graphs had. Learning again
 //! cannot complete, and a corrected evolution begins from the rest under another name.
+#[path = "saved/free.rs"]
+#[allow(dead_code)]
+mod free;
 #[allow(dead_code)]
 mod learning;
 #[allow(dead_code)]
@@ -8,6 +11,7 @@ mod logged;
 #[path = "saved/scratch.rs"]
 mod scratch;
 
+use free::{free, number, PAGE};
 use knotrail::{
     compute::{tables::Failed, *},
     ordered2::*,
@@ -19,7 +23,8 @@ use rusqlite::Connection;
 use scratch::Scratch;
 use std::{
     collections::BTreeSet,
-    path::PathBuf,
+    fs,
+    path::{Path, PathBuf},
     sync::{atomic::Ordering::Relaxed, Arc, Mutex, MutexGuard},
 };
 
@@ -787,4 +792,162 @@ fn it_begins_only_where_the_refutations_are_known() {
         "{refused:?}"
     );
     assert_eq!(desk.repo.branches().unwrap(), before);
+}
+const WARM: &str = "warm";
+/// What nobody can compute again, without what the warm one adds. Saves join the pages of
+/// the graphs, so [`graphs`] looks at those.
+const KEPT: [&str; 6] = [
+    "knotrail_head WHERE branch<>'warm'",
+    "knotrail_note",
+    "knotrail_session WHERE name<>'warm'",
+    "knotrail_log WHERE session NOT IN (SELECT id FROM knotrail_session WHERE name='warm')",
+    "knotrail_tick WHERE session NOT IN (SELECT id FROM knotrail_session WHERE name='warm')",
+    "knotrail_checkpoint",
+];
+fn evidence(file: &Path) -> BTreeSet<String> {
+    let db = Connection::open(file).unwrap();
+    let mut all = BTreeSet::new();
+    for table in KEPT {
+        let mut find = db.prepare(&format!("SELECT * FROM {table}")).unwrap();
+        let columns = find.column_count();
+        let mut rows = find.query([]).unwrap();
+        // It ends where the file cannot be read.
+        while let Ok(Some(r)) = rows.next() {
+            let row: Vec<String> = (0..columns)
+                .map(|i| format!("{:?}", r.get_ref(i)))
+                .collect();
+            all.insert(format!("{table} {row:?}"));
+        }
+    }
+    all
+}
+/// Whether all graphs that branches name can be read from the file.
+fn graphs(file: &Path, of: &[(String, Pin)]) -> bool {
+    let repo = Repository::open(file, Durability::System).unwrap();
+    let Ok(store) = repo.load(Verify::Now) else {
+        return false;
+    };
+    of.iter().all(|(_, tip)| Graph::open(&store, *tip).is_ok())
+}
+fn used(file: &Path, of: &str) -> BTreeSet<usize> {
+    let db = Connection::open(file).unwrap();
+    let find = format!("SELECT pageno FROM dbstat WHERE {of}");
+    let mut find = db.prepare(&find).unwrap();
+    let rows = find.query_map([], |r| r.get::<_, i64>(0)).unwrap();
+    rows.map(|page| page.unwrap() as usize).collect()
+}
+/// Open the file, save another one until the pages are known, and then save a corrected one
+/// for the first time. Returns what was refused of that, or None if it did not come to that.
+fn save_corrected(
+    desk: &mut Desk,
+    bytes: &[u8],
+    named: Option<&[Named]>,
+) -> Option<Result<(), Failed>> {
+    for beside in ["-wal", "-shm"] {
+        _ = fs::remove_file(format!("{}{beside}", desk.file.display()));
+    }
+    fs::write(&desk.file, bytes).unwrap();
+    desk.repo = Repository::open(&desk.file, Durability::System).unwrap();
+    desk.sessions = Arc::new(Sessions::of(&mut desk.repo, Bits, ROOMY).unwrap());
+    let mut warm = desk.open(WARM);
+    for n in 0..2 {
+        let told = [(PROMPT, f64::from(n) + 0.125), (WAITS, 1.0)];
+        warm.observe(&mut desk.store, told).unwrap();
+        desk.save(WARM, &mut warm).ok()?;
+    }
+    let mut one = desk.begin(named?).unwrap().evolution;
+    // So much that its log takes pages of its own.
+    for n in 0..60 {
+        let told = [(PROMPT, f64::from(n) / 7.0), (WAITS, 1.0)];
+        one.observe(&mut desk.store, told).unwrap();
+    }
+    let done = desk.save(NEW, &mut one);
+    if done.is_err() {
+        // Nor does the next one go through, on other pages.
+        assert!(desk.save(NEW, &mut one).is_err(), "{done:?}");
+    }
+    Some(done)
+}
+/// Close the file, so that all of it is in one place.
+fn close(desk: &mut Desk) {
+    desk.sessions = Desk::new().sessions;
+    desk.store = Store::new();
+    desk.repo = Repository::create(&desk.scratch.0.join("nothing"), Durability::System)
+        .unwrap_or_else(|_| {
+            Repository::open(&desk.scratch.0.join("nothing"), Durability::System).unwrap()
+        });
+}
+/// The list of free pages names a page in use, and the first save of a corrected evolution
+/// takes it for its log, its branch, its graphs or what says where it comes from.
+#[test]
+fn the_first_save_of_a_corrected_one_writes_over_nothing() {
+    let _alone = alone();
+    let (mut desk, named) = stranded();
+    let mut warm = desk.begun(0);
+    desk.sessions
+        .begin_evolution(&desk.repo, &mut warm)
+        .unwrap();
+    warm.observe(&mut desk.store, [(PROMPT, 3.0), (WAITS, 1.0)])
+        .unwrap();
+    desk.save(WARM, &mut warm).unwrap();
+    // Then there are free pages.
+    let note = Note {
+        kind: "much".into(),
+        data: vec![7; 200_000],
+    };
+    let more = commit(&Store::new(), &[], &base(0.75)).unwrap();
+    desk.repo.publish("more", &more, &[note]).unwrap();
+    desk.run("DELETE FROM knotrail_note WHERE kind='much'");
+    let mut heads = desk.repo.branches().unwrap();
+    heads.retain(|(name, _)| name != WARM);
+    close(&mut desk);
+    let (healthy, file) = (fs::read(&desk.file).unwrap(), desk.file.clone());
+    let was = evidence(&file);
+    // Which free pages the corrected one takes. What the first save after an opening writes
+    // over is not noticed for every table.
+    assert!(save_corrected(&mut desk, &healthy, None).is_none());
+    close(&mut desk);
+    let before = fs::read(&file).unwrap();
+    assert!(save_corrected(&mut desk, &healthy, Some(&named))
+        .unwrap()
+        .is_ok());
+    close(&mut desk);
+    let is = evidence(&file);
+    let lost: Vec<_> = was.difference(&is).collect();
+    assert!(lost.is_empty() && graphs(&file, &heads), "{lost:?}");
+    let after = fs::read(&file).unwrap();
+    // The bytes of a page. A shorter file does not have it.
+    let page = |bytes: &[u8], n: usize| bytes.get((n - 1) * PAGE..n * PAGE).map(<[u8]>::to_vec);
+    let slots: Vec<usize> = free(&healthy)
+        .into_iter()
+        .filter(|slot| {
+            let n = number(&healthy, *slot);
+            let is = page(&before, n);
+            is == page(&healthy, n) && is != page(&after, n)
+        })
+        .collect();
+    assert!(!slots.is_empty());
+    fs::write(&file, &healthy).unwrap();
+    let of = "name NOT LIKE 'knotrail_placed%' AND name NOT LIKE 'knotrail_result%'";
+    let (mut early, mut late, mut fine) = (0, 0, 0);
+    for page in used(&file, of) {
+        for slot in slots.iter().step_by(6) {
+            let mut bytes = healthy.clone();
+            let name = u32::try_from(page).unwrap().to_be_bytes();
+            bytes[*slot..*slot + 4].copy_from_slice(&name);
+            let done = save_corrected(&mut desk, &bytes, Some(&named));
+            close(&mut desk);
+            match &done {
+                None => early += 1,
+                Some(Err(_)) => late += 1,
+                Some(Ok(())) => fine += 1,
+            }
+            let is = evidence(&file);
+            let lost: Vec<_> = was.difference(&is).collect();
+            assert!(lost.is_empty(), "page {page} at {slot}, {done:?}: {lost:?}");
+            assert!(graphs(&file, &heads), "page {page} at {slot}, {done:?}");
+        }
+    }
+    println!("refused before {early}, refused {late}, not met {fine}");
+    assert!(late > 20, "{early} {late} {fine}");
 }
