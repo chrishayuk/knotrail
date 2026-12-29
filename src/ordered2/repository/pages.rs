@@ -124,6 +124,13 @@ impl Written {
         sight: Sight::Unsure,
         is_strange: true,
     };
+    /// A table was made while nothing was known of the pages.
+    pub const TABLE: Self = Self {
+        over: vec![],
+        unread: vec![],
+        sight: Sight::Unread,
+        is_strange: true,
+    };
 }
 /// How much is known of the pages that a transaction wrote. The later one costs more.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -180,7 +187,7 @@ pub(super) enum Unmapped {
     /// It cannot be made here.
     Never,
 }
-fn schema(db: &Connection) -> rusqlite::Result<i64> {
+pub(super) fn schema(db: &Connection) -> rusqlite::Result<i64> {
     db.query_row(sql::SCHEMA_VERSION, [], |r| r.get(0))
 }
 fn page_size(db: &Connection) -> rusqlite::Result<usize> {

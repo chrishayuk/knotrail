@@ -434,7 +434,7 @@ impl Evolve for Learns {
         vec![Edit::PutNode(2 + value % 40, body)]
     }
 }
-/// Each check reads the whole file. What a sound one never needs costs nothing.
+/// Each check reads the whole file. A sound one needs it only for new tables.
 #[test]
 fn a_sound_file_is_not_checked_whatever_is_saved_and_published() {
     // The second capacity has results dropped at nearly every save.
@@ -473,7 +473,13 @@ fn a_sound_file_is_not_checked_whatever_is_saved_and_published() {
                 let now = desk.repo.load(Verify::OnRead).unwrap();
                 desk.repo.compact(&now, &[], 1 << 20).unwrap();
             }
-            let [all, strange] = desk.repo.looked();
+            let [all, mut strange] = desk.repo.looked();
+            if n == 0 {
+                // Whoever makes the tables of the sessions has the file checked, and so has
+                // the first save for the two that are optional.
+                assert_eq!(strange, 2);
+                strange = 0;
+            }
             looked = [looked[0] + all, looked[1] + strange];
         }
         println!("{capacity}: {looked:?} looks, a map after {mapped} of 600 saves");
@@ -482,10 +488,10 @@ fn a_sound_file_is_not_checked_whatever_is_saved_and_published() {
         desk.audit("mine").unwrap();
     }
 }
-/// v0.9.0 has neither table. The first save makes both, before the pages are known, so that
-/// the file is not checked for the change of the tables, neither then nor later.
+/// v0.9.0 has neither table. The first save makes both and has the whole file checked, and
+/// none after it does.
 #[test]
-fn a_file_of_before_is_not_checked_when_it_gets_its_new_tables() {
+fn a_file_of_before_is_checked_once_when_it_gets_its_new_tables() {
     let mut desk = Desk::new(ROOMY);
     let mut mine = desk.begin();
     desk.many("mine", &mut mine, 0);
@@ -510,6 +516,7 @@ fn a_file_of_before_is_not_checked_when_it_gets_its_new_tables() {
     desk.repo.looked();
     desk.tell(&mut mine, 100);
     desk.save("mine", &mut mine).unwrap();
+    assert_eq!(desk.repo.looked(), [1, 1]);
     assert_eq!(has(), 2);
     // Looking from outside ends the map, so nobody does until the end.
     (0..10).for_each(|n| desk.many("mine", &mut mine, 200 + n));
