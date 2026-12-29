@@ -209,9 +209,11 @@ impl Ran {
     }
 }
 /// Take these ticks out for every occurrence.
+///
+/// Most have nothing there. To go through all that is known of them would take longer the
+/// more ticks are held.
 fn clear(places: &mut Stale, start: u64, end: u64) {
-    let mut nodes: Vec<Id> = places.ranges().map(|(node, ..)| node).collect();
-    nodes.dedup();
+    let nodes = places.nodes_in(start, end);
     nodes
         .into_iter()
         .for_each(|node| places.clear(node, start, end));

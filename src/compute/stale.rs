@@ -331,6 +331,17 @@ impl Stale {
             ranges.map(|(start, end)| (*id, start, end))
         })
     }
+    /// The occurrences that are marked anywhere in a range of ticks, where nothing is
+    /// marked everywhere at once.
+    pub fn nodes_in(&self, start: u64, end: u64) -> Vec<Id> {
+        debug_assert!(self.whole.commit.is_none());
+        let is_there = |ranges: &Ranges| {
+            let goes_on = ranges.before(start).is_some_and(|(_, to)| start < to);
+            start < end && (goes_on || ranges.after(start).is_some_and(|tick| tick < end))
+        };
+        let nodes = self.ranges.iter().filter(|(_, ranges)| is_there(ranges));
+        nodes.map(|(node, _)| *node).collect()
+    }
     /// Whether an occurrence is marked anywhere in a range of ticks.
     #[cfg(feature = "sqlite")]
     pub fn meets(&self, node: Id, start: u64, end: u64) -> bool {
@@ -506,6 +517,44 @@ mod tests {
             let plain = (0..ticks % 9 + 1).flat_map(|tick| (0..NODES).map(move |id| (tick, id)));
             compare(Stale::everywhere([1; 32], NODES), plain.collect(), ticks);
         }
+    }
+    /// Whoever is marked anywhere in a range of ticks is named, also by a range that began
+    /// before it or goes on behind it. Whoever is left out would keep marks that have to go.
+    #[test]
+    fn whoever_is_marked_in_a_range_of_ticks_is_named() {
+        const TICKS: u64 = 12;
+        let mut random = 7u64;
+        let mut next = |most: u64| {
+            random = random
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (random >> 33) % most
+        };
+        let (mut some, mut open) = (0, 0);
+        for _ in 0..2000 {
+            let (mut stale, mut plain) = (Stale::default(), BTreeSet::new());
+            for _ in 0..next(6) {
+                let (node, start) = (next(NODES), next(TICKS));
+                let end = if next(4) == 0 {
+                    OPEN
+                } else {
+                    start + 1 + next(4)
+                };
+                stale.insert(node, start, end, OPEN);
+                plain.extend((start..end.min(TICKS * 2)).map(|tick| (node, tick)));
+                open += u64::from(end == OPEN);
+            }
+            for start in 0..TICKS + 2 {
+                for end in (start..TICKS + 5).chain([OPEN]) {
+                    let is_in = |(_, tick): &&(Id, u64)| (start..end).contains(tick);
+                    let mut there: Vec<Id> = plain.iter().filter(is_in).map(|p| p.0).collect();
+                    there.dedup();
+                    assert_eq!(stale.nodes_in(start, end), there, "{start}..{end}");
+                    some += there.len();
+                }
+            }
+        }
+        assert!(some > 1000 && open > 1000);
     }
     const NODES: u64 = 3;
     /// Taking marks away, against plain sets. Some occurrences are not in the commit whose
