@@ -312,6 +312,53 @@ fn a_result_that_was_replaced_later_is_not_taken() {
         assert_eq!(old.value(0, 1), Some(&GIVEN));
     }
 }
+/// Two sessions that ran before their first save have another value each for one cause, so
+/// one of them broke the contract. Nobody was refuted, and nobody can say which it is. The
+/// save that meets both keeps neither for others, and whoever had one computes it again.
+#[test]
+fn two_values_of_one_cause_are_both_given_up() {
+    for (first, second) in [(0, 1), (1, 0)] {
+        let scratch = Scratch::new();
+        let file = scratch.0.join("graph");
+        let mut desk = Desk::new(&file);
+        let mut running = [first, second].map(|broken| {
+            let mut session = desk.session(broken * (WRONG - GIVEN));
+            // The second tick is no part of it, and stays shared.
+            desk.observe(&mut session, GIVEN);
+            desk.observe(&mut session, 7 + broken);
+            session
+        });
+        for (name, session) in ["first", "second"].into_iter().zip(&mut running) {
+            desk.save(name, session);
+        }
+        let of = |value: u64| value.to_le_bytes().to_vec();
+        let has = |desk: &Desk| {
+            let shared = desk.shared(&file);
+            [GIVEN, WRONG].map(|value| shared.contains(&of(value)))
+        };
+        assert_eq!(has(&desk), [false; 2], "{first} came first");
+        Repository::check_sessions(&file).unwrap();
+        for name in ["first", "second"] {
+            let opened = desk.saved(name);
+            assert_eq!(opened.value(0, 1), None, "{name}, {first} came first");
+        }
+        // A running one does not hand on what it still has.
+        for (name, session) in ["first", "second"].into_iter().zip(&mut running) {
+            desk.observe(session, 20);
+            desk.save(name, session);
+            assert_eq!(has(&desk), [false; 2], "{name}, {first} came first");
+        }
+        for name in ["first", "second", "first"] {
+            let mut opened = desk.saved(name);
+            opened.settle(&desk.graph()).unwrap();
+            assert_eq!(opened.value(0, 1), Some(&GIVEN), "{name}");
+            desk.save(name, &mut opened);
+        }
+        assert_eq!(has(&desk), [true, false], "{first} came first");
+        assert_eq!(desk.ask("asks"), Some(GIVEN));
+        Repository::check_sessions(&file).unwrap();
+    }
+}
 /// How somebody comes to a session who was never told what the repository knows.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Made {

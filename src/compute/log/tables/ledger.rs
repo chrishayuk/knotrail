@@ -624,7 +624,8 @@ impl<'t> Ledger<'t> {
         }
     }
     /// The number of a result, which is written if it is not there or damaged.
-    /// None if that would take more bytes than this.
+    /// None if that would take more bytes than this, or if there is another whole result of
+    /// that cause. Then one of the two is wrong and nobody can say which, so neither stays.
     pub fn result<C: Codec>(
         &mut self,
         codec: &C,
@@ -636,6 +637,10 @@ impl<'t> Ledger<'t> {
         let found = results::find(self.tx, &version, &kept.cause)?;
         if let Some((number, bytes)) = found {
             if bytes != new {
+                if bytes.is_whole(&version, &kept.cause) {
+                    self.contradict(number, &bytes)?;
+                    return Ok(None);
+                }
                 if new.size() > room {
                     return Ok(None);
                 }
@@ -655,6 +660,25 @@ impl<'t> Ledger<'t> {
         self.written.0 += new.size();
         self.written.2 += 1;
         Ok(Some(number))
+    }
+    /// Drop a result with every row that names it, in any session. Whoever opens one of them
+    /// computes it again. This reads all rows, and honest operations never lead here.
+    fn contradict(&mut self, number: i64, bytes: &results::Bytes) -> Result<(), Failed> {
+        let holding = {
+            let mut find = self.tx.prepare_cached(sql::PLACED_NAMING)?;
+            let read = |r: &rusqlite::Row<'_>| {
+                Ok((r.get::<_, i64>(6)?, r.get::<_, i64>(7)?, Row::read(r)?))
+            };
+            let found = find.query_map([number], read)?;
+            found.collect::<rusqlite::Result<Vec<_>>>()?
+        };
+        for (node, session, row) in holding {
+            self.drop_row(session, node as Id, &row)?;
+            self.set_gaps(session, self.gaps(session) + 1);
+        }
+        one(self.tx.execute(sql::DROP_RESULT, [number])?)?;
+        self.discount(RESULTS, &bytes.digest, bytes.size());
+        Ok(())
     }
     /// Drop until all of it fits: first results that hold at no tick, then the
     /// rows of the oldest ticks with what only they held.
