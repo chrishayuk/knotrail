@@ -138,6 +138,18 @@ pub(super) fn keep(tx: &Transaction<'_>, owner: &Pin, own: &Source) -> Result<()
         }
     }
 }
+/// Carry every origin that can still be read over from a file whose table is damaged. For the
+/// others the branch remains.
+pub(super) fn rescue(tx: &Transaction<'_>, damaged: &Connection) -> Result<(), Failed> {
+    let mut statement = tx.prepare(sql::SESSIONS_WITH_BEGIN)?;
+    let owners = statement.query_map([], |r| r.get::<_, Option<Pin>>(3))?;
+    for owner in owners.collect::<Result<Vec<_>, _>>()?.iter().flatten() {
+        if let Some(Traced::Source(source)) = doubt::if_readable(found(damaged, owner))? {
+            keep(tx, owner, &source)?;
+        }
+    }
+    Ok(())
+}
 /// The digest of the first entry of a saved session, and what its row says of an origin.
 pub(in crate::compute) fn origin(
     tx: &Transaction<'_>,

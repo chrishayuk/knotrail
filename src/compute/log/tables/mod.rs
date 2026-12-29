@@ -1014,9 +1014,10 @@ pub(in crate::compute) fn open<C: Codec>(
     };
     Ok(Some((opened, evidence)))
 }
-/// Make the table of refutations again from the logs, in a copy that was made without it.
-pub(crate) fn doubt_again(tx: &Transaction<'_>) -> Result<(), Failure> {
-    doubt::again(tx).map_err(failure)
+/// Make the table of refutations again from the logs, in a copy that was made without it
+/// from this damaged file.
+pub(crate) fn doubt_again(tx: &Transaction<'_>, damaged: &Connection) -> Result<(), Failure> {
+    doubt::again(tx, damaged).map_err(failure)
 }
 /// Say that nothing is known of the places without a row, in a copy whose results were left
 /// out.
