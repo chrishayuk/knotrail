@@ -513,7 +513,9 @@ impl Repository {
     /// Let a store read what it does not have from these files.
     fn lend(&self, store: &mut Store<'static>, held: &[Pack]) -> Result<(), Failure> {
         self.place.check()?;
-        let shelf = Shelf::open(&self.files, held.iter().map(|pack| pack.pin).collect())?;
+        let held = held.iter().map(|pack| pack.pin).collect();
+        // A store has no limit until somebody sets one.
+        let shelf = Shelf::open(&self.files, held, None)?;
         // It opened the files by their names.
         self.place.check()?;
         store.read_from(Outside::new(shelf));
