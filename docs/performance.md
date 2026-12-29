@@ -329,6 +329,8 @@ session.intervene(&graph, tick, node, Some(value))?;
 session.settle(&graph)?;
 ```
 
+After each refusal `Session::settling` says up to which tick it came. If the bound is too small for even one step, the refusal is `Refusal::NoProgress` and says what the step needs. Calling it again would not help then.
+
 The example does this in `change_in_steps`. In the long case without any saved result it took 50 calls of up to 10,000 operations, 25% more instructions than one call, and half its peak memory. `settle` brings back everything that is lost, also what the change does not need. In the wide case that is 400,000 operations, and the change alone needs 2,845.
 
 **The memory of a running session does not follow the limit.** It is about the results in the file. What a call computed again stays in the session, so another change there computes nothing again. In the long case with 0.8 MB, a session held 3.0 MB after opening and 106 MB after one deep change. `release` gives results before a tick up, and brought it to 7.7 MB. They are lost to later calls then. Opening again after a save does the same.

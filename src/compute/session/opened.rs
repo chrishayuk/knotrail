@@ -4,16 +4,59 @@ use crate::compute::{
     dirty::Written,
     evidence::Filing,
     log::{
-        tables::{Lost, Span, Spans, NOTHING},
+        tables::{Doubts, Lost, Owing, Span, Spans, NOTHING},
         Notes, Verdict,
     },
     timeline::Held,
     Operations,
 };
-use crate::Pin;
+use crate::{
+    compute::stale::Stale,
+    ordered2::{Graph, Maps, Store},
+    Error, Id, Pin,
+};
+use std::collections::BTreeSet;
 
 /// No digest of refutations is this one.
 const UNKNOWN: Pin = [u8::MAX; 32];
+
+/// Marks that can be compared with others whose occurrences are listed in this commit. None
+/// if these do not fit their own.
+fn spelled(store: &Store<'_>, listed: Option<Pin>, places: Stale) -> Option<Stale> {
+    let Some((commit, count, _)) = places
+        .whole()
+        .filter(|(commit, ..)| Some(*commit) != listed)
+    else {
+        return Some(places);
+    };
+    let mut whole = vec![];
+    let graph = Graph::named(store, commit).ok()?;
+    let visited = graph.visit_nodes(|node| {
+        whole.extend(Some(node.id).filter(|id| places.is_everywhere(*id)));
+        Ok::<_, Error>(())
+    });
+    visited.ok()?;
+    (whole.len() as u64 == count).then(|| places.spelled_out(whole))
+}
+/// The occurrences that one of these names and that the commit does not have whose
+/// occurrences are in doubt everywhere. The evidence can have gone over to another graph
+/// since they were in one. None if the commit cannot be read.
+fn outside(store: &Store<'_>, listed: Option<Pin>, named: [&Stale; 3]) -> Option<BTreeSet<Id>> {
+    let Some(commit) = listed else {
+        return Some(BTreeSet::new());
+    };
+    let graph = Graph::named(store, commit).ok()?;
+    let named: BTreeSet<Id> = named.into_iter().flat_map(Stale::named).collect();
+    let mut outside = BTreeSet::new();
+    for id in named {
+        match graph.node(id) {
+            Ok(_) => {}
+            Err(Error::Missing) => _ = outside.insert(id),
+            Err(_) => return None,
+        }
+    }
+    Some(outside)
+}
 
 impl<O: Operations> Session<O> {
     /// Take over what a save says of results. What it does not vouch for stays in
@@ -83,9 +126,35 @@ impl<O: Operations> Session<O> {
         }
         (damaged, is_whole)
     }
-    /// Everything that is in doubt now had a result when this was saved.
-    pub(in crate::compute) fn lose(&mut self) {
-        self.state.lose();
+    /// Everything that is in doubt now had a result when this was saved, but for what the
+    /// file lists. If it does not know, all of it is lost and owed. It must not be in doubt
+    /// then: something above it can hold, and that would not hear of a change.
+    pub(in crate::compute) fn lose_but(&mut self, store: &Store<'_>, owing: Owing) {
+        let listed = self.state.stale.listed_in();
+        let doubts = match owing {
+            Owing::Never => return self.state.lose(),
+            Owing::Unknown => None,
+            Owing::Listed(doubts) => {
+                let Doubts { in_doubt, owed } = *doubts;
+                let both = [in_doubt, owed].map(|places| spelled(store, listed, places));
+                let [in_doubt, owed] = both;
+                in_doubt.zip(owed)
+            }
+        };
+        let known = doubts.and_then(|(mut in_doubt, mut owed)| {
+            for id in outside(store, listed, [&in_doubt, &owed, &self.state.stale])? {
+                in_doubt.announce(id);
+                owed.announce(id);
+                self.state.announce(id);
+            }
+            let places = self.state.stale.without(&in_doubt);
+            let free = places.without(&owed);
+            let owed = places.without(&free);
+            Some((places, owed))
+        });
+        let all = || (self.state.stale.clone(), self.state.stale.clone());
+        let (places, owed) = known.unwrap_or_else(all);
+        self.state.lose_these(places, owed);
     }
     /// Give up what [`Options::held_evidence`](crate::compute::Options::held_evidence)
     /// leaves no room for, of what a save took for good.
