@@ -564,9 +564,11 @@ A graph that somebody built by hand from results in doubt is not found by any of
 
 Perhaps an operation gave something else under the same version for a while, or the machine had a fault. An evolution can have learned from a wrong result, whether one was found or not. These steps find out and mend it. **They need all of the steps, in this order, for every evolution and every session of the repository.** They share results, and so does a session that does not learn.
 
+**You have to know the names of all of them.** No call lists the names under which evolutions and sessions were saved. **If you cannot name everything that is in the repository, the recovery cannot be guaranteed to be complete:** one that was left out can still hold wrong graphs or values, and hand them to the others again.
+
 **Before you begin,** stop every program that runs the broken operation, and do not start it again: one that saves once more afterwards can make the others wrong again. Close everything that uses the repository, and make a copy of the file and its packs. The steps open the evolutions with the right operations under the version that they were saved with. If the operation gets a new `version`, which is better from then on, nothing that was saved opens under it, and these steps cannot be taken. That holds for every evolution and session with that operation, also for the innocent ones. Begin new ones then, [as said above](#when-a-result-was-found-to-be-wrong). The old ones stay in the file, are not mended, and are not to be used.
 
-In the example `every_evolution` has the names that you saved them under. No call lists them, so you have to know them. `right()` makes the operations that you trust, and `options` and `budget` are those that you work with, as large as the longest history needs. The calls have several types of error, which the example does not tell apart.
+In the example `every_evolution` has the names that you saved them under. `right()` makes the operations that you trust, and `options` and `budget` are those that you work with, as large as the longest history needs. The calls have several types of error, which the example does not tell apart.
 
 ```rust,ignore
 for name in every_evolution {
@@ -605,7 +607,7 @@ for name in every_evolution {
 - **`learn_all_again` is the loop** that calls `learn_again` in [the section before this one](#when-a-result-was-found-to-be-wrong).
 - **The example stops at the first error,** and those after it are not mended then. If one cannot be learned again, note it, go on with the others, and see [when evidence has no place any more](#when-evidence-has-no-place-any-more).
 - **Void checkpoints are left out,** since nothing uses one any more, and a receipt for one is refused.
-- **Use no evolution before its steps are through.** An old checkpoint that the broken operation confirmed counts until it is verified again, and brings wrong values back.
+- **Use no evolution and no session before all steps of all of them are through,** step 7 included, also not one whose own steps are done. A checkpoint that the broken operation confirmed counts until it is verified again. Step 3 can save its wrong values, and until step 5 any other one can take them and learn wrong graphs without a word. If you had to stop in the middle, begin again with the first.
 - **Take one after another, and drop the results before each.** Nothing else may be open then. In this version a running session does not notice `forget_results`. It goes on with the results that it took, and its next save can write them back.
 - **Step 7 is needed** because a finding in a later one puts those in doubt again that were done before.
 - **Without step 1 a wrong result can stay.** Verifying computes from the evidence and compares graphs and what the checkpoint holds. If the wrong result changed neither, nothing is found, and its value is served as before.
