@@ -649,6 +649,7 @@ What else there is to know:
 - **It can also be damage.** If something was found to be wrong and the count of the results is lost or does not match them, the save is refused in the same way. If nobody can read whether something was found to be wrong, it is refused as well.
 - **A repository in which nothing was found to be wrong is never refused for this,** whichever versions wrote into it.
 - **Reading goes on as before.** Sessions open, answer and compute, and nothing is shared. Compaction, `Repository::backup`, publishing and `Sessions::save_index` work, and the results stay in both files.
+- **If the table of refutations itself is damaged, saving and `forget_results` are refused** as `Failed::File`. `Repository::recover` then makes a new repository with all evidence, checkpoints and learned graphs. Saved results are computed again, and what was in doubt stays in doubt. The library has this call, and the command line does not.
 - **`Repository::recover` leaves all saved results out of the new file.** Keep the original if operations are gone.
 
 **Three things still drop results that you did not name.** If operations are gone, keep a copy, since no error tells you of any of them:
