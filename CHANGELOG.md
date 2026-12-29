@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.10.0 (Unreleased)
+## [v0.10.0](https://github.com/chrishayuk/knotrail/releases/tag/v0.10.0) — 2026-12-29
 
 **Long runs in less memory, and no trust in what was learned from a wrong result.** A session can hold the results of some ticks only, read its evidence and graphs again from the repository, and open within the same limits. Changes in a growing graph and corrections of the recent past take fewer instructions. A computation that was found to be wrong is not forgotten by a restart.
 
