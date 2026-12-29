@@ -990,6 +990,7 @@ pub(in crate::compute) fn open<C: Codec>(
         // of every session that shares it stay as they are.
         let is_vouched = refuted.map_or(Ok(false), |now| doubt::is_vouched_here(tx, now))?;
         if !are_its_own || !is_vouched {
+            // One that never stopped gave up everything then, and pays for all of it again.
             (rows, owing) = (Rows::default(), Owing::Unknown);
         }
     }
