@@ -28,6 +28,7 @@ A consumer implements `Operations`. Knotrail never interprets a label, a value o
 
 - **By default an equal value stops nothing.** A use depends on the whole [history](#values-and-evidence) of its target unless `dependence` says otherwise. So every operation behind a change runs again if it looks at an input whose history changed, though all values are as before. An occurrence that reads its own last value has a new history at every tick, and so has whatever looks at it. If the value says all that its readers need, answer `Dependence::Value`.
 - **Examined is not ran.** `spent().logical.operations` counts what was looked at, `trace.ran()` what ran.
+- **After a refusal for want of budget, `spent()` says how far the call came.** That can depend on what was held in memory. Which budget is enough and what a finished call is charged never do.
 - **Take each change back with its own call.** `withdraw` is for an observation. A replacement goes with `intervene` and `None`.
 - **After opening, what was settled holds, and the rest is in doubt.** Nothing runs, unless an evolution has to derive its graphs again. Ask with `demand` or `settle`.
 - **Who holds what.** A session owns its operations and borrows no graph. You pass the graph to each call. `Sessions` is shared through an `Arc`, because an opened session looks for results in it later.
