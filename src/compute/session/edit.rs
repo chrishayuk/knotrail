@@ -1,5 +1,5 @@
 //! What a caller changes: observations, corrections and revisions.
-use super::Session;
+use super::{before::Before, Session};
 use crate::{
     compute::{
         evidence::{Correction, Tick},
@@ -149,7 +149,7 @@ impl<O: Operations> Session<O> {
             }
         };
         let seeds = seeds.into_iter().map(|id| (tick, id)).collect();
-        let mut trace = self.change(graph, seeds)?;
+        let mut trace = self.change(graph, seeds, Before::tick())?;
         let lost = lost.into_iter().map(|id| (tick, id));
         let lost: BTreeSet<Place> = lost.filter(|place| self.state.is_lost(*place)).collect();
         trace.extend(self.evaluate(graph, lost)?);
@@ -225,8 +225,9 @@ impl<O: Operations> Session<O> {
         }
         self.attempt(|session| {
             session.state.tell(Note::Correct(place, correction.clone()));
+            let before = session.before_correction(place, &correction);
             session.state.correct(place, correction);
-            session.change(graph, BTreeSet::from([place]))
+            session.change(graph, BTreeSet::from([place]), before)
         })
     }
     /// Move to another revision in the same store. Only operations within
@@ -324,6 +325,7 @@ impl<O: Operations> Session<O> {
         let ticks = self.ticks();
         let trace = self.attempt(|session| {
             session.state.tell(note);
+            let was = session.before_revision(before);
             let watchers = session.follow_rows(graph, &difference, 0..FOREVER)?;
             session.state.fix_revision(graph.commit());
             if !session.state.is_probe() {
@@ -352,7 +354,7 @@ impl<O: Operations> Session<O> {
                 changed.extend(&plan.told);
             }
             let changed = everywhere(changed);
-            session.change_and_hear(graph, changed, plan.heard, everywhere)
+            session.change_and_hear(graph, changed, plan.heard, everywhere, was)
         })?;
         for id in difference.removed {
             self.state.results.forget(id);

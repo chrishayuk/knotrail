@@ -12,6 +12,7 @@ use std::{collections::BTreeSet, sync::OnceLock};
 /// An occurrence has the same declaration in every commit of the session until
 /// an edit changes it. So one index answers for every tick, except for what is
 /// known, which the session holds in memory from then on.
+#[derive(Clone)]
 pub(in crate::compute) struct Base {
     pin: Pin,
     state: Pin,

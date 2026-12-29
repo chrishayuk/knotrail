@@ -38,9 +38,25 @@ impl<O: Operations> Session<O> {
         let mut trace = Trace::default();
         let done = self
             .plan(graph, &mut window, wanted, true)
-            .and_then(|()| self.go_up(graph, limits, most, &mut window, &mut trace));
+            .and_then(|()| self.go_up(graph, limits, most, &mut window, Some(&mut trace)));
         self.window = window;
         done.map(|()| trace)
+    }
+    /// Compute again what was let go of, for this window alone. Nothing of it becomes part of
+    /// the session, and all of it counts as restoring.
+    pub(super) fn restore_beside(
+        &mut self,
+        graph: &Lookups<'_>,
+        wanted: BTreeSet<Place>,
+        window: &mut Window<O::Value>,
+    ) -> Result<(), Refusal<O::Error>> {
+        let limits = Limits {
+            operations: usize::MAX,
+            ..self.options.limits()
+        };
+        window.payer = pass::Payer::of_window();
+        self.plan(graph, window, wanted, true)?;
+        self.go_up(graph, limits, u64::MAX, window, None)
     }
     /// Add places to what has to be established, with all that they are certain to read
     /// and that is not there. This runs nothing.
@@ -142,19 +158,22 @@ impl<O: Operations> Session<O> {
         })?;
         Ok(())
     }
+    /// Without a trace nothing becomes part of the session.
     fn go_up(
         &mut self,
         graph: &Lookups<'_>,
         limits: Limits,
         most: u64,
         window: &mut Window<O::Value>,
-        trace: &mut Trace,
+        mut trace: Option<&mut Trace>,
     ) -> Result<(), Refusal<O::Error>> {
         let held_from = self.held_from();
         let size = most.min(self.ticks() - held_from).max(1);
         let mut reach = self.state.delays.longest;
         // What the call wants and what was there already.
-        self.take_in(graph, window, (0, 0), trace)?;
+        if let Some(trace) = trace.as_deref_mut() {
+            self.take_in(graph, window, (0, 0), trace)?;
+        }
         while window.rest.first_tick().is_some() {
             // The graphs of the ticks, read as the call goes.
             let aside = graph.graph().store().aside();
@@ -200,7 +219,9 @@ impl<O: Operations> Session<O> {
                 // Asked for again, these need not run again.
                 given_up.into_iter().for_each(|kept| self.remember(kept));
                 let behind = behind?;
-                self.take_in(graph, window, (first, end), trace)?;
+                if let Some(trace) = trace.as_deref_mut() {
+                    self.take_in(graph, window, (first, end), trace)?;
+                }
                 let Some((lowest, _)) = behind.first().copied() else {
                     window.rest.cut(end);
                     continue;
@@ -272,7 +293,11 @@ impl<O: Operations> Session<O> {
                 None => {
                     // Should somebody need it again, that only restores it.
                     window.rest.remove(place);
-                    let has_value = fresh.get(&place).is_some_and(|d| d.kept.value().is_some());
+                    let done = fresh.get(&place);
+                    let has_value = done.is_some_and(|d| d.kept.value().is_some());
+                    if let Some((passed, done)) = window.passed.as_mut().zip(done) {
+                        passed.insert(place, done.clone());
+                    }
                     if let Some(old) = self.state.pass_by(place, has_value) {
                         self.remember(old);
                     }
