@@ -462,7 +462,7 @@ impl<C: Codec + 'static> Sessions<C> {
             if let Some(checkpoint) = checkpoint {
                 tables::keep(gate.tx(), &lineage, name, checkpoint)?;
             }
-            let written = tables::vouch(&mut ledger, known, session, lacks);
+            let written = tables::vouch(&mut ledger, known, session, lacks)?;
             let (bytes, rows, results) = ledger.written;
             ledger.close()?;
             put.keep_doubt(gate.tx())?;
