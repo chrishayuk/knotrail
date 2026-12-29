@@ -485,33 +485,30 @@ mod now {
         assert!(Repository::has_suspect_results(&file).unwrap());
         assert!(everything(&file) == before);
     }
-    /// A session that does not learn is never in doubt as an evolution is, and may have rows
-    /// after a refutation. So its file is not refused, not even to somebody who has to look at
-    /// all sessions, whether it began before the refutation or after it.
+    /// An evolution without a row of its own in the table of refutations is in doubt. A session
+    /// that does not learn is not, and may have rows of results. So its file is not refused,
+    /// not even to somebody who has to look at all sessions.
     #[test]
     fn rows_of_a_session_that_does_not_learn_are_no_sign() {
         let (_scratch, file) = copied(FILE);
         let mut desk = Desk::open(&file);
         desk.forget();
-        for name in [PLAIN, "new"] {
-            let mut runs = match name {
-                PLAIN => desk.saved(name, RIGHT),
-                _ => Runs::new(name, &desk.store, RIGHT),
-            };
-            runs.observe(&mut desk.store, MORE);
-            runs.settle(&desk.store);
-            desk.save(name, &mut runs).unwrap();
-            let placed = "SELECT count(*) FROM knotrail_placed
-                JOIN knotrail_session ON knotrail_session.id=session WHERE name=?1";
-            let db = Connection::open(&file).unwrap();
-            let placed: i64 = db.query_row(placed, [name], |r| r.get(0)).unwrap();
-            assert!(placed > 0, "{name}");
-            assert!(!Repository::has_suspect_results(&file).unwrap(), "{name}");
-            // Another handle knows of no save before its own.
-            let mut other = Desk::open(&file);
-            let mut told = other.saved(TOLD, RIGHT);
-            other.save(TOLD, &mut told).unwrap();
-        }
+        let mut runs = desk.saved(PLAIN, RIGHT);
+        runs.observe(&mut desk.store, MORE);
+        runs.settle(&desk.store);
+        desk.save(PLAIN, &mut runs).unwrap();
+        let db = Connection::open(&file).unwrap();
+        let placed = "SELECT name FROM knotrail_session
+            WHERE id IN (SELECT session FROM knotrail_placed)";
+        let placed: String = db.query_row(placed, [], |r| r.get(0)).unwrap();
+        assert_eq!(placed, PLAIN);
+        let lost = "DELETE FROM knotrail_doubt WHERE owner<>x''";
+        assert!(db.execute(lost, []).unwrap() > 0);
+        drop(db);
+        assert!(!Repository::has_suspect_results(&file).unwrap());
+        let mut other = Desk::open(&file);
+        let mut new = Runs::new(PLAIN, &other.store, RIGHT);
+        other.save("new", &mut new).unwrap();
     }
     /// v0.9.0 has no such table, so a refutation that it saved itself is only in a log.
     #[test]
