@@ -93,7 +93,7 @@ fn size(is_apart: bool) -> u64 {
 /// How many rows somebody has, what their digests add up to and their bytes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct Tally {
-    /// Goes up with every save of the session.
+    /// Another number after every save of the session. v0.9.0 adds one to it.
     pub turn: i64,
     pub rows: i64,
     pub sum: Sum,
