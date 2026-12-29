@@ -1,11 +1,13 @@
 #![cfg(all(feature = "compute", feature = "sqlite"))]
+#![allow(unexpected_cfgs)]
 //! An evolution that nothing vouches for shares no result, not even with the save that finds
 //! that out. In v0.10.0 and v0.10.1 that save did. Then an evolution with the right operations,
 //! in doubt at no time, could learn wrong graphs from them without a word.
 //!
 //! `tests/data/shared-*-0.10.1.db` were made by this file in the released v0.10.1:
-//! `FILES=... cargo test --all-features --test doubt_shares_nothing -- --ignored`. For the
-//! mixed one this version wrote everything before the first save of the broken evolution.
+//! `RUSTFLAGS="--cfg older" FILES=... cargo test --all-features --test doubt_shares_nothing --
+//! --ignored`. For the mixed one this version wrote everything before the first save of the
+//! broken evolution.
 #[allow(dead_code)]
 mod learning;
 #[allow(dead_code)]
@@ -271,6 +273,7 @@ fn use_all(desk: &mut Desk, at: &str) {
 /// **Nobody uses what v0.10.1 shared from it, and no save drops it.** It can be all that there
 /// is of an operation that is gone, so every save is refused until somebody drops it. In MIXED
 /// the count does not say so, but one that is in doubt has rows, and this version gives it none.
+#[cfg(not(older))]
 #[test]
 fn what_an_older_version_shared_is_not_used_and_not_dropped() {
     for file in [SHARED, AGAIN, MIXED] {
