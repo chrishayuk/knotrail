@@ -193,6 +193,76 @@ fn doubt_outlives_every_restart() {
         assert_eq!(opened.trust(), Trust::Doubtful);
     }
 }
+/// A new evolution is told what was found before it began, or it is in doubt from its first
+/// save on. Later is too late, since nobody knows what it took over by then.
+#[test]
+fn a_new_evolution_is_told_what_was_found_before() {
+    let _alone = alone();
+    let mut desk = Desk::new();
+    desk.refute(OTHER);
+    let sessions = desk.sessions.clone();
+    for is_told in [true, false] {
+        let graph = Graph::open(&desk.store, desk.first).unwrap();
+        let mut new = Evolution::new(drifting(0), &graph, LIMITS).unwrap();
+        if is_told {
+            sessions.begin_evolution(&desk.repo, &mut new).unwrap();
+        }
+        let values = [(PROMPT, VALUES[0]), (WAITS, 1.0)];
+        new.observe(&mut desk.store, values).unwrap();
+        let late = sessions.begin_evolution(&desk.repo, &mut new).unwrap_err();
+        let expected = Failed::from(Error::Unsupported);
+        assert_eq!(late.to_string(), expected.to_string());
+
+        let name = if is_told { "told" } else { "untold" };
+        desk.save_as(name, &mut new).unwrap();
+        let expected = match is_told {
+            true => Trust::Unquestioned,
+            false => Trust::Doubtful,
+        };
+        assert_eq!(new.trust(), expected);
+        let mut opened = desk.open_as(name, LIMITS);
+        assert_eq!(opened.trust(), expected);
+        let change = opened.observe(&mut desk.store, values).map(drop);
+        assert_eq!(change.is_ok(), is_told, "{change:?}");
+    }
+}
+/// An operation that has to change needs a new version. The saved evolution does not open
+/// under that. A new one that is told the log learns what is right, and finds nothing of
+/// what the old one shared.
+#[test]
+fn an_operation_that_changes_needs_a_new_evolution() {
+    let _alone = alone();
+    let mut desk = Desk::new();
+    let right = desk.evolution(0);
+    let wrong = commits(&desk.misled());
+    let changed = || Pupil {
+        version: [8; 32],
+        ..Pupil::default()
+    };
+    let sessions = desk.sessions.clone();
+    desk.store = desk.repo.load(Verify::OnRead).unwrap();
+    let opened = sessions.open_evolution(&desk.repo, NAME, changed(), &mut desk.store, LIMITS);
+    let refused = opened.map(drop).unwrap_err().to_string();
+    assert!(refused.contains("operations"), "{refused}");
+
+    let log = sessions.log(&desk.repo, NAME).unwrap().unwrap();
+    let graph = Graph::open(&desk.store, desk.first).unwrap();
+    let mut new = Evolution::new(changed(), &graph, LIMITS).unwrap();
+    sessions.begin_evolution(&desk.repo, &mut new).unwrap();
+    let mut told = 0;
+    for entry in log.entries() {
+        if let Fact::Observe { values, .. } = entry.fact().unwrap() {
+            let values = values.into_iter();
+            let values = values.map(|(node, bytes)| (node, Bits.decode(bytes).unwrap()));
+            new.observe(&mut desk.store, values).unwrap();
+            told += 1;
+        }
+    }
+    assert_eq!(told, VALUES.len());
+    desk.save_as("new", &mut new).unwrap();
+    assert_eq!(new.trust(), Trust::Unquestioned);
+    assert!(commits(&new) == commits(&right) && commits(&new) != wrong);
+}
 /// What was learned again is what honest results teach. It counts from the save on that
 /// completes it, also after a restart, and the old graphs keep a branch.
 #[test]
@@ -255,6 +325,66 @@ fn a_lost_row_costs_learning_and_no_answer() {
         );
         assert_eq!(opened.trust(), Trust::Unquestioned, "{harm}");
     }
+}
+/// The database without a log beside it, and where the table of refutations lies in it.
+fn ended(desk: &Desk) -> (std::ops::Range<usize>, Vec<u8>) {
+    let db = desk.db();
+    db.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
+        .unwrap();
+    let root = "SELECT rootpage FROM sqlite_schema WHERE name='knotrail_doubt'";
+    let root: u32 = db.query_row(root, [], |r| r.get(0)).unwrap();
+    let root = root as usize;
+    let bytes = std::fs::read(desk.scratch.0.join("graph")).unwrap();
+    ((root - 1) * 4096..root * 4096, bytes)
+}
+/// The page of the table is the one from before somebody was found to be wrong. It is whole, so
+/// neither SQLite nor a backup sees that, and the copy has it. The logs say what it lacks, so
+/// everything is as in a copy with the right page.
+#[test]
+fn a_backup_with_an_older_table_ends_no_doubt() {
+    let _alone = alone();
+    let mut begun = vec![];
+    for is_older in [false, true] {
+        let mut desk = Desk::new();
+        let right = desk.evolution(0);
+        let mut misled = desk.evolution(WRONG);
+        desk.save_as(NAME, &mut misled).unwrap();
+        let (page, before) = ended(&desk);
+        desk.refute(OTHER);
+        let (still, mut bytes) = ended(&desk);
+        assert_eq!(page, still);
+        assert!(bytes[page.clone()] != before[page.clone()]);
+        if is_older {
+            bytes[page.clone()].copy_from_slice(&before[page]);
+        }
+        let [damaged, to] = ["damaged", "copy"].map(|n| desk.scratch.0.join(n));
+        std::fs::write(&damaged, bytes).unwrap();
+
+        assert_eq!(Repository::check_file(&damaged).unwrap(), [""; 0]);
+        let original = Repository::open(&damaged, Durability::System).unwrap();
+        desk.repo = original.backup(&to).unwrap();
+        desk.sessions = Arc::new(Sessions::of(&mut desk.repo, Bits, ROOMY).unwrap());
+        for name in [NAME, OTHER] {
+            assert_eq!(desk.open_as(name, LIMITS).trust(), Trust::Doubtful);
+        }
+        // A new one may take what others computed, and takes nothing that is wrong.
+        let graph = Graph::open(&desk.store, desk.first).unwrap();
+        let mut new = Evolution::new(drifting(0), &graph, LIMITS).unwrap();
+        desk.save_as("new", &mut new).unwrap();
+        let mut new = desk.open_as("new", LIMITS);
+        begun.push(new.trust());
+        if new.trust() != Trust::Unquestioned {
+            learn_rest(&mut desk, &mut new);
+            desk.save_as("new", &mut new).unwrap();
+        }
+        for value in VALUES {
+            let values = [(PROMPT, value), (WAITS, 1.0)];
+            new.observe(&mut desk.store, values).unwrap();
+        }
+        new.settle(&desk.store).unwrap();
+        assert!(commits(&new) == commits(&right));
+    }
+    assert_eq!(begun[0], begun[1]);
 }
 /// The logs alone say which refutations there are, so the table is never the only one that
 /// knows. Nothing takes an entry out of a log: learning again adds to it, and what refuted
@@ -624,8 +754,8 @@ impl Desk {
         let row = row.unwrap();
         // The digest of the sessions, and that of the results if there are any.
         let rest = row.len() - if row[32] == 0 { 33 } else { 65 };
-        assert_eq!(rest % 72, 0);
-        rest / 72
+        assert_eq!(rest % 80, 0);
+        rest / 80
     }
     fn audited(&self, name: &str) -> Result<Serving, Failed> {
         let mut db = self.db();

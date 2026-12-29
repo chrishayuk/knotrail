@@ -1,6 +1,6 @@
 # What a call is charged after an opening
 
-The form is built for v0.10.0. It is the last planned addition to the file for that release. The code is in `src/compute/log/tables/owed.rs` and `src/compute/lost.rs`. What is not built or not tested yet is under [Still open](#still-open).
+Since v0.10.0. The code is in `src/compute/log/tables/owed.rs` and `src/compute/lost.rs`. What is not built or not tested yet is under [Still open](#still-open).
 
 ## The question
 
@@ -42,7 +42,7 @@ With a valid list, an opening makes the session what it was: the listed places a
 - Ranges are in order, not empty, and those of one occurrence do not touch. None begins behind the last tick, and none lies where a row speaks. A range without an end goes on for the ticks to come, as a row does, so another tick changes nothing here.
 - **Any breach voids all of it.** Never a part.
 
-The turn goes up with each save of the session, by whatever version, and is a random number after the results were dropped or their count was damaged. So a save by v0.9.0 makes the list out of date by itself. It is not tied to the rest of the row in `knotrail_derived`: another session changes that when it drops rows, and the list is still right then.
+The turn is another number after each save of the session, by whatever version. v0.10 takes a random one each time, and v0.9.0 adds one. So a save by v0.9.0 makes the list out of date by itself. It is not tied to the rest of the row in `knotrail_derived`: another session changes that when it drops rows, and the list is still right then.
 
 **Every save writes the list, also an empty one.** Another session, of whatever version, can drop a row for room later. That makes a gap, and without a list all that was in doubt would be free from then on.
 
@@ -86,7 +86,7 @@ A recovery leaves the results out. It writes a head that says *not known* for ea
 This list and `knotrail_doubt` do not lean on each other. Damage in one says nothing about the other.
 
 - **Opening** goes by the table above, also if a page cannot be read.
-- **A save** that meets an unreadable page is refused, as with every other table, and names this one. The way out will be `Repository::recover` of v0.10, which is to leave the table out. The recovery of v0.9.0 refuses if any page cannot be read.
+- **A save** that meets an unreadable page is refused, as with every other table, and names this one. The way out is `Repository::recover`, which leaves the table out and says so as `Recovered::dropped_again`. The recovery of v0.9.0 refuses if any page cannot be read.
 
 ## Size
 
@@ -127,7 +127,6 @@ To be measured before anybody decides on a cap: 10,000 and 100,000 ticks, and co
 ## Still open
 
 - A refusal for want of budget does not say yet that the reason is a list that does not fit. `Session::owes` says so when asked, and `Serving::charges_unknown` in the audit.
-- `Repository::recover` does not write the heads yet, and does not leave out a table that it cannot read. `owed::unlist` is there for the first.
 - Of the tests above, the twins (1) run without v0.9.0 as a writer. The list damaged in memory is tested byte by byte (5), not in a file. Of 10 there is only `forget_results`. 2, 3, 4, 6, 7, 8 and 9 are not written.
 - Sizes are measured up to 2,000 ticks, and there is no cap. `Changed::bytes` and the limit on the bytes of a save do not count the list.
 - A probe or a refused call notes what it reached as changed. The next save drops those rows, and the results are computed again.

@@ -9,7 +9,7 @@ use crate::{
     ordered2::{header::Header, history::ancestry, Damage, Failure, Store, Verify},
     read_only, Error, Pin,
 };
-use rusqlite::Connection;
+use rusqlite::{Connection, Transaction};
 use std::{cell::RefCell, collections::BTreeSet, io, path::Path};
 
 /// Say which session it is. What the repository itself says of its lists stays as it is.
@@ -42,6 +42,15 @@ pub(super) fn unfit(db: &Connection, lineage: &Pin) -> Result<Vec<UnfitCheckpoin
         .into_iter()
         .map(|(id, entry, session)| UnfitCheckpoint { id, entry, session });
     Ok(unfit.collect())
+}
+/// Whether the logs of the sessions and their ticks are all there, and otherwise what is
+/// missing. This does not ask for the commits.
+pub(super) fn lacking(tx: &Transaction<'_>, lineage: &Pin) -> Result<Option<String>, Failure> {
+    if !sessions::are_kept(tx)? {
+        return Ok(None);
+    }
+    let checked = tables::check_all(tx, lineage, &|_| Ok(true)).map_err(refused);
+    Ok(checked.err().map(|why| why.to_string()))
 }
 /// The log of every session is whole, its ticks are those of the log, and every commit that
 /// it names is there with all its history.
