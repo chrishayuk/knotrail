@@ -29,6 +29,8 @@ The directory is in strictly ascending order of pins, compared byte by byte. Obj
 
 The pin of a segment is the digest of everything before the first object. Every object must have the digest that the directory gives it.
 
+**Whoever changes this layout also raises the format of the repository or [names a feature](#features).** A reader says `Unsupported` for another magic only if the rest of the header and the directory are laid out as here and have the right pin. Otherwise it cannot tell another format from damage, and says `Damaged`.
+
 A segment can hold objects that no commit of interest reaches. Nothing is asked of those beyond their digest. A check of a history needs every object that the history reaches, the chunks of all four maps included, in one segment or in several together.
 
 ## Objects
