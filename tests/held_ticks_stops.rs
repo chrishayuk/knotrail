@@ -9,10 +9,11 @@ mod small;
 use knotrail::{
     compute::{Evaluation, Options, Refusal, Session, Status, Trace, Work},
     ordered2::{Graph, Store},
-    Id,
+    Id, Pin,
 };
 use random::Random;
 use small::*;
+use std::cell::RefCell;
 
 /// What a caller is told.
 type Told = (Result<(), Refusal<Id>>, Work);
@@ -69,101 +70,310 @@ fn climb(
     }
     panic!("no limit was enough");
 }
+/// What can be read in a probe: the value and the cause of whatever is not lost.
+type Seen = Vec<Option<(Option<u64>, Option<Pin>)>>;
+
+fn seen(session: &Session<Small>) -> Seen {
+    let places = (0..session.ticks()).flat_map(|tick| (1..=NODES).map(move |id| (tick, id)));
+    let read = places.map(|(tick, id)| {
+        let is_lost = session.status(tick, id) == Some(Status::Lost);
+        let value = session.value(tick, id).copied();
+        (!is_lost).then(|| (value, session.cause(tick, id)))
+    });
+    read.collect()
+}
+/// How often something happened in a history.
+#[derive(Default)]
+struct Count {
+    stopped: u64,
+    refused: u64,
+    revised: u64,
+    restored: u64,
+    removed: u64,
+}
 #[test]
 fn a_limit_changes_neither_where_a_change_stops_nor_its_charge() {
-    let (mut stopped, mut refused, mut revised, mut restored) = (0, 0, 0, 0);
+    let mut all = Count::default();
     for seed in 0..600 {
-        let mut random = Random(seed);
-        let chances = Chances {
-            history: [6, 60][seed as usize % 2],
-            backward: [4, 40, 40][seed as usize % 3],
+        let count = in_time(format!("history {seed}"), move || history(seed));
+        all.stopped += count.stopped;
+        all.refused += count.refused;
+        all.revised += count.revised;
+        all.restored += count.restored;
+        all.removed += count.removed;
+    }
+    let Count {
+        stopped,
+        refused,
+        revised,
+        restored,
+        removed,
+    } = all;
+    println!(
+        "stopped {stopped} refused {refused} revised {revised} restored {restored} \
+         removed {removed}"
+    );
+    assert!(stopped > 500 && refused > 5_000 && revised > 2_000);
+    assert!(restored > 2_000 && removed > 1_000);
+}
+fn history(seed: u64) -> Count {
+    let mut count = Count::default();
+    let mut random = Random(seed);
+    let chances = Chances {
+        history: [6, 60][seed as usize % 2],
+        backward: [4, 40, 40][seed as usize % 3],
+    };
+    let mut ranks: Vec<u64> = (0..=NODES).collect();
+    let mut store = Store::new();
+    let mut tip = first(&mut random, &mut store, &ranks, &chances);
+    let mut sessions = [u64::MAX, seed % 6].map(|held_ticks| {
+        let options = Options {
+            held_ticks,
+            remembered: [0, LIMITS.remembered][seed as usize % 7 % 2],
+            ..LIMITS
         };
-        let mut ranks: Vec<u64> = (0..=NODES).collect();
-        let mut store = Store::new();
-        let mut tip = first(&mut random, &mut store, &ranks, &chances);
-        let mut sessions = [u64::MAX, seed % 6].map(|held_ticks| {
-            let options = Options {
-                held_ticks,
-                remembered: [0, LIMITS.remembered][seed as usize % 7 % 2],
-                ..LIMITS
-            };
-            Session::new(Small, &Graph::open(&store, tip).unwrap(), options).unwrap()
-        });
-        let mut is_later = false;
-        for _ in 0..40 {
-            let ticks = sessions[0].ticks();
-            let kind = match ticks {
-                0..=5 => 0,
-                _ => random.below(11),
-            };
-            let place = (random.below(ticks.max(1)), 1 + random.below(NODES));
-            let mut next = tip;
-            if (2..=5).contains(&kind) || kind == 10 {
-                let old = ranks.clone();
-                let edit = 2 + (kind + place.0) % 4;
-                let edits = edits(&mut random, (&store, tip), &mut ranks, &chances, edit);
-                if kind == 10 {
-                    ranks = old;
-                }
-                next = build(&mut store, &[tip], &edits);
+        Session::new(Small, &Graph::open(&store, tip).unwrap(), options).unwrap()
+    });
+    let mut is_later = false;
+    for _ in 0..40 {
+        let ticks = sessions[0].ticks();
+        let kind = match ticks {
+            0..=5 => 0,
+            _ => random.below(14),
+        };
+        let place = (random.below(ticks.max(1)), 1 + random.below(NODES));
+        let mut next = tip;
+        if (2..=5).contains(&kind) || kind == 10 {
+            let old = ranks.clone();
+            let edit = 2 + (kind + place.0) % 4;
+            let edits = edits(&mut random, (&store, tip), &mut ranks, &chances, edit);
+            if kind == 10 {
+                ranks = old;
             }
-            let [graph_now, graph] = [tip, next].map(|pin| Graph::open(&store, pin).unwrap());
-            if graph.get(place.1).is_err() {
+            next = build(&mut store, &[tip], &edits);
+        }
+        if kind > 10 {
+            let graph = Graph::open(&store, tip).unwrap();
+            // Whoever was given something cannot go, and that is refused.
+            let id = 1 + random.below(NODES);
+            if graph.get(id).is_err() {
                 continue;
             }
-            for session in sessions.iter_mut().filter(|s| s.traces_provenance()) {
-                session
-                    .skip_provenance(&Graph::open(&store, tip).unwrap())
-                    .unwrap();
+            let edits = without(&graph, id);
+            next = build(&mut store, &[tip], &edits);
+        }
+        let [graph_now, graph] = [tip, next].map(|pin| Graph::open(&store, pin).unwrap());
+        if graph_now.get(place.1).is_err() || kind != 13 && graph.get(place.1).is_err() {
+            continue;
+        }
+        for session in sessions.iter_mut().filter(|s| s.traces_provenance()) {
+            session
+                .skip_provenance(&Graph::open(&store, tip).unwrap())
+                .unwrap();
+        }
+        let values: Vec<(Id, u64)> = (0..random.below(3))
+            .map(|_| (1 + random.below(GIVENS), random.below(3)))
+            .collect();
+        let replaced = (random.below(2) > 0).then(|| random.below(3));
+        // Now and then something is left in doubt, and then neither can stop.
+        is_later = !is_later && random.below(10) == 0;
+        let evaluation = match is_later {
+            true => Evaluation::OnDemand,
+            false => Evaluation::Eager,
+        };
+        for session in &mut sessions {
+            session.change_options(|o| o.evaluation = evaluation);
+        }
+        let shown = RefCell::new(vec![]);
+        let act = |session: &mut Session<Small>| match kind {
+            0 | 1 => session.observe(&graph, values.clone()),
+            2..=5 => session.revise(&graph),
+            6 => session.intervene(&graph, place.0, place.1, replaced),
+            7 => session.withdraw(&graph, place.0, 1 + place.1 % GIVENS),
+            8 => session.reinstate(&graph, place.0, 1 + place.1 % GIVENS),
+            9 => session.probe(|probe| probe.intervene(&graph, place.0, place.1, replaced)),
+            10 => session.probe(|probe| {
+                probe.intervene(&graph_now, place.0, place.1, replaced)?;
+                probe.revise(&graph)
+            }),
+            11 => session.revise(&graph),
+            _ => session.probe(|probe| {
+                let revised = probe.revise(&graph);
+                shown.borrow_mut().push(seen(probe));
+                if kind == 12 {
+                    return revised;
+                }
+                // If that was refused, the probe goes on as if it had not been asked.
+                let on = match revised {
+                    Ok(_) => &graph,
+                    Err(_) => &graph_now,
+                };
+                let done = probe.intervene(on, place.0, place.1, replaced);
+                shown.borrow_mut().push(seen(probe));
+                revised.and(done)
+            }),
+        };
+        let is_climbing = random.below(3) == 0;
+        let is_there = |place: (u64, Id)| {
+            graph_now.get(place.1).is_err() || sessions[0].status(place.0, place.1).is_some()
+        };
+        let mut places = (0..ticks).flat_map(|tick| (1..=NODES).map(move |id| (tick, id)));
+        let is_settled = places.all(is_there) && !is_later;
+        let (called, rungs) = climb(&mut sessions, (is_climbing, is_settled), act);
+        count.refused += rungs;
+        if called.0.is_ok() {
+            // The last calls of both.
+            let shown = shown.into_inner();
+            let each = if kind == 13 { 2 } else { 1 };
+            let last = shown.len().saturating_sub(2 * each);
+            let (free, less) = shown[last..].split_at(shown[last..].len() / 2);
+            for (free, less) in free.iter().flatten().zip(less.iter().flatten()) {
+                assert!(less.is_none() || free == less, "{free:?} {less:?}");
             }
-            let values: Vec<(Id, u64)> = (0..random.below(3))
-                .map(|_| (1 + random.below(GIVENS), random.below(3)))
-                .collect();
-            let replaced = (random.below(2) > 0).then(|| random.below(3));
-            // Now and then something is left in doubt, and then neither can stop.
-            is_later = !is_later && random.below(10) == 0;
-            let evaluation = match is_later {
-                true => Evaluation::OnDemand,
-                false => Evaluation::Eager,
-            };
-            for session in &mut sessions {
-                session.change_options(|o| o.evaluation = evaluation);
-            }
-            let act = |session: &mut Session<Small>| match kind {
-                0 | 1 => session.observe(&graph, values.clone()),
-                2..=5 => session.revise(&graph),
-                6 => session.intervene(&graph, place.0, place.1, replaced),
-                7 => session.withdraw(&graph, place.0, 1 + place.1 % GIVENS),
-                8 => session.reinstate(&graph, place.0, 1 + place.1 % GIVENS),
-                9 => session.probe(|probe| probe.intervene(&graph, place.0, place.1, replaced)),
-                _ => session.probe(|probe| {
-                    probe.intervene(&graph_now, place.0, place.1, replaced)?;
-                    probe.revise(&graph)
-                }),
-            };
-            let is_climbing = random.below(3) == 0;
-            let is_there = |place: (u64, Id)| {
-                graph_now.get(place.1).is_err() || sessions[0].status(place.0, place.1).is_some()
-            };
-            let mut places = (0..ticks).flat_map(|tick| (1..=NODES).map(move |id| (tick, id)));
-            let is_settled = places.all(is_there) && !is_later;
-            let (called, rungs) = climb(&mut sessions, (is_climbing, is_settled), act);
-            refused += rungs;
-            if called.0.is_ok() && kind < 9 {
-                tip = next;
-                let behind = (ticks - place.0.min(ticks)) * NODES;
-                stopped += u64::from((6..9).contains(&kind) && called.1.operations < behind / 4);
-                revised += u64::from((2..=5).contains(&kind));
-            }
-            restored += u64::from(sessions[1].spent().restoring.operations > 0);
-            let graph = Graph::open(&store, tip).unwrap();
-            let asks = random.below(8) == 0;
-            let [free, less] = &mut sessions;
-            alike(free, less, &graph, asks);
+            count.removed += u64::from(kind > 10);
+        }
+        if called.0.is_ok() && (kind < 9 || kind == 11) {
+            tip = next;
+            let behind = (ticks - place.0.min(ticks)) * NODES;
+            count.stopped += u64::from((6..9).contains(&kind) && called.1.operations < behind / 4);
+            count.revised += u64::from((2..=5).contains(&kind) || kind == 11);
+        }
+        count.restored += u64::from(sessions[1].spent().restoring.operations > 0);
+        let graph = Graph::open(&store, tip).unwrap();
+        let asks = random.below(8) == 0;
+        let [free, less] = &mut sessions;
+        alike(free, less, &graph, asks);
+    }
+    count
+}
+/// An occurrence that others read, now or some ticks later, is taken out of the graph.
+mod removing {
+    use super::small::in_time;
+    use knotrail::{compute::*, ordered2::*, pin, Id, Pin};
+
+    const TICKS: u64 = 10;
+    const LAST: Id = 3;
+
+    /// Adds up what it reads and what was observed.
+    struct Sums;
+    impl Operations for Sums {
+        type Value = u64;
+        type Error = Id;
+        fn version(&self) -> Pin {
+            [1; 32]
+        }
+        fn identity(&self, value: &u64) -> Pin {
+            pin(&value.to_le_bytes())
+        }
+        fn delay(&self, edge: &Outgoing<'_>) -> u64 {
+            u64::from(edge.port)
+        }
+        fn dependence(&self, _: &Outgoing<'_>, _: &Occurrence<'_>) -> Dependence {
+            Dependence::Value
+        }
+        fn run(&self, call: Call<'_, u64>) -> Result<u64, Id> {
+            let read = call.inputs.iter().filter_map(|input| input.value());
+            Ok(read.sum::<u64>() + call.observed.copied().unwrap_or(0))
         }
     }
-    println!("stopped {stopped} refused {refused} revised {revised} restored {restored}");
-    assert!(stopped > 500 && refused > 5_000 && revised > 2_000 && restored > 2_000);
+    /// What is said of the last occurrence at each tick, once it is asked for.
+    fn last(probe: &mut Probe<'_, Sums>, graph: &Graph<'_>) -> Vec<Option<u64>> {
+        let read = |tick| {
+            probe.demand(graph, tick, [LAST]).unwrap();
+            probe.value(tick, LAST).copied()
+        };
+        (0..TICKS).map(read).collect()
+    }
+    fn every(session: &Session<Sums>) -> Vec<String> {
+        let places = (0..TICKS).flat_map(|tick| (1..=LAST).map(move |id| (tick, id)));
+        places
+            .map(|(tick, id)| {
+                let (status, cause) = (session.status(tick, id), session.cause(tick, id));
+                format!("{tick} {id} {status:?} {cause:?}")
+            })
+            .collect()
+    }
+    fn removes_what_was_read(delay: u32, held_ticks: u64) {
+        let body = || Body::new("Sum", 1, &[]).unwrap();
+        let read = |id, target, port| EdgeDecl {
+            id,
+            target,
+            port,
+            weight: 1.0,
+            body: body(),
+        };
+        let mut store = Store::new();
+        let mut edits: Vec<_> = (1..=LAST).map(|id| Edit::PutNode(id, body())).collect();
+        edits.push(Edit::SetRow(2, vec![read(10, 1, 0)]));
+        edits.push(Edit::SetRow(3, vec![read(11, 1, 0), read(12, 2, delay)]));
+        let whole = commit(&store, &[], &edits).unwrap();
+        let whole = whole.admit(&mut store).unwrap();
+        let edits = [
+            Edit::RemoveEdge(12),
+            Edit::SetRow(2, vec![]),
+            Edit::RemoveNode(2),
+        ];
+        let less = commit(&store, &[whole], &edits).unwrap();
+        let less = less.admit(&mut store).unwrap();
+        let [whole, less] = [whole, less].map(|pin| Graph::open(&store, pin).unwrap());
+        let options = Options {
+            held_ticks,
+            ..Options::DEFAULT
+        };
+        let mut session = Session::new(Sums, &whole, options).unwrap();
+        assert!(session.skip_provenance(&whole).unwrap());
+        for tick in 0..TICKS {
+            session.observe(&whole, [(1, tick)]).unwrap();
+        }
+        let before = every(&session);
+        // The first occurrence passes its tick on, and the second one did so with a delay.
+        let alone: Vec<_> = (0..TICKS).map(Some).collect();
+        let read = |tick: u64| tick + tick.checked_sub(delay.into()).unwrap_or(0);
+        let both: Vec<_> = (0..TICKS).map(|tick| Some(read(tick))).collect();
+
+        session.probe(|probe| {
+            probe.revise(&less).unwrap();
+            assert_eq!(last(probe, &less), alone);
+            assert_eq!(probe.status(TICKS - 1, 2), None);
+            // And back again, still in the same probe.
+            probe.revise(&whole).unwrap();
+            assert_eq!(last(probe, &whole), both);
+        });
+        assert_eq!(every(&session), before);
+        // One that is refused leaves the probe as it was.
+        for operations in [0, 1, 3] {
+            session.change_options(|options| options.operations = operations);
+            session.probe(|probe| {
+                assert!(matches!(probe.revise(&less), Err(Refusal::Limit)));
+                assert_eq!(every(probe), before);
+            });
+            assert_eq!(every(&session), before);
+        }
+        session.change_options(|options| options.operations = Options::DEFAULT.operations);
+        // Something that was given does not count any more, and then it goes.
+        session.probe(|probe| {
+            probe.withdraw(&whole, 1, 1).unwrap();
+            probe.revise(&less).unwrap();
+            let mut expected = alone.clone();
+            expected[1] = Some(0);
+            assert_eq!(last(probe, &less), expected);
+        });
+        assert_eq!(every(&session), before);
+        session.revise(&less).unwrap();
+        for tick in 0..TICKS {
+            session.demand(&less, tick, [LAST]).unwrap();
+            assert_eq!(session.value(tick, LAST), Some(&tick));
+        }
+    }
+    #[test]
+    fn a_probe_can_remove_what_was_read() {
+        for delay in 0..3 {
+            for held_ticks in [u64::MAX, 4, 1, 0] {
+                let name = format!("delay {delay}, {held_ticks} ticks held");
+                in_time(name, move || removes_what_was_read(delay, held_ticks));
+            }
+        }
+    }
 }
 /// Where what most operations have no effect on is easy to see.
 mod coarse {

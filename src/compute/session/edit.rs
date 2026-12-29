@@ -334,27 +334,13 @@ impl<O: Operations> Session<O> {
                     .rows
                     .advance(&session.ops, &before, &after, &difference);
             }
+            let trace = session.revise_values(graph, &before, &difference, &watchers, was)?;
             if session.state.is_probe() {
-                // Their results have to come back when the probe ends.
+                // Their results have to come back when the probe ends. Until here somebody
+                // could need them to tell what others were before.
                 (0..ticks).for_each(|tick| session.clear(tick, &difference.removed));
             }
-            let Some(plan) = session.reorder(&before, graph, &difference)? else {
-                return session.change_everywhere(graph);
-            };
-            let everywhere = |ids: BTreeSet<Id>| -> BTreeSet<Place> {
-                let places = ids.into_iter();
-                places
-                    .flat_map(|id| (0..ticks).map(move |tick| (tick, id)))
-                    .collect()
-            };
-            let mut changed = difference.changed.clone();
-            changed.extend(&watchers);
-            if session.can_stop() {
-                // Otherwise all that follows from the target is looked at anyway.
-                changed.extend(&plan.told);
-            }
-            let changed = everywhere(changed);
-            session.change_and_hear(graph, changed, plan.heard, everywhere, was)
+            Ok(trace)
         })?;
         for id in difference.removed {
             self.state.results.forget(id);
@@ -364,6 +350,34 @@ impl<O: Operations> Session<O> {
             self.state.list_in(graph.commit());
         }
         Ok(trace)
+    }
+    /// Follow what is different in all ticks, which run on the new graph by now.
+    fn revise_values(
+        &mut self,
+        graph: &Graph<'_>,
+        before: &Graph<'_>,
+        difference: &Difference,
+        watchers: &BTreeSet<Id>,
+        was: Before<'_, O::Value>,
+    ) -> Result<Trace, Refusal<O::Error>> {
+        let ticks = self.ticks();
+        let Some(plan) = self.reorder(before, graph, difference)? else {
+            return self.change_everywhere(graph);
+        };
+        let everywhere = |ids: BTreeSet<Id>| -> BTreeSet<Place> {
+            let places = ids.into_iter();
+            places
+                .flat_map(|id| (0..ticks).map(move |tick| (tick, id)))
+                .collect()
+        };
+        let mut changed = difference.changed.clone();
+        changed.extend(watchers);
+        if self.can_stop() {
+            // Otherwise all that follows from the target is looked at anyway.
+            changed.extend(&plan.told);
+        }
+        let changed = everywhere(changed);
+        self.change_and_hear(graph, changed, plan.heard, everywhere, was)
     }
     /// Run one tick on another commit, or the next one if it is still to
     /// come. This marks what that can affect, returns it and runs nothing.

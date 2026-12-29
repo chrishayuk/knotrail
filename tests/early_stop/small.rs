@@ -1,6 +1,8 @@
 //! Small numbers that often stay the same, on graphs that are edited at random.
 #![allow(dead_code)]
 use super::random::Random;
+use std::{panic::resume_unwind, sync::mpsc, thread, time::Duration};
+
 use knotrail::{
     compute::{Call, Dependence, Operations, Options, Wait},
     ordered2::{commit, Body, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Store, Value},
@@ -162,6 +164,29 @@ pub fn first_edits(random: &mut Random, ranks: &[u64], chances: &Chances) -> Vec
 }
 pub fn first(random: &mut Random, store: &mut Store<'_>, ranks: &[u64], chances: &Chances) -> Pin {
     build(store, &[], &first_edits(random, ranks, chances))
+}
+/// More than any history takes, also on a busy machine.
+const PATIENCE: Duration = Duration::from_secs(120);
+/// Run something beside the test, so that a call that never ends fails it.
+pub fn in_time<T: Send + 'static>(name: String, run: impl FnOnce() -> T + Send + 'static) -> T {
+    let (tell, hear) = mpsc::channel();
+    let work = thread::spawn(move || _ = tell.send(run()));
+    match hear.recv_timeout(PATIENCE) {
+        Ok(done) => done,
+        Err(mpsc::RecvTimeoutError::Timeout) => panic!("{name} does not end"),
+        Err(mpsc::RecvTimeoutError::Disconnected) => resume_unwind(work.join().unwrap_err()),
+    }
+}
+/// Remove an occurrence and every use of it.
+pub fn without(graph: &Graph<'_>, id: Id) -> Vec<Edit> {
+    let mut edits = vec![Edit::SetRow(id, vec![])];
+    for owner in (1..=NODES).filter(|owner| *owner != id && graph.get(*owner).is_ok()) {
+        let row = graph.row(owner).unwrap();
+        let of_it = row.uses().iter().filter(|edge| edge.target == id);
+        edits.extend(of_it.map(|edge| Edit::RemoveEdge(edge.id)));
+    }
+    edits.push(Edit::RemoveNode(id));
+    edits
 }
 /// One of the edits 2 to 5.
 pub fn edits(
