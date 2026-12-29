@@ -19,7 +19,7 @@ use crate::{
     ordered2::{
         seal, sessions,
         wire::{Reader, Writer},
-        Damage,
+        Damage, Failure,
     },
     Error, Pin,
 };
@@ -162,9 +162,7 @@ fn with_logs(tx: &Connection, mut list: List) -> Result<Option<List>, Failed> {
     let mut statement = tx.prepare_cached(sql::SESSIONS_WITH_BEGIN)?;
     let mut rows = statement.query([])?;
     while let Some(r) = rows.next()? {
-        let (content, name, is): (Vec<u8>, String, Pin) = (r.get(0)?, r.get(1)?, r.get(2)?);
-        let row = SessionRow::read(&content).ok();
-        let Some(row) = row.filter(|_| digest(&name, &content) == is) else {
+        let Some(row) = read_session(r)? else {
             return Ok(None);
         };
         if row.refuted > 0 {
@@ -254,6 +252,28 @@ pub(in crate::compute) fn refutations(tx: &Connection) -> Result<Option<Refutati
     };
     Ok(list.map(|list| list.digest()))
 }
+/// The same for whoever cannot go on without it. **A row of a session that cannot be read is
+/// damage, and says nothing about a refutation.** Otherwise the file has lost which there are.
+pub(in crate::compute) fn refutations_or_why(tx: &Connection) -> Result<Refutations, Failed> {
+    if let Some(refuted) = refutations(tx)? {
+        return Ok(refuted);
+    }
+    sessions::all(tx)?;
+    let mut statement = tx.prepare_cached(sql::SESSIONS_WITH_BEGIN)?;
+    let mut rows = statement.query([])?;
+    while let Some(r) = rows.next()? {
+        if read_session(r)?.is_none() {
+            return Err(Failure::Damaged(Damage::Sessions).into());
+        }
+    }
+    Err(Failed::Refuted)
+}
+/// The row of a session that [`sql::SESSIONS_WITH_BEGIN`] gives. None if it is damaged.
+fn read_session(r: &rusqlite::Row<'_>) -> Result<Option<SessionRow>, Failed> {
+    let (content, name, is): (Vec<u8>, String, Pin) = (r.get(0)?, r.get(1)?, r.get(2)?);
+    let row = SessionRow::read(&content).ok();
+    Ok(row.filter(|_| digest(&name, &content) == is))
+}
 /// The number of an entry, and its digest.
 type Marked = (u64, Pin);
 /// In place of the number of an entry: nothing vouches for the session. No entry has it, and
@@ -263,10 +283,10 @@ const NEVER: u64 = u64::MAX;
 pub(super) struct Recovery {
     /// The entry with which an evolution had learned everything again, or the last one
     /// when another session had given up what it held, and its digest.
-    at: (u64, Pin),
+    pub at: (u64, Pin),
     /// The last entry that this speaks for.
-    last: (u64, Pin),
-    refuted: Refutations,
+    pub last: (u64, Pin),
+    pub refuted: Refutations,
     /// What the row of the session in `knotrail_derived` said.
     derived: Option<Pin>,
     /// The commit that it followed before that, if there was one.
@@ -315,6 +335,12 @@ fn optional(r: &mut Reader<'_>) -> Result<Option<Pin>, Error> {
         _ => Err(Error::Invalid),
     }
 }
+/// The row of the session whose log begins with this entry. None if it is not there or
+/// cannot be read, which says nothing.
+pub(super) fn saved(tx: &Connection, begin: &Pin) -> Result<Option<Recovery>, Failed> {
+    let found = if_readable(row_of(tx, begin))?.flatten();
+    Ok(found.and_then(|content| Recovery::of(&content)))
+}
 /// The entry with which the session of this log recovered, if its row fits all that is
 /// there now, and whether its results are still those that were saved with it. **None
 /// means that it has to learn again, or to give up what is saved,** whatever the reason.
@@ -325,8 +351,7 @@ pub(super) fn recovered(
     refuted: Refutations,
 ) -> Result<Option<(Marked, bool)>, Failed> {
     let begin = log.entries()[0].digest();
-    let found = if_readable(row_of(tx, &begin))?.flatten();
-    let found = found.and_then(|content| Recovery::of(&content));
+    let found = saved(tx, &begin)?;
     let last = (log.last().number(), log.last().digest());
     let Some(row) = found.filter(|row| row.last == last && row.refuted == refuted) else {
         return Ok(None);

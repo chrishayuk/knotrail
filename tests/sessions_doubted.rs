@@ -502,6 +502,78 @@ fn a_row_of_a_session_contradicts_an_empty_list() {
     desk.run("INSERT INTO knotrail_doubt VALUES(randomblob(32),x'00',zeroblob(32))");
     assert_eq!(desk.open_as(NAME, LIMITS).trust(), Trust::Doubtful);
 }
+/// A log from an older copy lacks a refutation, and the list that named it is lost, but not
+/// the row of a session. Nobody can say then what was refuted, so nothing in that file
+/// becomes valid again. What the log was told makes the right graphs in a new repository.
+#[test]
+fn what_no_list_and_no_log_names_ends_no_doubt() {
+    let _alone = alone();
+    let mut desk = Desk::new();
+    let right = commits(&desk.evolution(0));
+    let mut misled = desk.evolution(WRONG);
+    desk.save_as(NAME, &mut misled).unwrap();
+    desk.run(
+        "DELETE FROM knotrail_doubt;
+         INSERT INTO knotrail_doubt VALUES(zeroblob(32),x'00',zeroblob(32))",
+    );
+    let mut opened = desk.open_as(NAME, LIMITS);
+    assert_eq!(opened.trust(), Trust::Doubtful);
+    for _ in 0..2 {
+        learn_rest(&mut desk, &mut opened);
+        let refused = desk.save_as(NAME, &mut opened);
+        assert!(matches!(refused, Err(Failed::Refuted)), "{refused:?}");
+        assert_ne!(opened.trust(), Trust::Unquestioned);
+        opened = desk.open_as(NAME, LIMITS);
+        assert_eq!(opened.trust(), Trust::Doubtful);
+    }
+    // A new one here would be in doubt as well, and is told so before it begins.
+    let sessions = desk.sessions.clone();
+    let graph = Graph::open(&desk.store, desk.first).unwrap();
+    let mut new = Evolution::new(drifting(0), &graph, LIMITS).unwrap();
+    let begun = sessions.begin_evolution(&desk.repo, &mut new);
+    assert!(matches!(begun, Err(Failed::Refuted)), "{begun:?}");
+    let values = [(PROMPT, VALUES[0]), (WAITS, 1.0)];
+    new.observe(&mut desk.store, values).unwrap();
+    desk.save_as("new", &mut new).unwrap();
+    assert_eq!(new.trust(), Trust::Doubtful);
+
+    let mut there = Desk::new();
+    let mut again = there.evolution(0);
+    there.save_as(NAME, &mut again).unwrap();
+    let again = there.open_as(NAME, LIMITS);
+    assert_eq!(again.trust(), Trust::Unquestioned);
+    assert!(commits(&again) == right);
+}
+/// A row of a session that is damaged says nothing about a refutation, and there was none
+/// here. So the next save and the beginning of an evolution both name the damage.
+#[test]
+fn a_damaged_session_is_not_called_a_refutation() {
+    let _alone = alone();
+    for harm in [
+        "SET digest=zeroblob(32)",
+        "SET name='mine'",
+        "SET content=x'00'",
+    ] {
+        let mut desk = Desk::new();
+        let mut evolution = desk.evolution(0);
+        desk.save_as(NAME, &mut evolution).unwrap();
+        // While the list is there, it says that nothing was refuted.
+        desk.run(&format!(
+            "DELETE FROM knotrail_doubt; UPDATE knotrail_session {harm}"
+        ));
+        let sessions = desk.sessions.clone();
+        let graph = Graph::open(&desk.store, desk.first).unwrap();
+        let mut new = Evolution::new(drifting(0), &graph, LIMITS).unwrap();
+        let begun = sessions.begin_evolution(&desk.repo, &mut new).unwrap_err();
+        let is_named = matches!(begun, Failed::Store(Failure::Damaged(Damage::Sessions)));
+        assert!(is_named, "{harm}: {begun:?}");
+        // A save does not read what another row says, but it reads the list of them.
+        if !harm.contains("content") {
+            let saved = desk.save_as("new", &mut new).unwrap_err();
+            assert_eq!(saved.to_string(), begun.to_string(), "{harm}");
+        }
+    }
+}
 /// A program that ends in the middle forgets what it learned, and not the doubt.
 #[test]
 fn a_restart_in_the_middle_leaves_the_doubt() {

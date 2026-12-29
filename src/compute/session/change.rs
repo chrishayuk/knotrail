@@ -153,6 +153,8 @@ impl<O: Operations> Session<O> {
                 affected.insert(*place);
             }
         });
+        let places: Vec<Place> = places.collect();
+        self.window.forget(&places);
         let marked = self.state.mark(places);
         self.meter.invalidated(marked.len());
         marked
@@ -272,6 +274,12 @@ impl<O: Operations> Session<O> {
         wanted: BTreeSet<Place>,
         limits: Limits,
     ) -> Result<Trace, Refusal<O::Error>> {
+        if wanted.is_empty() {
+            return Ok(Trace::default());
+        }
+        if self.is_windowed() {
+            return self.evaluate_in_window(graph, wanted, limits, u64::MAX);
+        }
         let passed = pass::run(&self.context(&self.graphs_in(graph)), limits, wanted)?;
         // Asked for again, these need not run again.
         let given_up = passed.given_up.into_iter();

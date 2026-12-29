@@ -44,6 +44,8 @@
 //! | What is known | `state`, `revisions`, `editors`, `evidence`, `timeline`, `stale`, `memo`, `rows` |
 //! | What a call may spend | `budget`, `meter` |
 //! | Identity and the consumer's side | `cause`, `operation`, `refusal` |
+#[cfg(feature = "sqlite")]
+mod bases;
 mod basis;
 mod budget;
 mod cause;
@@ -62,6 +64,7 @@ mod log;
 mod lost;
 mod memo;
 mod meter;
+mod names;
 mod operation;
 mod options;
 mod order;
@@ -84,7 +87,10 @@ mod trace;
 mod trail;
 mod unread;
 mod unwind;
+mod window;
 
+#[cfg(feature = "sqlite")]
+pub use bases::{BaseTrust, Refuted, Suspect, Unsure};
 pub use basis::{Basis, Given, Used};
 pub use budget::{Budget, Measure, Resource, Spent, Stop, Work};
 pub use cause::CAUSE_VERSION;

@@ -496,7 +496,7 @@ Each named test was read for this draft. The [check script](../scripts/check.sh)
 - **Digests do not show who wrote something,** and an older copy looks valid. See [trust](#trust).
 - **Nothing notices when a use id is used again** after it was removed in an earlier commit. The consumer has to avoid it.
 - **The engine believes the consumer.** A wrong `identity` or a wrong declaration gives wrong results, and only `check` or the qualification suite can show it.
-- **Memory grows with the ticks of a session,** by 128 to 165 bytes for each after opening and 319 to 337 while it opens, measured with 10,000 ticks and all [limits](compute.md#limits-on-memory) set. A call can go beyond the limits while it runs.
+- **Memory grows with the ticks of a session,** by 128 to 165 bytes for each after opening and 319 to 337 while it opens, measured with 10,000 ticks and all [limits](compute.md#limits-on-memory) set. A call also notes each result that it reaches, 53 bytes for each tick in one measured correction, and what it reads of the graph that it is given stays until it ends.
 - An evolution cannot stop early where values stay the same, and neither can a session under a logical budget.
 - One writer at a time publishes to a branch. The others are refused and have to try again.
 - The roadmap calls resource accounting a prototype. The rows above show what it does today, not that its rules are final.

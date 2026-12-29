@@ -244,6 +244,9 @@ impl<V> Default for Rows<V> {
 /// holds at this tick or later. None if the list of places without a row has a place for
 /// which a row speaks. Then it is not for these rows. Read them again with
 /// [`Owing::Unknown`], since holes can have been joined by then.
+///
+/// None too if there never was a list, but a row or a result is lost or damaged. Then the
+/// list can be lost as well, and a file of v0.9.0 looks the same.
 pub(super) fn read<C: Codec>(
     tx: &Transaction<'_>,
     known: &Known,
@@ -313,6 +316,11 @@ pub(super) fn read<C: Codec>(
         gaps,
         ..Written::default()
     });
+    let mut held = all.iter().flat_map(|(_, spans)| spans).map(|s| &s.held);
+    let is_hurt = written.is_none() || held.any(Result::is_err);
+    if is_hurt && matches!(owing, Owing::Never) {
+        return Ok(None);
+    }
     Ok(Some(Rows {
         spans: all,
         left_out: left_out.ranges,

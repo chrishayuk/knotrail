@@ -4,6 +4,7 @@
 //! Each function works in a transaction of the caller, so that a session is
 //! saved together with whatever else belongs to it. Commit it, and only then
 //! call [`Session::hand_over`].
+mod bases;
 mod check;
 mod checkpoints;
 mod doubt;
@@ -19,10 +20,12 @@ mod ticks;
 mod walk;
 mod whole;
 
+pub(in crate::compute) use bases::REPLACED;
+pub(crate) use bases::{given, is_refuted, look as look_at, Limit, Parents};
 pub(crate) use check::{check_all, check_results};
 pub(in crate::compute) use checkpoints::again;
 pub(crate) use checkpoints::unfit;
-pub(in crate::compute) use doubt::{refutations, NOTHING};
+pub(in crate::compute) use doubt::{refutations, refutations_or_why, NOTHING};
 pub(in crate::compute) use gate::{guarded, Gate, Start};
 pub(in crate::compute) use heard::{Heard, Listener};
 pub(in crate::compute) use ledger::{held, Ledger};
@@ -141,7 +144,9 @@ pub enum Failed {
     Unpublished(Pin),
     /// Another result was found to be wrong while an evolution learned everything again,
     /// or it cannot be told whether one was. Nothing was written, and what was learned
-    /// again is given up. [Learn again](super::super::Evolution::learn_again) once more.
+    /// again is given up. [Learn again](super::super::Evolution::learn_again) once more. If
+    /// this comes back each time, the file has lost what was found to be wrong. Then nothing
+    /// learned in it can count again, and a new repository is the way out.
     Refuted,
     /// The evidence, the results and the branch were saved, and **what was learned again
     /// does not count,** since another result was found to be wrong meanwhile. The evolution
@@ -209,7 +214,8 @@ impl fmt::Display for Failed {
             Self::Refuted => f.write_str(
                 "nothing was saved, because another result was found to be wrong while the \
                  graphs were learned again, or because the row of a session is damaged and \
-                 nobody can tell. Learn them again",
+                 nobody can tell. Learn them again. If that is refused each time, go on in a \
+                 new repository",
             ),
             Self::Superseded => f.write_str(
                 "the evolution was saved, but what was learned again does not count, because \
@@ -364,13 +370,16 @@ fn find(tx: &Connection, name: &str) -> Result<Option<(i64, SessionRow)>, Failed
     let Some(one) = sessions::all(tx)?.into_iter().find(|one| one.name == name) else {
         return Ok(None);
     };
+    Ok(Some((one.id, read_row(tx, &one)?)))
+}
+fn read_row(tx: &Connection, one: &Listed) -> Result<SessionRow, Failed> {
     if one.format != FORMAT {
         return Err(Failed::Format(one.format));
     }
     let content: Vec<u8> = tx.query_row(sql::CONTENT, [one.id], |r| r.get(0))?;
     let row = SessionRow::read(&content).ok();
-    let row = row.filter(|_| digest(name, &content) == one.digest);
-    Ok(Some((one.id, row.ok_or(Failed::Session)?)))
+    let row = row.filter(|_| digest(&one.name, &content) == one.digest);
+    row.ok_or(Failed::Session)
 }
 /// Save what a session was told since its last save, and what follows for its
 /// row and those of its ticks. For an evolution give [`super::super::Evolution::session`].

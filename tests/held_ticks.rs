@@ -110,15 +110,16 @@ fn settling_in_steps_makes_progress_and_ends() {
         let mut e = limited(&mut store, held, 40);
         e.change_options(|o| {
             o.held_ticks = more;
-            o.restoring.operations = 60;
+            // Little enough that each case is refused more than once.
+            o.restoring.operations = 40;
         });
         let (mut last, mut calls) = (0, 0);
         while let Err(refusal) = e.settle(&store) {
             let expected = Refusal::Budget(Measure::Restoring, Resource::Operations);
             assert_eq!(refusal, expected);
             let now = e.session().settling().unwrap();
-            assert!(now.next > last && now.next <= now.ticks, "{now:?}");
-            (last, calls) = (now.next, calls + 1);
+            assert!(now.done > last && now.next <= now.ticks, "{now:?}");
+            (last, calls) = (now.done, calls + 1);
             if between {
                 e.observe(&mut store, []).unwrap();
                 e.demand(&store, 39, [PROMPT]).unwrap();
