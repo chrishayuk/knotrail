@@ -12,7 +12,7 @@ use crate::{
     ordered2::{
         seal, sessions,
         wire::{Reader, Writer},
-        Damage,
+        Damage, Failure,
     },
     Error, Pin,
 };
@@ -155,9 +155,7 @@ fn with_logs(tx: &Connection, mut list: List) -> Result<Option<List>, Failed> {
     let mut statement = tx.prepare_cached(sql::SESSIONS_WITH_BEGIN)?;
     let mut rows = statement.query([])?;
     while let Some(r) = rows.next()? {
-        let (content, name, is): (Vec<u8>, String, Pin) = (r.get(0)?, r.get(1)?, r.get(2)?);
-        let row = SessionRow::read(&content).ok();
-        let Some(row) = row.filter(|_| digest(&name, &content) == is) else {
+        let Some(row) = read_session(r)? else {
             return Ok(None);
         };
         if row.refuted > 0 {
@@ -231,6 +229,28 @@ pub(in crate::compute) fn refutations(tx: &Connection) -> Result<Option<Refutati
         None => with_logs(tx, List::default())?,
     };
     Ok(list.map(|list| list.digest()))
+}
+/// The same for whoever cannot go on without it. **A row of a session that cannot be read is
+/// damage, and says nothing about a refutation.** Otherwise the file has lost which there are.
+pub(in crate::compute) fn refutations_or_why(tx: &Connection) -> Result<Refutations, Failed> {
+    if let Some(refuted) = refutations(tx)? {
+        return Ok(refuted);
+    }
+    sessions::all(tx)?;
+    let mut statement = tx.prepare_cached(sql::SESSIONS_WITH_BEGIN)?;
+    let mut rows = statement.query([])?;
+    while let Some(r) = rows.next()? {
+        if read_session(r)?.is_none() {
+            return Err(Failure::Damaged(Damage::Sessions).into());
+        }
+    }
+    Err(Failed::Refuted)
+}
+/// The row of a session that [`sql::SESSIONS_WITH_BEGIN`] gives. None if it is damaged.
+fn read_session(r: &rusqlite::Row<'_>) -> Result<Option<SessionRow>, Failed> {
+    let (content, name, is): (Vec<u8>, String, Pin) = (r.get(0)?, r.get(1)?, r.get(2)?);
+    let row = SessionRow::read(&content).ok();
+    Ok(row.filter(|_| digest(&name, &content) == is))
 }
 /// The number of an entry, and its digest.
 type Marked = (u64, Pin);

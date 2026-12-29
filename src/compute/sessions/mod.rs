@@ -398,7 +398,8 @@ impl<C: Codec + 'static> Sessions<C> {
     /// this it counts as [doubtful](crate::compute::Trust::Doubtful) from its first save on,
     /// if there is one in the repository. Refused as [`Error::Unsupported`] after its first tick,
     /// and as [`Failed::Refuted`] if the file does not say any more what was found to be wrong.
-    /// Then the evolution would stay in doubt here, so begin it in a new repository.
+    /// Then the evolution would stay in doubt here, so begin it in a new repository. A row
+    /// of a session that is damaged is [`Damage::Sessions`](crate::ordered2::Damage::Sessions).
     pub fn begin_evolution<O>(
         &self,
         repository: &Repository,
@@ -411,8 +412,7 @@ impl<C: Codec + 'static> Sessions<C> {
         if evolution.session().ticks() > 0 {
             return Err(Error::Unsupported.into());
         }
-        let refuted = repository.read(|tx| tables::refutations(tx))?;
-        let refuted = refuted.ok_or(Failed::Refuted)?;
+        let refuted = repository.read(|tx| tables::refutations_or_why(tx))?;
         evolution.session_mut().begins(refuted);
         Ok(())
     }

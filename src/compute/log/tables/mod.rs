@@ -21,7 +21,7 @@ mod whole;
 pub(crate) use check::{check_all, check_results};
 pub(in crate::compute) use checkpoints::again;
 pub(crate) use checkpoints::unfit;
-pub(in crate::compute) use doubt::{refutations, NOTHING};
+pub(in crate::compute) use doubt::{refutations, refutations_or_why, NOTHING};
 pub(in crate::compute) use gate::{guarded, Gate, Start};
 pub(in crate::compute) use heard::{Heard, Listener};
 pub(in crate::compute) use ledger::{held, Ledger};
