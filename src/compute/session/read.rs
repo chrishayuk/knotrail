@@ -9,8 +9,9 @@ use std::collections::BTreeSet;
 
 impl<O: Operations> Session<O> {
     /// The result of an operation at a tick, or None if it is pending or not
-    /// computed. None also if it is [lost](Status::Lost), which only
-    /// [`Session::status`] tells apart.
+    /// computed. **With [`Options::held_ticks`](crate::compute::Options::held_ticks), or after
+    /// an opening, None can also mean that it is [lost](Status::Lost).** Ask
+    /// [`Session::status`], which tells that apart.
     pub fn value(&self, tick: u64, node: Id) -> Option<&O::Value> {
         self.current(tick, node)?.value()
     }
@@ -36,8 +37,11 @@ impl<O: Operations> Session<O> {
         self.state.evidence.observed(node)
     }
     /// Every operation known to be pending at a tick, with what it waits for.
-    /// This looks at every occurrence that has been pending at any tick held. What
-    /// is [lost](Status::Lost) is left out.
+    /// This looks at every occurrence that has been pending at any tick held.
+    ///
+    /// **What is [lost](Status::Lost) is left out,** so with
+    /// [`Options::held_ticks`](crate::compute::Options::held_ticks) one that is not here can
+    /// wait all the same. Ask [`Session::status`].
     pub fn pending(&self, tick: u64) -> impl Iterator<Item = (Id, &[Wait])> {
         let is_known = tick < self.ticks();
         let pending = self.state.results.pending(tick);
@@ -95,7 +99,8 @@ impl<O: Operations> Session<O> {
     }
     /// How that result came about. Equal causes imply equal results. Equal
     /// results do not imply equal causes. None as for [`Session::value`], but not
-    /// for one that is pending.
+    /// for one that is pending. So None can mean that it is [lost](Status::Lost), which
+    /// [`Session::status`] tells apart.
     pub fn cause(&self, tick: u64, node: Id) -> Option<Pin> {
         self.current(tick, node).map(|k| k.cause)
     }
@@ -107,8 +112,8 @@ impl<O: Operations> Session<O> {
     /// It covers declarations, uses, versions, observations and replacements.
     /// It does not say why a learned graph has the uses it has.
     ///
-    /// None as for [`Session::cause`], and also where
-    /// [it is skipped](Session::skip_provenance).
+    /// None as for [`Session::cause`], also for one that is [lost](Status::Lost), which
+    /// [`Session::status`] tells apart, and where [it is skipped](Session::skip_provenance).
     pub fn provenance(&self, tick: u64, node: Id) -> Option<Pin> {
         self.current(tick, node)
             .filter(|_| self.traces().covers(node))?;

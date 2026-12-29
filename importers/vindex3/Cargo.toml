@@ -1,6 +1,6 @@
 [package]
 name = "knotrail-vindex3"
-version = "0.10.0"
+version = "0.10.1"
 edition = "2021"
 rust-version = "1.88"
 license = "Apache-2.0"
@@ -9,8 +9,8 @@ repository = "https://github.com/chrishayuk/knotrail"
 publish = false
 
 [dependencies]
-knotrail = { path = "../..", version = "=0.10.0", features = ["compute"] }
-knotrail-import = { path = "../contract", version = "=0.10.0" }
+knotrail = { path = "../..", version = "=0.10.1", features = ["compute"] }
+knotrail-import = { path = "../contract", version = "=0.10.1" }
 serde = { version = "1", features = ["derive"] }
 # Numbers are read as the nearest binary64, and a parameter is also kept as text.
 serde_json = { version = "1", features = ["float_roundtrip", "raw_value"] }
