@@ -50,7 +50,8 @@ pub(in crate::compute) enum Owing {
     Listed(Box<Doubts>),
     /// There was a list, or there should be one, and it does not fit.
     Unknown,
-    /// Only v0.9.0 ever saved this, which knows no list.
+    /// Only v0.9.0 ever saved this, which knows no list, **if all its rows are whole and as
+    /// many as were counted.** If not, a list can be lost too. See [`super::placed::read`].
     Never,
 }
 /// One entry: up to which tick, from which one, of which kind, and for which occurrence.
