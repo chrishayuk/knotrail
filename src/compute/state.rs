@@ -625,8 +625,10 @@ impl<V> State<V> {
         let ticks = self.evidence.ticks();
         let nodes: Vec<Id> = self.results.nodes().collect();
         for node in nodes {
-            for known in self.stale.gaps(node, 0, ticks) {
-                for (start, end) in due(node, known) {
+            for (start, end, _) in self.results.spans(node, 0, ticks) {
+                let known = self.stale.gaps(node, start, end).into_iter();
+                let due: Vec<_> = known.flat_map(|known| due(node, known)).collect();
+                for (start, end) in due {
                     self.doubt(node, start, end);
                 }
             }

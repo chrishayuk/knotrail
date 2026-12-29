@@ -204,7 +204,7 @@ Both count operations, reads, the cost that the consumer declares, bytes of resu
 | Bytes | After the run, and before the result is kept |
 | Edits | When an editor has a result |
 
-- **A logical bound refuses the same calls whatever is cached,** with any number of workers, whatever `Options::held_ticks` let go and after an opening. There is one exception, to the safe side: if the file does not tell what a limit had dropped, a call can be charged for more, never for less.
+- **A logical bound refuses the same calls whatever is cached,** with any number of workers, whatever `Options::held_ticks` let go and after an opening. There is one exception: if the file does not tell what a limit had dropped, a call can be charged for more. It can then be charged for less only by what the opening itself established, from a checkpoint or by learning graphs again.
 - What a call computes again because it was lost or let go counts as restoring, with a bound of its own.
 - `Options::operations` bounds each pass and not the whole call.
 - The caller can also stop a call. The engine asks before each step, and a running operation can ask too.

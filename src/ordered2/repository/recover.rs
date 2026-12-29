@@ -65,7 +65,8 @@ pub struct Recovered {
     /// Whether SQLite found something wrong in `knotrail_dropped`, the table that says for
     /// which lost results a call pays. The copy begins it anew in any case, because it has no
     /// results. So nothing is known of them, and a call may be charged for more than in a
-    /// session that never stopped, and never for less.
+    /// session that never stopped, and for less only by what the opening itself takes from
+    /// a checkpoint or learns again.
     pub dropped_again: bool,
     /// Checkpoints that are not what the log of their session says. The rows that are there
     /// were taken over as they are, and nobody goes on from one of these.

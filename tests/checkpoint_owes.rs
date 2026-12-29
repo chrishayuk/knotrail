@@ -440,25 +440,100 @@ fn another_method_pays_for_everything_once_and_says_so() {
         assert_eq!(learned + opened.paid(), right.paid(), "before {before}");
     }
 }
-/// What v0.9.0 left behind alone costs what it does there, and the session says that it owes.
+/// The version before writes no list. If nothing was dropped for want of room, whatever has
+/// no row was in doubt.
 #[test]
-fn a_file_of_the_version_before_costs_what_it_does_there() {
-    for room in [0, ROOMY] {
+fn a_file_of_the_version_before_is_charged_in_full() {
+    // With no room v0.9.0 drops results if anything holds, and those are free there.
+    for (room, before) in [(ROOMY, 0), (ROOMY, TICKS - 2), (ROOMY, TICKS), (0, TICKS)] {
         let mut desk = Desk::new();
         let mut one = desk.told(true, u64::MAX);
-        one.release(&desk, TICKS);
+        one.release(&desk, before);
         desk.save(room, &mut one);
         desk.run(LOSE_A_TICK);
         desk.run("DROP TABLE IF EXISTS knotrail_dropped; DROP TABLE IF EXISTS knotrail_doubt");
         let mut opened = desk.open(true, Sums::new(), u64::MAX);
         let learned = opened.paid();
-        assert!(opened.session().owes());
+        assert!(!opened.session().owes());
         opened.settle(&desk);
         let mut whole = Desk::new();
         let mut right = whole.told(true, u64::MAX);
-        right.release(&whole, TICKS);
+        right.release(&whole, before);
         right.settle(&whole);
-        assert_eq!(learned + opened.paid(), right.paid());
+        assert!(learned > 0);
+        assert_eq!(opened.paid(), right.paid(), "room {room} before {before}");
+    }
+}
+/// The list was lost once, so what has no row is owed, and a new list says that. It stays so
+/// for what the next opening learns again.
+#[test]
+fn what_is_owed_stays_owed_although_graphs_were_learned_again() {
+    let mut desk = Desk::new();
+    let mut one = desk.told(true, u64::MAX);
+    one.release(&desk, TICKS - 2);
+    desk.save(0, &mut one);
+    desk.run("DELETE FROM knotrail_dropped");
+    let mut opened = desk.open(true, Sums::new(), u64::MAX);
+    assert!(opened.session().owes());
+    desk.save(0, &mut opened);
+    desk.run(LOSE_A_TICK);
+    let mut opened = desk.open(true, Sums::new(), u64::MAX);
+    assert!(opened.paid() > 0 && opened.session().owes());
+    opened.settle(&desk);
+    // Nobody can tell what was released, so all of it is due.
+    one.release(&desk, TICKS);
+    one.settle(&desk);
+    assert_eq!(opened.paid(), one.paid());
+}
+/// Occurrences are learned on the way, and are in no graph before. Files with a list, files
+/// without one that need none, and those of the version before.
+#[test]
+fn random_histories_with_a_lost_tick_are_charged_as_one_that_never_stopped() {
+    for seed in 0..60u64 {
+        let mut state = seed + 1;
+        let mut next = |below: u64| {
+            state = state
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (state >> 33) % below
+        };
+        let is_old = seed % 3 == 0;
+        let room = if is_old { ROOMY } else { next(2) * ROOMY };
+        let held_ticks = if is_old {
+            u64::MAX
+        } else {
+            [u64::MAX, 2][next(2) as usize]
+        };
+        let (mut desk, mut whole) = (Desk::new(), Desk::new());
+        let mut one = desk.told(true, held_ticks);
+        let mut right = whole.told(true, u64::MAX);
+        for _ in 0..next(6) {
+            let (what, tick, value) = (next(4), next(TICKS), next(100));
+            for (any, desk) in [(&mut one, &mut desk), (&mut right, &mut whole)] {
+                match what {
+                    0 => any.observe(desk, value),
+                    1 => any.release(desk, tick + 1),
+                    2 => any.settle(desk),
+                    _ => {
+                        let Learning(evolution) = any else {
+                            unreachable!()
+                        };
+                        let told = evolution.intervene(&mut desk.store, tick, 1, Some(value));
+                        told.unwrap();
+                    }
+                }
+            }
+        }
+        desk.save(room, &mut one);
+        desk.run(&LOSE_A_TICK.replace("=1", &format!("={}", next(TICKS))));
+        if is_old {
+            desk.run("DROP TABLE IF EXISTS knotrail_dropped; DROP TABLE IF EXISTS knotrail_doubt");
+        }
+        let mut opened = desk.open(true, Sums::new(), u64::MAX);
+        opened.settle(&desk);
+        right.settle(&whole);
+        assert_eq!(opened.paid(), right.paid(), "seed {seed}");
+        assert_eq!(opened.values(), right.values(), "seed {seed}");
     }
 }
 fn one_that_never_stopped(desk: &mut Desk) -> u64 {

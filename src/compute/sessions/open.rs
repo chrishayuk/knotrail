@@ -280,8 +280,7 @@ impl<C: Codec + 'static> Sessions<C> {
         O: Operations<Value = C::Value>,
     {
         let is_doubtful = found.is_doubtful();
-        let (damaged, is_whole) =
-            session.restore(mem::take(&mut found.rows), is_derived && !found.is_old);
+        let (damaged, is_whole) = session.restore(mem::take(&mut found.rows), is_derived);
         self.rejected.fetch_add(damaged, Ordering::Relaxed);
         let is_lost = !is_whole || is_derived;
         // A checkpoint of graphs that are in doubt holds results of such graphs.
