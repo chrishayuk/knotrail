@@ -51,6 +51,9 @@ pub struct Evolved {
 pub struct Evolution<O: Evolve> {
     session: Session<O>,
     editors: Editors,
+    /// Every commit that it ever started from. If the store lacks one of these, that is not
+    /// for the caller to have asked for something that is not there.
+    bases: Box<Bases>,
     /// Commits that were learned and that no save has taken yet.
     #[cfg(feature = "sqlite")]
     learned: Vec<Commit>,
@@ -60,6 +63,8 @@ pub struct Evolution<O: Evolve> {
     /// What was learned again so far, while the graphs here are in doubt.
     pub(super) again: Option<Box<Again<O>>>,
 }
+/// Few of these ever change, so they lie beside the evolution, which is large enough.
+struct Bases(BTreeSet<Pin>);
 impl<O: Evolve> fmt::Debug for Evolution<O> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_tuple("Evolution").field(&self.session).finish()
@@ -77,12 +82,22 @@ impl<O: Evolve> Evolution<O> {
         Ok(Self {
             editors: Editors::of(session.operations(), graph)?,
             session,
+            bases: Box::new(Bases(BTreeSet::from([graph.commit()]))),
             #[cfg(feature = "sqlite")]
             learned: vec![],
             #[cfg(feature = "sqlite")]
             mended: vec![],
             again: None,
         })
+    }
+    /// Commits that its log says it started from.
+    pub(super) fn started_from(&mut self, bases: impl IntoIterator<Item = Pin>) {
+        self.bases.0.extend(bases);
+    }
+    /// Whether it started from a commit before, or a tick of it runs on that.
+    pub(super) fn knows(&self, commit: &Pin) -> bool {
+        let runs = || self.session.state().revisions.runs(0);
+        self.bases.0.contains(commit) || runs().iter().any(|(_, pin)| pin == commit)
     }
     pub(super) fn editors_mut(&mut self) -> &mut Editors {
         &mut self.editors
@@ -271,13 +286,15 @@ impl<O: Evolve> Evolution<O> {
     /// same evidence, also if it is the commit that it started from. Refused as
     /// [`Refusal::Doubtful`] while the graphs are in doubt: a rebase reuses results.
     pub fn rebase(&mut self, store: &mut Store<'_>, base: Pin) -> Outcome<Evolved, O> {
+        let is_known = self.knows(&base);
         let evolved = self.rewrite(store, 0, true, |session, store| {
-            session.redirect(0, &Graph::open(store, base)?)?;
+            session.redirect(0, &Graph::given(store, base, is_known)?)?;
             session.tell(Note::Rebase {
                 base: Box::new(base),
             });
             Ok(())
         })?;
+        self.started_from([base]);
         self.session.learned_anew();
         #[cfg(feature = "sqlite")]
         self.session.look_at_base(store);
