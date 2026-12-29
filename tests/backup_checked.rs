@@ -28,7 +28,12 @@ const PAGE: usize = 4096;
 const CELLS: usize = 3;
 const INNER: usize = 12;
 /// What these hold can be made again.
-const RESULTS: [&str; 3] = ["knotrail_placed", "knotrail_result", "knotrail_derived"];
+const RESULTS: [&str; 4] = [
+    "knotrail_placed",
+    "knotrail_result",
+    "knotrail_derived",
+    "knotrail_dropped",
+];
 
 /// A repository with something in every table that a session or a branch writes.
 fn filled(file: &Path) {
