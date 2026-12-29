@@ -611,7 +611,7 @@ for name in every_evolution {
 - **The example stops at the first error,** and those after it are not mended then. If one cannot be learned again, note it, go on with the others, and see [when evidence has no place any more](#when-evidence-has-no-place-any-more).
 - **Void checkpoints are left out,** since nothing uses one any more, and a receipt for one is refused.
 - **One without a tick has nothing to mend.** Leave it out, since step 4 refuses it as `Error::Unsupported`.
-- **Use no evolution before its steps are through.** An old checkpoint that the broken operation confirmed counts until it is verified again, and brings wrong values back.
+- **Use no evolution and no session before all steps of all of them are through,** step 7 included, also not one whose own steps are done. A checkpoint that the broken operation confirmed counts until it is verified again. Step 3 can save its wrong values, and until step 5 any other one can take them and learn wrong graphs without a word. If you had to stop in the middle, begin again with the first.
 - **Take one after another, and drop the results before each.** Nothing else may be open then. This version notices that they were dropped. In v0.10.1 and before a running session does not, and its next save can write them back.
 - **Step 7 is needed** because a finding in a later one puts those in doubt again that were done before.
 - **Without step 1 a wrong result can stay.** Verifying computes from the evidence and compares graphs and what the checkpoint holds. If the wrong result changed neither, nothing is found, and its value is served as before.
