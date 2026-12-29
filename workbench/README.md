@@ -35,7 +35,7 @@ Choose **Run → Live Graph…** (**⇧⌘L**), then **Create the Shop…** and 
 5. **Try Another Plan…** runs a plan on everything observed so far, lists what would change and saves nothing. **Follow This Plan** then makes it real.
 6. **Compare with a Run from Nothing** works everything out again and compares it with what is shown.
 
-The line at the bottom is the same command for a terminal. The window runs the CLI's own code on the same directory, so you can take turns between the two. Up to 120 operations appear as cards, more as a list. This is experimental, and the directory format will change.
+The line at the bottom is the same command for a terminal. The window runs the CLI's own code on the same directory, so you can take turns between the two. Up to 120 operations appear as cards, more as a list. This is available, and can change with a minor release, and the directory format will change.
 
 ## Same answer, different reason
 

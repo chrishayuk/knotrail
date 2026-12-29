@@ -46,7 +46,7 @@ This is the proposal for v1.0. Today the visitor is supported. For everything el
 | `compute`: `Session`, `Evolution`, their probes, `Sessions`, `Options`, `Budget`, `Operations`, `Evolve`, `Codec`, `Refusal` and the types they name | Inside, once a consumer runs on it |
 | `undo`, `rows`, `chain` | Inside |
 | `linked`, `attributes`, `identity`, `acyclic`, `compact`, `names`, `postings`, `walk` | Inside, one by one, when each is [settled](adopting.md#replace-your-own-graph-structures) |
-| `substitution` | Stays experimental. It is outside the [v0.8 promise](api-0.8.md#everything-around-them) too |
+| `substitution` | Stays available, and can change with a minor release. It is outside the [v0.8 promise](api-0.8.md#everything-around-them) too |
 | `query`, `cypher`, `ordered2::analysis` | Not decided |
 | Importers, `knotrail-qualify` and Workbench | Outside |
 

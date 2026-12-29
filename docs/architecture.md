@@ -60,7 +60,7 @@ Code that treats these as one order can agree today and differ after the next ed
 
 ## Uses in order of arrival
 
-This section and those up to [what some nodes reach](#what-some-nodes-reach) describe structures for an application that keeps its own graph. [What you can count on](adopting.md#replace-your-own-graph-structures) says which are settled and which are experimental.
+This section and those up to [what some nodes reach](#what-some-nodes-reach) describe structures for an application that keeps its own graph. [What you can count on](adopting.md#replace-your-own-graph-structures) says which are settled, and which are available and can change with a minor release.
 
 Needs no feature or dependency. `linked::Incoming` lists the uses of one target in the order in which they arrived, split by relationship. A stored graph cannot answer that: ordered2 returns consumers by owner and edge ID.
 
