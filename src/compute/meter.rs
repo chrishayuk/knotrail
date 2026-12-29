@@ -75,6 +75,10 @@ impl Meter {
     pub fn bounds_reads(&self) -> bool {
         self.budget.physical.reads != u64::MAX
     }
+    /// Something did not fit that the call can do without. It was not counted.
+    pub fn go_on(&self) {
+        self.is_over.store(false, Relaxed);
+    }
     /// Ask to look at some uses. Call this before looking.
     pub fn read<E>(&self, uses: usize) -> Result<(), Refusal<E>> {
         self.proceed()?;
