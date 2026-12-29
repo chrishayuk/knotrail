@@ -8,6 +8,9 @@ mod learning;
 mod logged;
 #[path = "random/xorshift_high.rs"]
 mod random;
+#[cfg(feature = "sqlite")]
+#[path = "saved/scratch.rs"]
+mod scratch;
 
 use history::mix;
 use knotrail::{compute::*, ordered2::*, pin, Pin};
@@ -609,6 +612,118 @@ fn a_session_goes_on_from_its_checkpoint_and_a_wrong_result_is_named() {
     assert!(seen(&twin) == seen(&s));
 }
 
+/// Ticks before each of three checkpoints.
+const EACH: u32 = 4;
+fn told(tick: u32) -> [(u64, f64); 2] {
+    [(PROMPT, f64::from(tick * 7 % 11) / 4.0), (WAITS, 1.0)]
+}
+/// Three checkpoints, of which the first two count, the last entry, and every commit by itself.
+fn three_marks() -> (Log, Evolution<Pupil>, u64, Vec<Commit>) {
+    let mut store = Store::new();
+    let mut each = vec![commit(&store, &[], &base(0.0)).unwrap()];
+    let first = each[0].clone().admit(&mut store).unwrap();
+    let graph = Graph::open(&store, first).unwrap();
+    let mut e = Evolution::new(Pupil::new(0), &graph, LIMITS).unwrap();
+    let (mut log, saved) = Log::of(LINEAGE, "pupil", &Bits, e.session()).unwrap();
+    e.hand_over(saved).unwrap();
+    let mut last = 0;
+    for part in 0..3 {
+        for tick in 0..EACH {
+            let evolved = e.observe(&mut store, told(part * EACH + tick)).unwrap();
+            each.extend(evolved.commits);
+        }
+        last = mark(&mut log, &mut e, &store);
+        if part < 2 {
+            let receipt = verify(&log, last, &mut store, 0);
+            assert!(receipt.finding.is_none());
+            assert_eq!(e.admit(&receipt), Ok(true));
+            save(&mut log, &mut e);
+        }
+    }
+    (log, e, last, each)
+}
+/// Verify the last checkpoint with a store that lacks some commits. **They are learned again.**
+/// Whoever starts behind them without a look confirms graphs that nobody can read.
+fn learns_what_is_missing(log: &Log, last: u64, store: &mut Store<'_>, all: &[Pin], at: &str) {
+    let is_there = |store: &Store<'_>, pin: &Pin| Graph::open(store, *pin).is_ok();
+    assert!(!all.iter().all(|pin| is_there(store, pin)), "{at}");
+    let receipt = verify(log, last, store, 0);
+    assert!(receipt.finding.is_none(), "{at}");
+    let lost: Vec<usize> = (0..all.len())
+        .filter(|n| !is_there(store, &all[*n]))
+        .collect();
+    assert!(
+        lost.is_empty(),
+        "{at}: {lost:?}, from {} of {last}",
+        receipt.from
+    );
+}
+/// A store in memory has no directory that it could ask, and says so.
+#[test]
+fn verifying_does_not_start_behind_a_commit_that_a_store_lacks() {
+    let (log, e, last, each) = three_marks();
+    let all = commits(&e);
+    assert!(each.len() > 6, "{}", each.len());
+    for missing in 1..each.len() {
+        let mut store = Store::new();
+        for (_, one) in each.iter().enumerate().filter(|(n, _)| *n != missing) {
+            one.clone().admit(&mut store).unwrap();
+        }
+        learns_what_is_missing(&log, last, &mut store, &all, &format!("without {missing}"));
+    }
+}
+/// The same with a repository, from which one segment after another is gone.
+#[cfg(feature = "sqlite")]
+#[test]
+fn verifying_does_not_start_behind_a_commit_that_a_repository_lacks() {
+    let (log, e, last, _) = three_marks();
+    let all = commits(&e);
+    let scratch = scratch::Scratch::new();
+    let file = scratch.0.join("graph");
+    let mut repo = Repository::create(&file, Durability::System).unwrap();
+    let sessions = std::sync::Arc::new(Sessions::of(&mut repo, Bits, 1 << 24).unwrap());
+    let mut store = Store::new();
+    let first = commit(&store, &[], &base(0.0)).unwrap();
+    repo.publish("main", &first, &[]).unwrap();
+    let first = first.admit(&mut store).unwrap();
+    let graph = Graph::open(&store, first).unwrap();
+    let mut same = Evolution::new(Pupil::new(0), &graph, LIMITS).unwrap();
+    for tick in 0..3 * EACH {
+        same.observe(&mut store, told(tick)).unwrap();
+        // So the commits of each tick get a segment.
+        sessions
+            .save_evolution(&mut repo, "pupil", &mut same)
+            .unwrap();
+    }
+    assert_eq!(commits(&same), all);
+    drop((sessions, same, repo));
+    let db = rusqlite::Connection::open(&file).unwrap();
+    let mut find = db.prepare("SELECT sequence FROM knotrail_segment").unwrap();
+    let rows = find.query_map([], |r| r.get(0)).unwrap();
+    let segments: Vec<i64> = rows.map(Result::unwrap).collect();
+    drop(find);
+    drop(db);
+    let mut lacked = 0;
+    for segment in segments {
+        let copy = scratch.0.join(format!("without-{segment}"));
+        std::fs::copy(&file, &copy).unwrap();
+        let db = rusqlite::Connection::open(&copy).unwrap();
+        db.execute("DELETE FROM knotrail_segment WHERE sequence=?1", [segment])
+            .unwrap();
+        drop(db);
+        let Ok(repo) = Repository::open(&copy, Durability::System) else {
+            continue;
+        };
+        let mut store = repo.load(Verify::OnRead).unwrap();
+        if Graph::open(&store, all[0]).is_err() {
+            continue;
+        }
+        lacked += 1;
+        learns_what_is_missing(&log, last, &mut store, &all, &format!("{segment}"));
+    }
+    println!("{lacked} segments were taken out");
+    assert!(lacked > 3, "{lacked}");
+}
 /// Says that it is [`Bits`] and reads something else.
 struct Shifted;
 impl Codec for Shifted {

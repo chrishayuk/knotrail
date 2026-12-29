@@ -88,6 +88,10 @@ fn damaged(file: &str, found: &[String], also: Option<String>) -> String {
     }
     said + HELP
 }
+/// Said of results that an older version left.
+const UNUSED: &str =
+    "left by v0.10.0 or v0.10.1 after a result was found to be wrong, and used by \
+    no session, so nothing is shared. Sessions::forget_results drops them";
 /// Nothing is added while no result was found to be wrong.
 fn with_bases(file: &str, most: usize, mut said: Value) -> Result<Value> {
     let bases = Repository::check_bases(Path::new(file), most)
@@ -95,6 +99,11 @@ fn with_bases(file: &str, most: usize, mut said: Value) -> Result<Value> {
     if !bases.is_empty() {
         let bases = bases.iter().map(|(session, trust)| base(session, trust));
         said["bases"] = bases.collect();
+    }
+    let is_unused = Repository::has_unused_results(Path::new(file))
+        .map_err(|e| format!("{file} cannot be read: {e}"))?;
+    if is_unused {
+        said["results"] = json!(UNUSED);
     }
     Ok(said)
 }

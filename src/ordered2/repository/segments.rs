@@ -725,6 +725,7 @@ mod tests {
             ids.sort_unstable();
             ids
         };
+        let ids_of = |step| sorted(&mut (0..MANY).step_by(step));
         let parts = [(0..MANY, 3), (1..MANY, 5), (EACH..2 * MANY, 7)];
         let mut files = parts.map(|(all, step)| File::new(&segment(all.step_by(step))));
         // Of each segment one here, on the connection of its own file.
@@ -747,6 +748,19 @@ mod tests {
         assert!(lists(&mut (0..MANY).step_by(3)) && lists(&mut (0..0)));
         for n in (1..MANY).step_by(301).filter(|n| n % 3 > 0) {
             assert!(!lists(&mut (0..MANY).step_by(3).chain([n])), "{n}");
+        }
+        // The directory ends too early or has a hole. To read it gives an error of the graph.
+        for harm in [
+            "UPDATE knotrail_part SET data=substr(data,1,4000) WHERE part=6",
+            "DELETE FROM knotrail_part WHERE part=6",
+        ] {
+            let mut file = File::new(&segment((0..MANY).step_by(3)));
+            file.run(harm);
+            let mut left = ids_of(3);
+            let read = file.listing.0[0].cross_out(&file.db, &mut left);
+            assert!(matches!(read, Err(Failure::Graph(_))), "{harm}: {read:?}");
+            file.listing.0[0].forget();
+            assert!(!file.listing.lists(&file.db, &ids_of(3)).unwrap(), "{harm}");
         }
         // Something is hidden, or the whole segment is.
         first.listing.0[0].forget();

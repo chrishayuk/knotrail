@@ -140,4 +140,18 @@ impl Repository {
             Ok(says.collect())
         })
     }
+    /// Whether the file has saved results that no session uses. v0.10.0 and v0.10.1 left them
+    /// after a result was found to be wrong, and could share some there that were wrong too.
+    ///
+    /// **While this is true no session shares a result,** so each computes its own, and more
+    /// at each opening. No save drops them, since they can be the only ones there are of an
+    /// operation that is gone. `Sessions::forget_results` drops them and ends it. This is no
+    /// damage, and nothing is written. It opens the file like [`Self::look`].
+    pub fn has_unused_results(file: &Path) -> Result<bool, Failure> {
+        Self::look(file, |repository| {
+            let db = &repository.db;
+            Ok(sessions::are_kept(db)?
+                && tables::has_left(db).map_err(|why| refused((None, why)))?)
+        })
+    }
 }

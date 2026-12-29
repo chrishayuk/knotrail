@@ -1,6 +1,9 @@
 #![allow(unexpected_cfgs)]
 //! What an audit says of sessions whose graph was learned from a wrong result.
-use knotrail::{compute::*, ordered2::Graph};
+use knotrail::{
+    compute::*,
+    ordered2::{Durability, Graph, Repository},
+};
 use serde_json::{json, Value};
 use std::{path::Path, process::Command};
 
@@ -94,4 +97,24 @@ fn a_limit_of_the_audit_is_not_known() {
     });
     let said = said["bases"].as_array().unwrap();
     assert!(said.contains(&not_known), "{said:?}");
+}
+/// v0.10.1 left results behind a refutation. No session uses them, and the audit says so. After
+/// `forget_results` it does not.
+#[test]
+fn the_audit_names_results_that_nobody_uses() {
+    let scratch = scratch::Scratch::new();
+    let file = scratch.0.join("graph");
+    let from = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../tests/data/shared-0.10.1.db"
+    );
+    std::fs::copy(from, &file).unwrap();
+    let said = audit(&file, &[ENOUGH]);
+    let results = said["results"].as_str().unwrap();
+    assert!(results.contains("forget_results"), "{results}");
+    let mut repo = Repository::open(&file, Durability::System).unwrap();
+    let sessions = Sessions::of(&mut repo, logged::Bits, 1 << 24).unwrap();
+    sessions.forget_results(&mut repo).unwrap();
+    drop((sessions, repo));
+    assert!(audit(&file, &[ENOUGH]).get("results").is_none());
 }

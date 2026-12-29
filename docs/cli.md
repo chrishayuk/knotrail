@@ -69,6 +69,8 @@ Both also compare the lists of branches, notes and saved sessions with [what the
 
 **If a result was found to be wrong, `audit` says what that means for the graphs that sessions were given.** `bases` lists every saved session with one of four answers in `base`: `confirmed wrong`, `potentially affected`, `no known issue` or `not known`. The first two come with the `commit` that the session was given, the one that was `learned` wrongly, the session that it was `learned_by` and the sessions that were `refuted`, each with the number of its receipts. The last one says `why`. This is no damage, and the command succeeds. STEPS is also the limit of this look, and if it is reached, the answer is `not known`. While no result was found to be wrong, `bases` is not there. The library has it as `Repository::check_bases`. See [what it finds and what not](compute.md#graphs-that-come-from-a-wrong-result).
 
+**`results` is there only if v0.10.0 or v0.10.1 left saved results after a result was found to be wrong.** No session uses them, so nothing is shared in that repository until `Sessions::forget_results` drops them. This is no damage either. The library has it as `Repository::has_unused_results`. See [what it means](compute.md#results-that-an-older-version-left).
+
 **After a checkpoint is damaged or lost, the audit of that file does not pass again.** The message names the session and the entry of the first one. `Repository::recover` and `backup` keep the row as it is, so neither cures it.
 
 - **What still works:** the session opens without that checkpoint, goes on and is saved. No answer changes, and opening may compute more. The branches, the logs, the ticks and the commits were checked before the audit stopped, and SQLite still checks the whole file.

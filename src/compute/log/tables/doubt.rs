@@ -475,13 +475,22 @@ fn may_stay(
     if !is_vouched(tx, refuted)? {
         return Ok(false);
     }
-    // v0.10.0 and v0.10.1 dropped all results after a refutation and left a zero here. They
-    // could share those of an evolution in doubt afterwards, and nothing tells which.
     if refuted != NOTHING && epoch_of(tx)? == Some(0) {
         return Ok(false);
     }
     let is_known = established.is_some() && established == derived_digest(tx, RESULTS)?;
     are_established(tx, refuted != NOTHING && !is_known)
+}
+/// Whether there are results that v0.10.0 or v0.10.1 left behind a refutation. These dropped all
+/// results then and left a zero as their [epoch](epoch_of). They could share those of an
+/// evolution in doubt afterwards, and nothing tells which. **Nobody uses them, nobody adds to
+/// them and no save drops them,** since they can be the only ones there are of an operation
+/// that is gone. `Sessions::forget_results` drops them.
+pub(super) fn are_left(tx: &Connection, refuted: Refutations) -> Result<bool, Failed> {
+    Ok(refuted != NOTHING
+        && epoch_of(tx)? == Some(0)
+        && is_vouched(tx, refuted)?
+        && tx.query_row(sql::HAS_RESULTS, [], |r| r.get(0))?)
 }
 /// What a save leaves of the shared results, after its last write. None if nobody vouches for
 /// them. If nothing was refuted nobody compares them, so nobody needs this.
@@ -492,7 +501,8 @@ pub(super) fn established(tx: &Connection) -> Result<Option<Established>, Failed
     let (refuted, epoch) = (kept.list.digest(), epoch_of(tx)?);
     let count = kept.results.filter(|_| refuted != NOTHING);
     let is_now = count.is_some() && count == derived_digest(tx, RESULTS)?;
-    let found = count.zip(epoch).filter(|_| is_now);
+    // Behind a zero they are not to be used: see [`are_left`].
+    let found = count.zip(epoch).filter(|(_, epoch)| is_now && *epoch != 0);
     Ok(found.map(|(count, epoch)| Established {
         count,
         epoch,
@@ -525,6 +535,8 @@ pub(super) struct Trusted {
 pub(super) struct Before {
     list: Option<List>,
     is_vouched: bool,
+    /// See [`are_left`].
+    is_left: bool,
     /// Whether the row may speak for the results that are there when it is written. A save
     /// has dropped them if nobody did before.
     vouches: bool,
@@ -536,6 +548,7 @@ impl Before {
         let refuted = list.as_ref().map(List::digest);
         Ok(Self {
             is_vouched: refuted.map_or(Ok(false), |refuted| may_stay(tx, refuted, established))?,
+            is_left: refuted.map_or(Ok(false), |refuted| are_left(tx, refuted))?,
             list,
             vouches: true,
         })
@@ -547,6 +560,9 @@ impl Before {
     /// row that it writes would vouch for what nobody compared.
     pub fn is_vouched(&self) -> bool {
         self.is_vouched
+    }
+    pub fn is_left(&self) -> bool {
+        self.is_left
     }
     /// The log that begins with this entry has so many refutations now, and all are written.
     pub fn count(

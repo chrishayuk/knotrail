@@ -22,7 +22,7 @@ mod walk;
 mod whole;
 
 pub(in crate::compute) use bases::REPLACED;
-pub(crate) use bases::{given, is_refuted, look as look_at, Limit, Parents};
+pub(crate) use bases::{given, has_left, is_refuted, look as look_at, Limit, Parents};
 pub(crate) use check::{check_all, check_results};
 pub(crate) use checkpoints::unfit;
 pub(in crate::compute) use checkpoints::{again, keep_in};
@@ -686,7 +686,7 @@ where
     });
     // This decides from what the save itself found, since the session hears of it only when all
     // is written. The next evolution would learn from what is shared until then.
-    let now = doubt.refutations();
+    let (now, is_left) = (doubt.refutations(), doubt.is_left());
     let is_trusted = match session.subject() {
         Subject::Session => now.is_some(),
         _ => now == Some(NOTHING) || recovered.is_some(),
@@ -703,14 +703,15 @@ where
             had_others: false,
             recovered,
         },
-        drops_results: is_refuting || !doubt.is_vouched(),
+        drops_results: is_refuting || !doubt.is_vouched() && !is_left,
         was_in_doubt: session.subject() != Subject::Session
+            && !is_left
             && now != Some(NOTHING)
             && (recovered.is_none() || completing.is_some()),
         doubt: Some(doubt),
         trusted,
         source: session.source().cloned(),
-        is_shared: is_sound && is_trusted,
+        is_shared: is_sound && is_trusted && (is_refuting || !is_left),
         filed,
         new,
         before: before_new,
