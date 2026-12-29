@@ -49,7 +49,8 @@ pub enum Failure {
     /// this [`Repository`](super::Repository), and nothing was written. If a compaction
     /// says so and only saved results or rows of ticks are damaged,
     /// `Sessions::forget_results` repairs them. It refuses anything else. Then nobody may
-    /// write to the file any more. Go on from a backup. Without one,
+    /// write to the file any more. To keep it, copy the file itself while nothing has it
+    /// open. Go on from an earlier backup. Without one,
     /// [`Repository::recover`](super::Repository::recover) makes a new repository if only the
     /// order of rows or an index is wrong.
     #[cfg(feature = "sqlite")]
@@ -75,24 +76,27 @@ impl fmt::Display for Failure {
             Self::Committed(e) => write!(f, "it was written, and then something failed: {e}"),
             #[cfg(feature = "sqlite")]
             Self::Damaged(part) => {
-                let what = match part {
-                    Damage::Repository => return f.write_str("the repository itself is damaged"),
-                    Damage::Branches => "branches",
-                    Damage::Notes => "notes",
-                    Damage::Sessions => "saved sessions",
-                    Damage::Segments => {
-                        return f.write_str(
+                const KEEP: &str = "To keep what is there, copy the file itself with its log and \
+                                    its packs while nothing has it open";
+                let what =
+                    match part {
+                        Damage::Repository => {
+                            return write!(f, "the repository itself is damaged. {KEEP}")
+                        }
+                        Damage::Branches => "branches",
+                        Damage::Notes => "notes",
+                        Damage::Sessions => "saved sessions",
+                        Damage::Segments => return f.write_str(
                             "the segments in the database are damaged or out of order. Take the \
                              last good backup. Without one, Repository::recover makes a new \
                              repository if only the order is wrong. Otherwise \
                              Repository::restore can save the branches that can still be read",
-                        )
-                    }
-                };
+                        ),
+                    };
                 write!(
                     f,
                     "the list of {what} is damaged. The commits are not concerned, and can be \
-                     opened by their pins"
+                     opened by their pins. {KEEP}"
                 )
             }
             #[cfg(feature = "sqlite")]
@@ -104,10 +108,11 @@ impl fmt::Display for Failure {
             Self::File(said) => write!(
                 f,
                 "nothing was written, because the file is damaged: {said}. If this was a \
-                 compaction, `Sessions::forget_results` may repair it. If that is refused too, \
-                 do not write to the file any more, and go on from a backup. Without one, \
-                 `Repository::recover` makes a new repository if only the order of rows, an \
-                 index or the table of refutations is wrong"
+                 compaction, `Sessions::forget_results` may repair it. If that is \
+                 refused too, do not write to the file any more. To keep what is there, copy the \
+                 file itself with its log and its packs while nothing has it open. Go on from an \
+                 earlier backup. Without one, `Repository::recover` makes a new repository if \
+                 only the order of rows, an index or the table of refutations is wrong"
             ),
             #[cfg(feature = "sqlite")]
             Self::Unnamed { session, why } => write!(
