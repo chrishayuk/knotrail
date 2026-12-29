@@ -403,7 +403,9 @@ impl<C: Codec + 'static> Sessions<C> {
     }
     /// Tell a new evolution which results were found to be wrong before it began. Without
     /// this it counts as [doubtful](crate::compute::Trust::Doubtful) from its first save on,
-    /// if there is one in the repository. Refused as [`Error::Unsupported`] after its first tick.
+    /// if there is one in the repository. Refused as [`Error::Unsupported`] after its first tick,
+    /// and as [`Failed::Refuted`] if the file does not say any more what was found to be wrong.
+    /// Then the evolution would stay in doubt here, so begin it in a new repository.
     pub fn begin_evolution<O>(
         &self,
         repository: &Repository,
@@ -416,9 +418,9 @@ impl<C: Codec + 'static> Sessions<C> {
         if evolution.session().ticks() > 0 {
             return Err(Error::Unsupported.into());
         }
-        if let Some(refuted) = repository.read(|tx| tables::refutations(tx))? {
-            evolution.session_mut().begins(refuted);
-        }
+        let refuted = repository.read(|tx| tables::refutations(tx))?;
+        let refuted = refuted.ok_or(Failed::Refuted)?;
+        evolution.session_mut().begins(refuted);
         let looked = based::look_in(repository, evolution.session(), Limit::UNASKED);
         evolution.session_mut().found_of_base(looked);
         Ok(())
