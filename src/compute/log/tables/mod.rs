@@ -10,6 +10,7 @@ mod doubt;
 mod gate;
 mod heard;
 mod ledger;
+mod owed;
 mod placed;
 mod results;
 mod sql;
@@ -22,6 +23,7 @@ pub(in crate::compute) use doubt::{refutations, NOTHING};
 pub(in crate::compute) use gate::{guarded, Gate, Start};
 pub(in crate::compute) use heard::{Heard, Listener};
 pub(in crate::compute) use ledger::{held, Ledger};
+pub(in crate::compute) use owed::{list, Doubts, Owing};
 pub(in crate::compute) use placed::{add as place, derive, vouch, Lost, Span, Spans};
 pub(in crate::compute) use results::recall;
 pub(crate) use whole::damage;
@@ -410,9 +412,11 @@ where
                 // Nothing new gets a row here.
                 Ok(changed.is_none_or(|changed| !changed.is_empty()))
             })?;
-            let written = placed::vouch(&mut ledger, &put.known, session, lacks);
-            put.saved.with(written, put.verdict);
+            let before = ledger.turn(put.known.id);
+            let mut written = placed::vouch(&mut ledger, &put.known, session, lacks);
             ledger.close()?;
+            written.is_listed = list(tx, &put.known, session, (before, written.turn))?;
+            put.saved.with(written, put.verdict);
             put.keep_doubt(tx)?;
             put.confirm(tx)?;
             Ok(put.saved)
@@ -887,6 +891,8 @@ pub(in crate::compute) struct Opened<V> {
     /// What the last save wrote down about these rows. None if they are not those
     /// that it left behind, or if that is not known. Then none is to be used.
     pub written: Option<Written>,
+    /// What it wrote down about places without a row.
+    pub owing: Owing,
     /// See [`Refutations`]. None if that is not known.
     pub refuted: Option<Refutations>,
     /// The entry with which an evolution had learned everything after the last of
@@ -927,7 +933,8 @@ pub(in crate::compute) fn open<C: Codec>(
         Err(failed) if whole::is_malformed(&failed) => Err(Failed::Ticks),
         commits => Ok(commits?),
     };
-    let (spans, written) = match is_ours(&row) {
+    let is_known = is_ours(&row);
+    let (spans, written) = match is_known {
         true => {
             let read = placed::read(tx, &known, codec, stop);
             match read {
@@ -939,6 +946,22 @@ pub(in crate::compute) fn open<C: Codec>(
         false => (vec![], None),
     };
     let mut log = whole(tx, known.id, &row, stop)?.0;
+    let ranges = |(node, spans): &(Id, Vec<Span<C::Value>>)| {
+        let node = *node;
+        let spans = spans.iter().map(move |span| (node, span.first, span.until));
+        spans.collect::<Vec<_>>()
+    };
+    let mut owing = match is_known {
+        true => owed::found(tx, &known, &row)?
+            .1
+            .beside(spans.iter().flat_map(ranges)),
+        false => Owing::Unknown,
+    };
+    let is_listed = matches!(owing, Owing::Listed(_));
+    let written = written.map(|written| Written {
+        is_listed,
+        ..written
+    });
     attach_all(tx, &known, &mut log)?;
     let (refuted, found) = judge(tx, known.id, &mut log)?;
     let recovered = found.map(|(at, _)| at);
@@ -946,6 +969,8 @@ pub(in crate::compute) fn open<C: Codec>(
     // Somebody who knows nothing of this may have written them.
     if refuted != Some(NOTHING) && !found.is_some_and(|(_, are_its_own)| are_its_own) {
         (spans, written) = (vec![], None);
+        // One that never stopped gave up everything then, and pays for all of it again.
+        owing = Owing::Unknown;
     }
     Ok(Some(Opened {
         id: known.id,
@@ -955,15 +980,24 @@ pub(in crate::compute) fn open<C: Codec>(
         commits,
         spans,
         written,
+        owing,
         row,
     }))
 }
 /// Make the table of refutations again from the logs, in a copy that was made without it.
 pub(crate) fn doubt_again(tx: &Transaction<'_>) -> Result<(), Failure> {
-    doubt::again(tx).map_err(|failed| match failed {
+    doubt::again(tx).map_err(failure)
+}
+/// Say that nothing is known of the places without a row, in a copy whose results were left
+/// out.
+pub(crate) fn unlist(tx: &Transaction<'_>) -> Result<(), Failure> {
+    owed::unlist(tx).map_err(failure)
+}
+fn failure(failed: Failed) -> Failure {
+    match failed {
         Failed::Store(failure) => failure,
         _ => Failure::Damaged(Damage::Sessions),
-    })
+    }
 }
 /// Every commit that some session cannot do without: where it began, what it was
 /// told to follow, and what its ticks ran on.
@@ -1073,5 +1107,8 @@ pub fn audit(tx: &Transaction<'_>, lineage: &Pin, name: &str) -> Result<Serving,
     placed::audit(tx, &known, &row.contract.codec)?;
     attach_all(tx, &known, &mut log)?;
     judge(tx, known.id, &mut log)?;
-    Ok(log.serving(row.methods)?)
+    Ok(Serving {
+        charges_unknown: owed::is_unknown(tx, &known, &row)?,
+        ..log.serving(row.methods)?
+    })
 }
