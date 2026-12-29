@@ -279,6 +279,39 @@ fn what_a_backup_could_not_copy_is_paid_for() {
         assert_eq!(opened.spent().logical.operations, paid, "{is_listed}");
     }
 }
+/// Nobody knows what was in doubt, so all of it is paid for, and once. A call that is
+/// refused halfway pays for what it keeps, and one that is only tried gives all of it back.
+#[test]
+fn what_is_paid_for_stays_so_after_an_undo() {
+    type Undo = fn(&World, &mut Session<Sums>);
+    let refused: Undo = |world, session| {
+        let budget = session.options().budget.clone();
+        session.change_options(|options| options.budget.physical.operations = NODES - 1);
+        let refusal = session.demand(&world.graph(), TICKS - 1, [NODES]);
+        assert!(refusal.is_err());
+        session.change_options(|options| options.budget = budget);
+    };
+    let tried: Undo = |world, session| {
+        session.probe(|probe| {
+            probe.demand(&world.graph(), TICKS - 1, [NODES]).unwrap();
+        });
+    };
+    for undo in [refused, tried] {
+        let mut world = World::new();
+        world.saved(u64::MAX);
+        let mut other = Session::new(Sums, &world.graph(), Options::DEFAULT).unwrap();
+        world.save(0, "other", &mut other);
+        let db = rusqlite::Connection::open(world._dir.0.join("graph")).unwrap();
+        db.execute_batch("DELETE FROM knotrail_dropped").unwrap();
+        let mut opened = world.open(u64::MAX);
+        assert!(opened.owes());
+        let before = opened.spent().logical.operations;
+        undo(&world, &mut opened);
+        opened.demand(&world.graph(), TICKS - 1, [NODES]).unwrap();
+        assert_eq!(opened.spent().logical.operations - before, NODES);
+        assert_eq!(opened.spent().restoring, Work::default());
+    }
+}
 /// Somebody lets go of all saved results between two saves. What was dropped from memory
 /// has no row any more, so one that comes back needs a new one.
 #[test]
