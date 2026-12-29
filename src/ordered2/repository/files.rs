@@ -187,7 +187,7 @@ impl Pack {
     }
     /// Whether these bytes are as long as the row says and count as many objects.
     pub(super) fn agrees(&self, bytes: &[u8]) -> Result<(), Failure> {
-        let (objects, _) = segment::measure(bytes, bytes.len())?;
+        let (objects, _) = segment::measure_named(bytes, bytes.len(), self.pin)?;
         match (bytes.len() as u64, objects as u64) == (self.length, self.objects) {
             true => Ok(()),
             false => {

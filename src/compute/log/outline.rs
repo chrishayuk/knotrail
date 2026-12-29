@@ -54,6 +54,10 @@ impl Outline {
         });
         bases.next().expect("a log has a beginning")
     }
+    /// Every commit that an evolution started from.
+    pub fn starts(&self) -> Result<Vec<Pin>, Unread> {
+        self.log.starts(self.log.entries.len())
+    }
     /// See [`Log::agree`].
     pub fn agree<E>(&self, subject: Subject, given: &ExecutionContract) -> Result<(), Unmade<E>> {
         self.log.agree(subject, given)
