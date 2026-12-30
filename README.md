@@ -6,6 +6,8 @@ Two wires can connect the same components and still be independently editable. K
 
 [Getting started](docs/getting-started.md) · [CLI](docs/cli.md) · [File formats](docs/storage-format.md) · [Workbench](workbench/README.md) · [Incremental execution](docs/compute.md) · [Engineering guide](docs/README.md) · [Roadmap](roadmap.md) · [Contributing](CONTRIBUTING.md)
 
+[Knotrail Learn](crates/knotrail-learn/README.md) is an optional, separately versioned Rust crate for controlled learning experiments and behavioural comparisons.
+
 ## Meet Knotrail in a minute
 
 **Change the line from East to Town. Which stations need to run again?**
