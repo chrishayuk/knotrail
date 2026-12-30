@@ -70,13 +70,17 @@ fn a_restored_repository_is_read_again() {
 #[test]
 fn a_recovered_repository_is_read_again() {
     let sample = Sample::new();
-    let dir = Scratch::new("windows-recover");
-    drop(sample.publish(&dir.file()));
+    // Without a pack, so that this shows what the recovery does and not `publish_packed`.
+    let dir = saved("windows-recover", &sample);
+    let mut repository = quick(&dir.file()).unwrap();
+    repository.publish(MAIN, &sample.main, &[]).unwrap();
+    drop(repository);
     // Only what is out of order can be recovered.
     named::reorder(&dir.file(), "knotrail_segment", &[1, 0]);
     let to = backup_in(&dir.0);
     drop(Repository::recover(&dir.file(), &to).unwrap());
-    assert_eq!(complete(&to), sample.before());
+    let tip = Heads::from([(MAIN.into(), sample.main.pin())]);
+    assert_eq!(complete(&to), tip);
 }
 #[test]
 fn looking_leaves_nothing_beside_a_closed_repository() {
