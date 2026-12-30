@@ -1,5 +1,7 @@
 # Knotrail engineering guide
 
+[Knotrail Learn](../crates/knotrail-learn/README.md) · [Consumer qualification and research archive](../experiments/learn/README.md)
+
 [Learn the fundamental operations](operations/README.md) · [Cookbook](cookbook.md) · [Replay in Workbench](../workbench/README.md)
 
 Follow the six-station grid to learn how values change. Use the twelve-node CLI fixture below to practise editing parallel wires.
