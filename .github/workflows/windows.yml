@@ -1,0 +1,28 @@
+name: Windows
+# Windows is not supported yet, and some of these tests are known to fail there:
+# https://github.com/chrishayuk/knotrail/issues/163
+# So this is no part of the checks of a change. It runs when somebody asks, and
+# when a change touches these tests.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/windows.yml
+      - tests/windows.rs
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  storage:
+    name: Storage on Windows (known to fail)
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test --locked -p knotrail --all-features --no-fail-fast --test windows
+      - name: Opening and reading, as on the other systems
+        if: always()
+        run: cargo test --locked -p knotrail --all-features --no-fail-fast --test ordered2_open --test ordered2_read_only

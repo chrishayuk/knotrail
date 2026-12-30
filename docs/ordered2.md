@@ -285,7 +285,23 @@ Only pins kept elsewhere reveal the cases without an error. In [random histories
 
 **Not shown.** Killing a process says nothing about a loss of power, which is [only simulated](#a-simulated-loss-of-power). The faults at every system call run only on macOS with Apple silicon. Network file systems, two machines on one volume, disks that return wrong data without an error, and Windows were not tried.
 
-More seeds, steps, rounds and changed bytes:
+### On Windows
+
+**Windows is not supported yet.** Nothing on this page is promised there. This is what [eight tests](../tests/windows.rs) and one trial by a consumer showed on Windows Server 2022, on 30 December 2026 with the engine of v0.10.2. Seven of the eight fail:
+
+| On Windows | What happens |
+|---|---|
+| `Repository::publish` of a small commit | Works, and the repository can be read again. By reading, it fails when it has to write a pack, which it does above 16 MiB |
+| `publish_packed`, `compact`, `backup`, `restore` and `recover` | Fail with "Access is denied", because the folder is opened as a file to sync it. What they leave behind was not looked at |
+| `Repository::look` at a repository that was closed | Reads it correctly, also one that Linux wrote. It leaves `-wal` and `-shm` files beside it, so **reading only does leave a trace there** |
+| `Repository::look` while a writer has commits in the log | Fails with "invalid uri authority" |
+| `Repository::look` after a writer was stopped, or in a folder that cannot be written | Not tried. Expect an error |
+| A file that is replaced while it is open | Not noticed, by reading. Only a missing one is |
+| A loss of power | Nothing is known, whatever the `Durability` |
+
+If you only read there, take a complete copy with its packs, made after the writer had closed it, in a folder that can be written. [Issue 163](https://github.com/chrishayuk/knotrail/issues/163) says what is missing. Those tests have to pass on Windows first.
+
+More seeds, steps, rounds and changed bytes, on Linux and macOS:
 
 ```sh
 KNOTRAIL_LONG=1 cargo test --release --all-features --test repository_faults --test storage_steps --test storage_faults --test storage_histories --test storage_processes
