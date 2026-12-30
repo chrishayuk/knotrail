@@ -15,7 +15,7 @@ use crate::{
     ordered2::{Graph, Maps, Store},
     Error, Id, Pin,
 };
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, sync::OnceLock};
 
 /// No digest of refutations is this one.
 const UNKNOWN: Pin = [u8::MAX; 32];
@@ -153,6 +153,11 @@ impl<O: Operations> Session<O> {
         }
         (damaged, is_whole)
     }
+    /// What this holds from now on can come from the shared results of this
+    /// [epoch](crate::compute::memo::Lent::taken).
+    pub(in crate::compute) fn take_from(&mut self, epoch: i64) {
+        self.state.taken = OnceLock::from(epoch);
+    }
     /// These results came from a checkpoint. [`Self::lose_but`] says which of them are due.
     pub(in crate::compute) fn took(&mut self, entry: u64, places: Vec<Place>) {
         self.state.due.push((entry, places));
@@ -238,6 +243,7 @@ impl<O: Operations> Session<O> {
             refuted,
             is_sound: true,
             is_questioned: false,
+            had_others: false,
             recovered,
         });
         if refuted != Some(NOTHING) && recovered.is_none() {

@@ -39,6 +39,8 @@ E5. Commits are compared from the last entry of recovery on. A `Rebase` from tic
 
 E6. A receipt that was admitted and not saved yet makes its session Doubtful at once.
 
+E7. **Only that there is a finding has an effect, not the place it names.** Every result is given up and all shared ones are dropped, whatever tick and occurrence the receipt names, and learning again begins at tick 0. So nothing before that place stays trusted because of it. The place can depend on `held_ticks`: verifying takes results from before its start out of the checkpoint there, and with a limit it makes some of them again. If that checkpoint is wrong itself, the two ways can name different places, and the one with a limit can find a difference where the other one finds none. A confirmation says no more than that a checkpoint follows from the one that it names in `from`. [This test](../tests/finding_place.rs) compares both and learns again after each finding.
+
 ## The table
 
 T1. It is optional. v0.9.0 leaves it alone: tried for opening, saving, publishing, compaction, backup and recovery.
@@ -63,15 +65,21 @@ N3. If F changed, the session is Doubtful from then on and says so.
 
 N4. If F is the same and the tally of the results is not, somebody wrote who does not know this. Then the lookup finds nothing and the session computes. It stays Current, since everything that it took before was compared. It vouches for no shared result. Opening asks the same (T4). **The tally speaks for the results only if the list beside it gives the F of now.** The same results can come back after a refutation, for example from a checkpoint that v0.9.0 still takes, and then they are the wrong ones again. A tally that is missing on either side, or a list that was made again from the logs, speaks for nothing.
 
-N5. A session that neither saves nor looks anything up is not told. The documents say so. They also say that after a refutation every process should move to v0.10: beside v0.9.0 it is safe and shares nothing.
+N5. After a refutation all results are compared with their tally, which takes longer the more there are. A save leaves that out if the one before it through the same `Repository` compared them or wrote them itself, and nobody else has written since: `PRAGMA data_version` is the same, the tally is the same, and the pages show that nothing was written over. After a save the lookups take over what it left, if nobody has written until they see a fixed state. **Whatever is not certain costs a comparison:** the first save after opening, one after a write of somebody else, one after a save that failed, and one that does not know the pages of the file.
+
+N6. A session that neither saves nor looks anything up is not told. The documents say so. They also say that after a refutation every process should move to v0.10.2: beside v0.9.0 it is safe and shares nothing, and v0.10.0 and v0.10.1 can share what is in doubt (R1).
 
 ## Results and checkpoints
 
-R1. A Doubtful session shares no result.
+R1. A Doubtful session shares no result. **The save decides that from what it finds itself, before it shares anything,** and not from what the session knew before. An evolution shares only if nothing was refuted or this save finds that something vouches for it. If the refutations are not known, nobody shares. v0.10.0 and v0.10.1 asked the session, which hears of the doubt only after the save, so its first save shared.
 
 R2. While there is a refutation, a checkpoint counts only if its entry is after the entry of recovery. This is decided before the first value is shown.
 
 R3. Shared results are dropped by learning again if the tally differs, or by a call of the user. Otherwise each session that learns again would take away what the recovered ones shared. A lookup that finds another tally drops nothing.
+
+R4. **Two signs tell that an older version shared results of a Doubtful one.** If there is a refutation and the `turn` of the shared results is 0, v0.10.0 or v0.10.1 dropped them last, since this version leaves another number. The other sign is a Doubtful evolution that has placed rows, since the refutation dropped them and it gets none here. In both cases, and if the tally is not the one of N4 because v0.9.0 wrote since or it is damaged, nobody uses the results and nobody adds to them. They can be the only copy there is, if their operation is gone. **So a save into such a file is refused as `Failed::Suspect` before it writes anything,** and only `Sessions::forget_results` ends that. The save, the lookups and `Repository::has_suspect_results` ask the same function. It goes over the results and the sessions if somebody else can have written, and over neither after a save of its own. If F cannot be known and there are results, it is refused too. If F is empty, never. **Neither sees everything that v0.10.0 or v0.10.1 shares in a file whose results this version dropped.** The number is not 0 there, and the count is right. If the Doubtful evolution is saved there a second time, or learns again there, it loses its own placed rows and the results stay. Then nothing in the file says from whom they are, they are used, and another evolution can learn wrong graphs from them. Only moving every process prevents that.
+
+R5. A refutation names a tick and a place or a commit, and no cause, operation or version. It is the first difference, and what caused it can lie further up. So the results of the operation that was wrong cannot be held back, neither for an evolution that was begun after the refutation nor for a session without learning.
 
 ## Sessions without learning
 
@@ -101,7 +109,7 @@ If F changes before the first save, nothing vouches for the corrected one. Its r
 
 L6b. The corrected one is told each tick and then its corrections, as a caller would. So an edit can be refused that a later correction of that tick prevents. Then nothing begins, and the call says what the graph refused. Learning again in the old one does not have this, since it knows the corrections before.
 
-L7. Completion is one transaction: the corrections, a `Rebase` onto the base of now, the ticks, a branch at the old tip, and the row of T2. In that transaction F and the last entry are compared with those at the beginning. If one differs, nothing is written. If only the tally of the results differs, it completes, since it took no shared result, and vouches for none. Otherwise it would never complete beside v0.9.0.
+L7. Completion is one transaction: the corrections, a `Rebase` onto the base of now, the ticks, a branch at the old tip, and the row of T2. In that transaction F and the last entry are compared with those at the beginning. If one differs, nothing is written. If only the tally of the results differs, it took no shared result, and is refused by R4 until they are dropped. What it learned waits in memory, and completes with the next save.
 
 L8. A stop before that leaves the session Doubtful, with its old history.
 

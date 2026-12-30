@@ -4,6 +4,8 @@ Run `scripts/check.sh` with stable Rust, Python 3 and a C compiler. Keep the def
 
 For a traversal change, supply an independent expected order and an adversarial case such as duplicate uses, cancellation or a one-short budget. For storage, include malformed input with a recomputed digest, a valid historical read and a failed publication. After a change to what is written or synced, run the [simulated loss of power](docs/ordered2.md#a-simulated-loss-of-power) by hand. All of it is a [condition of 1.0](docs/releasing.md#the-simulated-loss-of-power). Document additions to the [contract](docs/README.md), resource costs and compatibility limits. Examples must run in CI.
 
+The history was written again on 29 December 2026. If your clone or branch is older, read [old and new commit ids](COMMITS.md) before you merge or push.
+
 ## Until version 1.0: one way for each thing
 
 Breaking changes are welcome when they make the architecture simpler, remove a second way of doing something or make a guarantee stronger. There is one storage format, one way to execute, one life cycle of a session and one supported way to express each capability.
@@ -30,6 +32,8 @@ Recovery never makes the original state worse, and no maintenance operation may 
 3. **Recover by itself only where that is shown to be safe.**
 4. **Otherwise refuse clearly,** by a name that says what is damaged.
 5. **Document the procedure** that somebody follows then.
+
+**Recovery must never introduce incorrect knowledge into an unaffected session, including through shared computational results.** So recovery is tested with healthy sessions and evolutions in the same repository, which go on learning afterwards.
 
 A damage test does not stop at the first answer. It goes on working until maintenance has run by itself, such as the joining of segments, the dropping of results over the limit and the emptying of SQLite's log. Damage that costs nothing at first can spread there.
 

@@ -137,8 +137,10 @@ impl Learned {
         };
         done.map(drop)
     }
-    /// Another evolution is found to be wrong, and this one learns all of it again.
-    fn learn_again(&mut self) {
+    /// Another evolution is found to be wrong, and this one learns all of it again, with at most
+    /// so many operations in a call. Returns how many ticks were done after each call, and what
+    /// it was charged.
+    fn learn_again(&mut self, most: u64) -> Vec<(u64, Work)> {
         self.save();
         self.others += 1;
         let (name, sessions) = (format!("wrong {}", self.others), self.sessions.clone());
@@ -162,9 +164,26 @@ impl Learned {
 
         self.reopen(self.options.held_ticks);
         assert_eq!(self.e.trust(), Trust::Doubtful);
-        while !self.e.learn_again(&mut self.store).unwrap().is_complete() {}
+        let (mut calls, mut most, mut ticks) = (vec![], most, 0);
+        loop {
+            self.e
+                .change_options(|to| to.budget.logical.operations = most);
+            let done = self.e.learn_again(&mut self.store);
+            if let Ok(relearned) = &done {
+                ticks = relearned.done;
+            }
+            calls.push((ticks, self.e.session().spent().logical));
+            match done {
+                Ok(relearned) if relearned.is_complete() => break,
+                Ok(_) => {}
+                Err(Refusal::NoProgress { .. }) => most *= 2,
+                Err(refusal) => panic!("{refusal:?}"),
+            }
+        }
+        self.e.change_options(|to| to.budget = Budget::UNLIMITED);
         self.save();
         assert_eq!(self.e.trust(), Trust::Unquestioned);
+        calls
     }
     fn save(&mut self) {
         let sessions = self.sessions.clone();
@@ -207,7 +226,7 @@ fn no_limit_and_no_opening_changes_a_graph() {
                     assert_eq!(one.take(step), done, "{case}");
                     assert_eq!(commits(&one.e), commits(&free.e), "{case}");
                     if let LearnAgain = step {
-                        one.learn_again();
+                        one.learn_again(u64::MAX);
                         again += 1;
                     }
                     if after.is_multiple_of(3) {
@@ -225,20 +244,137 @@ fn no_limit_and_no_opening_changes_a_graph() {
     println!("{corrections} corrections, {again} again, {opened} opened");
     assert!(corrections > 400 && again > 300 && opened > 700);
 }
-/// A session that learns nothing, and what it says of every occurrence.
+/// With a limit on held ticks, learning again is charged as without it, call by call, unless a
+/// budget for logical work ends a call within a tick. **Then the limit makes a difference:** what
+/// the call had paid for in that tick stays, and without a limit it is paid for again. A session
+/// with a limit is as far after each call or further. All calls together can cost less, or a
+/// little more, since the calls end at other places.
+#[test]
+fn learning_again_falls_behind_under_no_limit() {
+    let (mut again, mut ahead) = (0, 0);
+    for seed in 1..=40u64 {
+        for evaluation in [Evaluation::Eager, Evaluation::OnDemand] {
+            let mut all = [u64::MAX, 1, 3].map(|held_ticks| {
+                let options = Options {
+                    held_ticks,
+                    evaluation,
+                    ..LIMITS
+                };
+                Learned::new(values_of(seed), options)
+            });
+            let mut random = Random(mixed(seed) ^ 0x51);
+            for number in 0..20 {
+                let step = draw(&mut random, all[0].e.session().ticks());
+                let most = [u64::MAX, 8, 40][random.draw() as usize % 3];
+                let case = format!("seed {seed}, {evaluation:?}, {number} {step:?}, {most}");
+                let LearnAgain = step else {
+                    let done = all.each_mut().map(|one| one.take(step));
+                    assert!(done.iter().all(|one| *one == done[0]), "{case}");
+                    continue;
+                };
+                let [free, limited @ ..] = all.each_mut().map(|one| one.learn_again(most));
+                for one in limited {
+                    again += 1;
+                    if most == u64::MAX {
+                        assert_eq!(one, free, "{case}");
+                    }
+                    assert!(one.len() <= free.len(), "{case}: {one:?} {free:?}");
+                    let mut both = one.iter().zip(&free);
+                    assert!(
+                        both.all(|(one, free)| one.0 >= free.0),
+                        "{case}: {one:?} {free:?}"
+                    );
+                    let mut both = one.iter().zip(&free);
+                    ahead += usize::from(both.any(|(one, free)| one.0 > free.0));
+                }
+                assert!(
+                    all.iter().all(|one| commits(&one.e) == commits(&all[0].e)),
+                    "{case}"
+                );
+            }
+        }
+    }
+    println!("{again} again, {ahead} further in a call");
+    assert!(again > 100 && ahead > 0, "{again} {ahead}");
+}
+/// The same call on a session and on a probe.
+macro_rules! take {
+    ($to:expr, $graph:expr, $step:expr) => {
+        match $step {
+            Observe(one, two) => $to.observe($graph, [(1, one), (2, two)]),
+            Replace(tick, node, value) => $to.intervene($graph, tick, node, value),
+            Withdraw(tick, node) => $to.withdraw($graph, tick, node),
+            Reinstate(tick, node) => $to.reinstate($graph, tick, node),
+            Move => $to.revise($graph),
+            LearnAgain => $to.settle($graph),
+        }
+    };
+}
+/// Where a session is saved. Each has a repository of its own, or one would take from it what
+/// another one with a wider limit computed.
+struct Kept {
+    _scratch: Scratch,
+    repo: Repository,
+    sessions: Arc<Sessions<Bits>>,
+}
+impl Kept {
+    fn new(commits: &[Commit]) -> Self {
+        let scratch = Scratch::new();
+        let mut repo = Repository::create(&scratch.0.join("graph"), Durability::System).unwrap();
+        // The third one is a merge and goes on from the first.
+        for (number, commit) in commits.iter().enumerate() {
+            repo.publish(&format!("base {}", number % 2), commit, &[])
+                .unwrap();
+        }
+        let sessions = Arc::new(Sessions::of(&mut repo, Bits, ROOMY).unwrap());
+        Self {
+            _scratch: scratch,
+            repo,
+            sessions,
+        }
+    }
+    /// Save a session and go on with what that kept.
+    fn reopen(&mut self, session: &mut Session<Chooses>, values: u64, store: &Store<'_>) {
+        let options = session.options().clone();
+        self.sessions.save(&mut self.repo, NAME, session).unwrap();
+        let opened = self
+            .sessions
+            .open(&self.repo, NAME, ops(values), store, options);
+        *session = opened.unwrap().unwrap();
+    }
+}
+/// What a session says of these occurrences at a tick.
+fn said(session: &Session<Chooses>, tick: u64, of: &[Id]) -> Vec<(Option<String>, Option<Pin>)> {
+    let status = |id| session.status(tick, id).map(|status| format!("{status:?}"));
+    of.iter()
+        .map(|id| (status(*id), session.cause(tick, *id)))
+        .collect()
+}
+/// A session that learns nothing, and what it says of every occurrence and is charged. Some
+/// have several workers, one of the graphs is a merge, and results are released by hand. Steps
+/// are tried in a probe before, and some of the sessions are saved and opened in between.
 #[test]
 fn no_limit_changes_a_result() {
-    let (mut asked, mut behind) = (0, 0);
+    let (mut asked, mut behind, mut released) = (0, 0, 0);
+    let (mut probed, mut opened) = (0, 0);
     for seed in 1..=150u64 {
         for evaluation in [Evaluation::Eager, Evaluation::OnDemand] {
             let mut store = Store::new();
-            let graphs = [0.0, 0.25].map(|extra| learning::build(&mut store, &[], &base(extra)));
+            let mut commits = vec![];
+            let mut graphs = [Pin::default(); 3];
+            for (number, extra) in [0.0, 0.25, 0.5].into_iter().enumerate() {
+                let parents = if number == 2 { &graphs[..2] } else { &[] };
+                let next = commit(&store, parents, &base(extra)).unwrap();
+                commits.push(next.clone());
+                graphs[number] = next.admit(&mut store).unwrap();
+            }
             let graphs = graphs.map(|pin| Graph::open(&store, pin).unwrap());
             let mut at = 0;
-            let held = [u64::MAX, 1, 2, 3, 7];
-            let mut all = held.map(|held_ticks| {
+            let held = [(u64::MAX, 1), (1, 1), (1, 4), (2, 1), (3, 4), (7, 1)];
+            let mut all = held.map(|(held_ticks, workers)| {
                 let options = Options {
                     held_ticks,
+                    workers,
                     evaluation,
                     ..LIMITS
                 };
@@ -248,26 +384,55 @@ fn no_limit_changes_a_result() {
                 }
                 session
             });
+            let mut kept = match seed % 10 {
+                0 => Vec::from_iter(held.iter().map(|_| Kept::new(&commits))),
+                _ => vec![],
+            };
             let mut random = Random(mixed(seed) ^ 0x77);
             for number in 0..30 {
                 let step = draw(&mut random, all[0].ticks());
                 if let Move = step {
-                    at = 1 - at;
+                    at = (at + 1) % graphs.len();
                 }
                 let graph = &graphs[at];
-                let done = all.each_mut().map(|session| {
-                    let done = match step {
-                        Observe(one, two) => session.observe(graph, [(1, one), (2, two)]),
-                        Replace(tick, node, value) => session.intervene(graph, tick, node, value),
-                        Withdraw(tick, node) => session.withdraw(graph, tick, node),
-                        Reinstate(tick, node) => session.reinstate(graph, tick, node),
-                        Move => session.revise(graph),
-                        LearnAgain => session.settle(graph),
-                    };
-                    done.map(drop)
-                });
                 let case = format!("seed {seed}, {evaluation:?}, {number} {step:?}");
+                if random.draw().is_multiple_of(4) {
+                    let tick = random.draw() % all[0].ticks().max(1);
+                    let tried = all.each_mut().map(|session| {
+                        session.probe(|probe| {
+                            let done = take!(probe, graph, step).map(drop);
+                            if tick >= probe.ticks() {
+                                return (done, vec![]);
+                            }
+                            probe.demand(graph, tick, 1..=8).unwrap();
+                            (done, said(probe, tick, &[1, 2, 3, 4, 5, 6, 7, 8]))
+                        })
+                    });
+                    probed += 1;
+                    for (one, held) in tried.iter().zip(&held) {
+                        assert_eq!(*one, tried[0], "{case}, held {held:?}, probe at {tick}");
+                    }
+                }
+                let done = all.each_mut().map(|session| {
+                    let done = take!(session, graph, step);
+                    let work = session.spent().logical;
+                    done.map(|_| work)
+                });
+                if random.draw().is_multiple_of(5) {
+                    for (session, kept) in all.iter_mut().zip(&mut kept) {
+                        kept.reopen(session, values_of(seed), &store);
+                        opened += 1;
+                    }
+                }
                 let ticks = all[0].ticks();
+                if ticks > 0 && random.draw().is_multiple_of(6) {
+                    let tick = random.draw() % ticks;
+                    let done = all
+                        .each_mut()
+                        .map(|session| session.release(graph, tick).map(|_| ()));
+                    assert!(done.iter().all(|one| *one == done[0]), "{case}: {done:?}");
+                    released += u64::from(done[0].is_ok());
+                }
                 let tick = random.draw() % ticks.max(1);
                 let wanted: Vec<Id> = (1..=8)
                     .filter(|_| !random.draw().is_multiple_of(3))
@@ -278,22 +443,17 @@ fn no_limit_changes_a_result() {
                     }
                     behind += u64::from(tick < session.held_from());
                     session.demand(graph, tick, wanted.iter().copied()).unwrap();
-                    let say = |id: &Id| {
-                        let status = session
-                            .status(tick, *id)
-                            .map(|status| format!("{status:?}"));
-                        (status, session.cause(tick, *id))
-                    };
-                    wanted.iter().map(say).collect()
+                    said(session, tick, &wanted)
                 });
                 asked += wanted.len();
                 for (one, held) in (1..all.len()).zip(&held[1..]) {
-                    assert_eq!(done[one], done[0], "{case}, held {held}");
-                    assert_eq!(said[one], said[0], "{case}, held {held}, tick {tick}");
+                    assert_eq!(done[one], done[0], "{case}, held {held:?}");
+                    assert_eq!(said[one], said[0], "{case}, held {held:?}, tick {tick}");
                 }
             }
         }
     }
-    println!("{asked} asked, {behind} behind what is held");
-    assert!(asked > 10_000 && behind > 5_000);
+    println!("{asked} asked, {behind} behind what is held, {released} released, {probed} probed, {opened} opened");
+    assert!(asked > 10_000 && behind > 5_000 && released > 500);
+    assert!(probed > 1_000 && opened > 800);
 }

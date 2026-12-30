@@ -70,14 +70,15 @@ Released. The [changelog](CHANGELOG.md) has all of it.
 | **v0.9.0** | 28 December 2026 | One storage format, and computation that persists in one file with its graphs. Checkpoints that are verified, an audit of every saved session, and recovery. Opening still [reads every saved result](docs/performance.md#opening-without-a-limit-is-slower-than-in-v080) unless a limit is set. See the [proposal](docs/storage-0.9.md) it was built from |
 | **v0.10.0** | 29 December 2026 | [Limits on memory](docs/compute.md#limits-on-memory) for long runs, and [doubt that a restart does not forget](docs/compute.md#when-a-result-was-found-to-be-wrong) about what was learned from a wrong result. Trying one change after another takes about half the instructions. Two faults of v0.9.0 repaired that could lose commits or give wrong values |
 | **v0.10.1** | 29 December 2026 | A repair. With a limit on the ticks that are held, an evolution could [learn wrong graphs](docs/compute.md#graphs-that-v0100-learned-wrongly-under-a-limit) without a word |
+| **v0.10.2** | 30 December 2026 | A repair. After a result was found to be wrong, one evolution in doubt could share its results with others. A save that would have to drop results that can be the only copy [is now refused](docs/compute.md#when-a-save-is-refused-because-of-suspect-results). Checkpoints in long runs are cheaper, also for graphs that learn, and so are saves after a result was found to be wrong |
 
 Planned contents, without dates.
 
 | Release | Focus |
 |---|---|
-| **v0.10.2** | Less memory for each tick. In v0.10.0 a session still holds 130 to 170 bytes for each after it was opened, and more than 300 while it opens. Cheaper checkpoints in long runs, also for graphs that learn. Cheaper corrections further back than what is held in memory |
-| **Later in v0.10** | Consumers that run on the engine, computational substitution, and speed where a consumer needs it. This was the plan for v0.10.0, which brought only part of the speed. [What is open](#open-after-v0100) |
-| **v0.11** | Acceleration, interoperability and qualification |
+| **v0.10.3** | Only under consideration: reading what is in doubt, and a state of the repository that says how far a recovery has come |
+| **Later in v0.10** | Consumers that run on the engine, computational substitution, and speed and memory where a consumer needs them. In v0.10.0 a session still holds 130 to 170 bytes for each tick after it was opened, and more than 300 while it opens. This was the plan for v0.10.0, which brought only part of the speed. [What is open](#open-after-v0100) |
+| **v0.11** | Parked while consumers come first. Acceleration, interoperability and qualification |
 | **v1.0** | A stable specification, and guarantees that somebody else has verified |
 
 Decided on 27 December 2026:

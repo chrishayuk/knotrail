@@ -315,6 +315,8 @@ No check shows who wrote the bytes, or that a repository was not replaced by an 
 
 **Recovery never makes the original state worse.** No maintenance operation, such as a compaction, the joining of segments or a repair, may turn a repository that can be recovered into one that cannot. In this order: preserve the evidence, never return a wrong result in silence, recover without being asked only where that is shown to be safe, refuse clearly otherwise, and document the procedure for that case. [What is guaranteed about damage](ordered2.md#what-is-guaranteed-about-damage) says how far this goes today. Tests of damage have to run on [past the point where maintenance runs by itself](../CONTRIBUTING.md#recovery-never-makes-it-worse).
 
+**Recovery must never introduce incorrect knowledge into an unaffected session, including through shared computational results.** So recovery is tried with healthy sessions and evolutions in the same repository, which go on learning afterwards, as in [these tests](../tests/untrusted_results.rs).
+
 To copy a repository, use `backup`, since the database file alone is not all of it. It never replaces anything: whoever wants a name that somebody else has or just took gets `AlreadyExists`. It needs a file system with hard links. Then compare the heads of the copy with pins kept elsewhere.
 
 ## 10. Compatibility policy

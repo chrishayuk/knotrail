@@ -323,11 +323,17 @@ fn a_lost_row_is_noticed_whatever_was_saved_or_read_before() {
         sessions.save(&mut desk.repo, NAME, &mut s).unwrap();
         let context = format!("{damage}, {is_opened}, {between}");
         assert!(desk.reruns(NAME, ROOMY, &s) <= 1, "{context}");
-        // The next one to open and save makes the rows whole, and after that a save
-        // adds a tick and no more.
+        // The next one to open and save makes the rows whole. Only if a result is lost does
+        // that drop all of them. Then it gives up what it took, and the save after that writes
+        // them. The last save adds a tick and no more.
+        let last = if damage.contains(" knotrail_result ") {
+            8
+        } else {
+            7
+        };
         let mut s = desk.open(&sessions, LIMITS);
         s.settle(&desk.graph()).unwrap();
-        for value in [6, 7] {
+        for value in 6..=last {
             s.observe(&desk.graph(), [(1, value)]).unwrap();
             desk.save(&sessions, NAME, &mut s);
         }

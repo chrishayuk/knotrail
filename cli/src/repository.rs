@@ -7,7 +7,7 @@ use crate::{
     Result,
 };
 use knotrail::{
-    compute::BaseTrust,
+    compute::{tables::Failed, BaseTrust},
     ordered2::{
         audit, diff as differences, verify_history, Failure, Graph, Occurrence, Outgoing, Pack,
         Repository, Store, Verify,
@@ -88,6 +88,7 @@ fn damaged(file: &str, found: &[String], also: Option<String>) -> String {
     }
     said + HELP
 }
+/// Said of results that an older version left.
 /// Nothing is added while no result was found to be wrong.
 fn with_bases(file: &str, most: usize, mut said: Value) -> Result<Value> {
     let bases = Repository::check_bases(Path::new(file), most)
@@ -95,6 +96,12 @@ fn with_bases(file: &str, most: usize, mut said: Value) -> Result<Value> {
     if !bases.is_empty() {
         let bases = bases.iter().map(|(session, trust)| base(session, trust));
         said["bases"] = bases.collect();
+    }
+    let is_suspect = Repository::has_suspect_results(Path::new(file))
+        .map_err(|e| format!("{file} cannot be read: {e}"))?;
+    if is_suspect {
+        // What a save would say.
+        said["results"] = json!(Failed::Suspect.to_string());
     }
     Ok(said)
 }

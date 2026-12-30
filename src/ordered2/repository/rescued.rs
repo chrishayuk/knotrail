@@ -140,4 +140,20 @@ impl Repository {
             Ok(says.collect())
         })
     }
+    /// Whether a session cannot be saved into this file until its results are dropped, as
+    /// [`Failed::Suspect`](crate::compute::tables::Failed::Suspect) says. **Ask this before a long
+    /// run,** which would find out only with its first save.
+    ///
+    /// Something was found to be wrong in it, and then an older version wrote results. No
+    /// session uses them. Copy the file and its packs, since they can be the only copy, and
+    /// then call `Sessions::forget_results`. If nothing was ever found to be wrong, this is
+    /// false, whichever version wrote. Nothing is written. It opens the file like
+    /// [`Self::look`].
+    pub fn has_suspect_results(file: &Path) -> Result<bool, Failure> {
+        Self::look(file, |repository| {
+            let db = &repository.db;
+            Ok(sessions::are_kept(db)?
+                && tables::is_suspect(db).map_err(|why| refused((None, why)))?)
+        })
+    }
 }

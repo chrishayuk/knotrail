@@ -37,6 +37,8 @@ pub(crate) struct Seen {
     sessions: BTreeMap<i64, One>,
     /// Bytes of everything derived.
     held: Option<i64>,
+    /// See [`Left::results`].
+    results: Option<Established>,
     /// Without it nothing notices that a save writes over what another one left.
     map: Option<Map>,
     /// Pages that were read because there is no map, since the last try to make one. A try
@@ -61,6 +63,7 @@ impl Default for Seen {
             schema: None,
             sessions: BTreeMap::new(),
             held: None,
+            results: None,
             map: None,
             spent: FEW_PAGES,
             next: 0,
@@ -80,6 +83,16 @@ struct One {
     /// Where the log is read on. None for the first entry.
     cursor: Cursor,
 }
+/// Shared results that a save compared with their count, or wrote itself.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Established {
+    /// The digest of their count.
+    pub count: Pin,
+    /// See `epoch_of` beside the count.
+    pub epoch: i64,
+    /// All refutations that it knew of.
+    pub refuted: Pin,
+}
 /// What a save leaves for the next one.
 pub(crate) struct Left {
     pub session: i64,
@@ -90,6 +103,8 @@ pub(crate) struct Left {
     pub entries: Range<u64>,
     /// Bytes of its log, if it read all of it.
     pub read: Option<u64>,
+    /// None if nobody vouches for the shared results, or nothing was ever refuted.
+    pub results: Option<Established>,
 }
 impl Seen {
     /// Forget everything if somebody else wrote. Ask this in the transaction that writes,
@@ -156,6 +171,15 @@ impl Seen {
     /// See [`Left::held`].
     pub fn held(&self) -> Option<i64> {
         self.held
+    }
+    /// The shared results as the last save through this repository left them, if nobody wrote
+    /// since and nothing was written over what it left. **Whoever gets None compares them.**
+    pub fn results(&self) -> Option<Established> {
+        self.results.filter(|_| self.map.is_some())
+    }
+    /// The number that [`Self::renew`] saw.
+    pub(super) fn version(&self) -> Option<i64> {
+        self.version
     }
     /// What the transaction writes over. None if there is no map. Then this tries to make
     /// one, if that costs no more than the saves without it have.
@@ -226,12 +250,13 @@ impl Seen {
         let (row, cursor) = (left.row, left.cursor);
         self.sessions.insert(left.session, One { row, cursor });
         self.held = Some(left.held);
+        self.results = left.results;
     }
     /// A write was refused, or it failed after it was committed. Then the rows tell by
     /// themselves whether they changed.
     pub(super) fn doubt(&mut self) {
         // It knows the pages of something that was taken back.
         self.map = self.map.take().filter(|map| !map.is_new);
-        self.held = None;
+        (self.held, self.results) = (None, None);
     }
 }

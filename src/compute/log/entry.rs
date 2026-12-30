@@ -10,6 +10,12 @@ use crate::{
 use sha2::{Digest, Sha256};
 use std::{error, fmt};
 
+#[cfg(test)]
+thread_local! {
+    /// How many entries this thread has decoded.
+    pub(super) static DECODED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
 /// Leads the digest of every entry. The number is that of the session format.
 const DOMAIN: &[u8] = b"knotrail.log.4";
 /// Stands for the digest before the first entry.
@@ -497,6 +503,11 @@ impl Entry {
     pub fn as_bytes(&self) -> &[u8] {
         &self.bytes
     }
+    /// Whether it names this checkpoint. Only an entry of that kind is decoded.
+    pub(super) fn names(&self, digest: &Pin) -> bool {
+        self.kind == Kind::Checkpoint
+            && matches!(self.fact(), Ok(Fact::Checkpoint { checkpoint, .. }) if checkpoint == *digest)
+    }
     /// Whether it says that a checkpoint was wrong.
     #[cfg(feature = "sqlite")]
     pub(super) fn is_refuting(&self) -> Result<bool, Unread> {
@@ -504,6 +515,8 @@ impl Entry {
     }
     /// What it says, with values as the codec wrote them.
     pub fn fact(&self) -> Result<Fact<&[u8]>, Unread> {
+        #[cfg(test)]
+        DECODED.with(|decoded| decoded.set(decoded.get() + 1));
         let entry = self.number;
         let damaged = |_| Unread::Damaged { entry };
         let kind = self.kind;

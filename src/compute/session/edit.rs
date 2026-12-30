@@ -39,7 +39,8 @@ impl<O: Operations> Session<O> {
             base.note_edits(edited());
         }
         for id in &difference.removed {
-            touched.extend(self.state.topics.of(*id, ticks.start));
+            let topics = self.state.topics.of(*id, ticks.start);
+            touched.extend(topics.or_ask(&self.meter)?);
             self.state.set_topics(*id, &ticks, &Declared::default());
             if ticks.end == FOREVER {
                 self.state.set_delayed(*id, false);
@@ -54,12 +55,14 @@ impl<O: Operations> Session<O> {
                 // The next tick does not run on this graph.
                 false => self.state.lengthen(declared.delay),
             }
-            let before = self.state.topics.of(*id, ticks.start).collect();
+            let before = self.state.topics.of(*id, ticks.start);
+            let before = before.or_ask(&self.meter)?.collect();
             self.state.set_topics(*id, &ticks, &declared);
             let is_rewritten = difference.rewritten.contains(id);
             touched.extend(moved(before, &declared.topics, is_rewritten));
         }
-        Ok(self.state.watchers(graph, &touched, ticks.start)?)
+        let meter = &self.meter;
+        self.state.watchers((graph, meter), &touched, ticks.start)
     }
     /// Start the next tick with the given values supplied to occurrences.
     pub fn observe(
@@ -119,14 +122,13 @@ impl<O: Operations> Session<O> {
                 // above it. One that is lost counts as settled.
                 let delayed = self.state.delays.settled.iter().copied();
                 let topics = &self.state.topics;
-                let others = difference.changed.iter().chain(&difference.removed);
-                let touched = others
-                    .flat_map(|id| {
-                        let (before, after) = (topics.of(*id, last), topics.of(*id, tick));
-                        let is_rewritten = difference.rewritten.contains(id);
-                        moved(before.collect(), &after.collect(), is_rewritten)
-                    })
-                    .collect();
+                let mut touched = BTreeSet::new();
+                for id in difference.changed.iter().chain(&difference.removed) {
+                    let before = topics.of(*id, last).or_ask(&self.meter)?;
+                    let after = topics.of(*id, tick).or_ask(&self.meter)?;
+                    let is_rewritten = difference.rewritten.contains(id);
+                    touched.extend(moved(before.collect(), &after.collect(), is_rewritten));
+                }
                 // What was in doubt stays so by itself. Only a change that is
                 // computed at once has to go through it. What is lost is no part of
                 // the change, but this tick has to have it too.
@@ -141,7 +143,7 @@ impl<O: Operations> Session<O> {
                 let seeds: BTreeSet<Id> = supplied
                     .chain(delayed)
                     .chain(in_doubt)
-                    .chain(self.state.watchers(graph, &touched, tick)?)
+                    .chain(self.state.watchers((graph, &self.meter), &touched, tick)?)
                     .chain(difference.changed)
                     .collect();
                 self.clear(tick, &difference.removed);

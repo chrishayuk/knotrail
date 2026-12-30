@@ -230,6 +230,32 @@ impl Held {
         })?;
         Ok(found.map(|(_, entry)| entry))
     }
+    /// Leave out those that its directory lists. They are in order, so the directory is gone
+    /// through once.
+    #[cfg(feature = "compute")]
+    fn cross_out(&mut self, db: &Connection, ids: &mut Vec<Pin>) -> Result<(), Failure> {
+        self.look(db)?;
+        let (mut from, mut left) = ((0, 0), Vec::with_capacity(ids.len()));
+        for id in ids.iter() {
+            let found = segment::search_from(&mut from, self.objects, id, |i| {
+                let at = HEADER + ENTRY * i;
+                let (window, within) = (at / PART, at % PART);
+                // Most entries lie in one window. Those need no copy.
+                if within + ENTRY <= PART {
+                    let bytes = self.window(db, window)?.get(within..within + ENTRY);
+                    let bytes = bytes.ok_or(Error::Invalid)?;
+                    return Ok(Entry::read(&mut Reader::new(bytes))?);
+                }
+                let bytes = self.range(db, at, ENTRY)?;
+                Ok::<_, Failure>(Entry::read(&mut Reader::new(&bytes))?)
+            })?;
+            if found.is_none() {
+                left.push(*id);
+            }
+        }
+        *ids = left;
+        Ok(())
+    }
     /// Read it again next time. Somebody may have repaired what was damaged. The digests
     /// of the windows stay, since they are those of the directory that the pin names.
     fn forget(&mut self) {
@@ -556,6 +582,22 @@ impl Listing {
         self.0[i].measure(db)?;
         Ok(self.0[i].find(db, id)?.map(|entry| (i, entry)))
     }
+    /// Whether the directories list all of these, which are in order and each once. False
+    /// says nothing, since a damaged directory can hide an object.
+    #[cfg(feature = "compute")]
+    pub fn lists(&mut self, db: &Connection, ids: &[Pin]) -> Result<bool, Failure> {
+        let mut left = ids.to_vec();
+        for held in &mut self.0 {
+            if left.is_empty() {
+                break;
+            }
+            match held.cross_out(db, &mut left) {
+                Ok(()) | Err(Failure::Graph(_)) => {}
+                Err(unread) => return Err(unread),
+            }
+        }
+        Ok(left.is_empty())
+    }
     /// As [`Listing::find`], and None only if no segment has it.
     ///
     /// Damage in a directory can hide an object. So before one counts as missing, the
@@ -672,6 +714,62 @@ mod tests {
             at / PART == window && (at + ENTRY - 1) / PART == window
         };
         (0..MANY).filter(is_inside).collect()
+    }
+    /// Going through the directories once finds what a search for each finds, over several
+    /// segments that share objects, and damage never makes it say that something is there.
+    #[cfg(feature = "compute")]
+    #[test]
+    fn a_walk_through_the_directories_finds_what_searches_find() {
+        let sorted = |numbers: &mut dyn Iterator<Item = usize>| {
+            let mut ids: Vec<Pin> = numbers.map(id).collect();
+            ids.sort_unstable();
+            ids
+        };
+        let ids_of = |step| sorted(&mut (0..MANY).step_by(step));
+        let parts = [(0..MANY, 3), (1..MANY, 5), (EACH..2 * MANY, 7)];
+        let mut files = parts.map(|(all, step)| File::new(&segment(all.step_by(step))));
+        // Of each segment one here, on the connection of its own file.
+        let is_there = |n: &usize| [(0, 3), (1, 5)].iter().any(|(at, by)| n % by == *at);
+        let (first, rest) = files.split_first_mut().unwrap();
+        for step in [1, 2, 11, 97] {
+            let mut left = sorted(&mut (0..MANY).step_by(step));
+            first.listing.0[0].cross_out(&first.db, &mut left).unwrap();
+            let second = &mut rest[0];
+            second.listing.0[0]
+                .cross_out(&second.db, &mut left)
+                .unwrap();
+            let absent = |n: &usize| !is_there(n);
+            assert_eq!(left, sorted(&mut (0..MANY).step_by(step).filter(absent)));
+        }
+        let mut lists = |numbers: &mut dyn Iterator<Item = usize>| {
+            let ids = sorted(numbers);
+            first.listing.lists(&first.db, &ids).unwrap()
+        };
+        assert!(lists(&mut (0..MANY).step_by(3)) && lists(&mut (0..0)));
+        for n in (1..MANY).step_by(301).filter(|n| n % 3 > 0) {
+            assert!(!lists(&mut (0..MANY).step_by(3).chain([n])), "{n}");
+        }
+        // The directory ends too early or has a hole. To read it gives an error of the graph.
+        for harm in [
+            "UPDATE knotrail_part SET data=substr(data,1,4000) WHERE part=6",
+            "DELETE FROM knotrail_part WHERE part=6",
+        ] {
+            let mut file = File::new(&segment((0..MANY).step_by(3)));
+            file.run(harm);
+            let mut left = ids_of(3);
+            let read = file.listing.0[0].cross_out(&file.db, &mut left);
+            assert!(matches!(read, Err(Failure::Graph(_))), "{harm}: {read:?}");
+            file.listing.0[0].forget();
+            assert!(!file.listing.lists(&file.db, &ids_of(3)).unwrap(), "{harm}");
+        }
+        // Something is hidden, or the whole segment is.
+        first.listing.0[0].forget();
+        first.run("UPDATE knotrail_part SET data=zeroblob(length(data)) WHERE part=6");
+        let ids = sorted(&mut (0..MANY).step_by(3));
+        assert!(!first.listing.lists(&first.db, &ids).unwrap());
+        first.listing.0[0].forget();
+        first.run("DROP TABLE knotrail_part");
+        assert!(first.listing.lists(&first.db, &ids).is_err());
     }
     #[test]
     fn a_long_directory_is_not_kept_and_answers_the_same() {

@@ -1,10 +1,12 @@
 //! Commands that publish.
+use crate::live::Bits;
 use crate::repository::{id, present, Opened};
 use crate::{
     answer::{number, summary, unreadable},
     checked, hex, Result,
 };
 use knotrail::{
+    compute::Sessions,
     ordered2::{
         commit, Body, Commit, Durability, EdgeDecl, Edit, Graph, Repository, Store,
         Value as Property,
@@ -12,13 +14,37 @@ use knotrail::{
     Id,
 };
 use serde_json::{json, Value};
-use std::path::Path;
+use std::{path::Path, sync::Arc};
 
 /// The branch of a new repository.
 pub const MAIN: &str = "main";
 const FEEDS: &str = "FEEDS";
 const VALUE: &str = "value";
 
+/// What somebody has to say who drops results.
+pub const COPIED: &str = "--i-have-a-copy";
+
+/// Drop every saved result of a repository. Somebody has to say that there is a copy, since
+/// those of an operation that is gone cannot be computed again.
+pub fn forget_results(file: &str, is_copied: bool) -> Result<Value> {
+    let path = Path::new(file);
+    // This refuses whatever is no repository, and writes nothing.
+    let was_suspect = checked(Repository::has_suspect_results(path))?;
+    if !is_copied {
+        return Err(format!(
+            "nothing was changed. This drops every saved result in {file}, for all sessions. \
+             Observations, logs, graphs and checkpoints stay, and results are computed again. \
+             **Those of an operation that is gone are lost.** So copy the file and its packs \
+             first. Then run: knotrail forget-results {file} {COPIED}"
+        ));
+    }
+    let mut repository = checked(Repository::open(path, Durability::Device))?;
+    let sessions = Sessions::of(&mut repository, Bits, 0);
+    let sessions = Arc::new(checked(sessions)?);
+    let bytes = checked(sessions.held(&repository))?;
+    checked(sessions.forget_results(&mut repository))?;
+    Ok(json!({"file": file, "dropped_bytes": bytes, "were_suspect": was_suspect}))
+}
 /// The grid of the guides as a first commit. Uses have IDs in the order of their
 /// owners and slots, from one.
 pub fn grid(store: &Store<'_>) -> Result<Commit> {

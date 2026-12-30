@@ -411,6 +411,14 @@ impl Repository {
             Err(_) => {}
         }
     }
+    /// The shared results as the last save left them, if nobody else has written until now.
+    /// None says nothing about them.
+    #[cfg(feature = "compute")]
+    pub(crate) fn established(&self) -> Option<seen::Established> {
+        let results = self.seen.results()?;
+        let version = self.db.query_row(sql::VERSION, [], |r| r.get(0)).ok();
+        (version.is_some() && version == self.seen.version()).then_some(results)
+    }
     /// Whether [`Self::check_once`] would not ask.
     #[cfg(all(test, feature = "compute"))]
     pub(crate) fn is_checked(&self) -> bool {

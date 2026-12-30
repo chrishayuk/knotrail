@@ -298,27 +298,35 @@ fn what_was_not_vouched_for_stays_so() {
     }
 }
 /// The save that needs room has other results of the same causes, too. One of the two is wrong
-/// and nobody can say which, so this session gives up all its rows.
+/// and nobody can say which, so this session gives up all its rows. **If nothing vouches for the
+/// other one, it shares nothing and contradicts nobody.**
 #[test]
 fn a_save_that_contradicts_a_session_vouches_for_nothing() {
-    for room in [ROOMY, 1000] {
+    for (room, is_told) in [(ROOMY, true), (1000, true), (ROOMY, false), (1000, false)] {
+        let at = format!("{room}, told: {is_told}");
         let mut desk = Desk::new(ROOMY, u64::MAX);
         let sessions = desk.sessions(room);
         let mut store = desk.repo.load(Verify::OnRead).unwrap();
         let first = desk.repo.head("base").unwrap().unwrap();
         let graph = Graph::open(&store, first).unwrap();
         let mut other = Evolution::new(pupil(2), &graph, LIMITS).unwrap();
+        if is_told {
+            sessions.begin_evolution(&desk.repo, &mut other).unwrap();
+        }
         (1..4).for_each(|n| _ = other.observe(&mut store, told(n)).unwrap());
         other.settle(&store).unwrap();
         let saved = sessions.save_evolution(&mut desk.repo, "other", &mut other);
         saved.unwrap();
         desk.open();
-        assert!(desk.main.session().owes(), "{room}");
-        desk.check(&format!("{room}"));
+        if is_told {
+            assert!(desk.main.session().owes(), "{at}");
+        }
+        desk.check(&at);
         let [charged, due] = desk.correct(2, 3.5);
-        assert!(charged > due, "{room}: {charged} {due}");
+        assert_eq!(charged > due, is_told, "{at}: {charged} {due}");
+        assert!(charged >= due, "{at}: {charged} {due}");
         desk.settle();
-        desk.check(&format!("{room}"));
+        desk.check(&at);
     }
 }
 /// Learning, corrections, openings, refutations and copies in turn, with somebody else who

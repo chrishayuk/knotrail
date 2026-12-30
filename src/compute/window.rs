@@ -142,8 +142,10 @@ impl<V> Window<V> {
     }
     /// A change reaches these, so what is here no longer holds.
     pub fn forget(&mut self, places: &[Place]) {
-        if !self.fresh.is_empty() {
-            places.iter().for_each(|place| _ = self.fresh.remove(place));
+        for held in [&mut self.fresh, &mut self.handed] {
+            if !held.is_empty() {
+                places.iter().for_each(|place| _ = held.remove(place));
+            }
         }
     }
     /// Establish these. Returns what they turned out to need from before a tick.
