@@ -285,7 +285,22 @@ Only pins kept elsewhere reveal the cases without an error. In [random histories
 
 **Not shown.** Killing a process says nothing about a loss of power, which is [only simulated](#a-simulated-loss-of-power). The faults at every system call run only on macOS with Apple silicon. Network file systems, two machines on one volume, disks that return wrong data without an error, and Windows were not tried.
 
-More seeds, steps, rounds and changed bytes:
+### On Windows
+
+**Windows is not supported yet.** Nothing on this page is promised there. This is known of v0.10.2:
+
+| On Windows | What happens |
+|---|---|
+| `Repository::publish_packed` | Fails with "Access is denied", because the folder is opened as a file to sync it. Seen on one system. It also follows from reading that `publish` fails when it has to write a pack, which it does above 16 MiB |
+| `backup`, `restore`, `recover` and `compact` | Not tried. They sync the folder in the same way, so expect them to fail |
+| `Repository::look` at a repository that Linux wrote and closed | Read one small repository correctly. It left `-wal` and `-shm` files beside it, so **reading only does leave a trace there** |
+| `Repository::look` while a writer has the file open, after one was stopped, or in a folder that cannot be written | Not tried. Expect an error |
+| A file that is replaced while it is open | Not noticed. Only a missing one is |
+| A loss of power | Nothing is known, whatever the `Durability` |
+
+If you only read there, take a complete copy with its packs, made after the writer had closed it, in a folder that can be written. [Issue 163](https://github.com/chrishayuk/knotrail/issues/163) says what is missing, and [these tests](../tests/windows.rs) have to pass on Windows first.
+
+More seeds, steps, rounds and changed bytes, on Linux and macOS:
 
 ```sh
 KNOTRAIL_LONG=1 cargo test --release --all-features --test repository_faults --test storage_steps --test storage_faults --test storage_histories --test storage_processes

@@ -318,6 +318,7 @@ Models and programs stored in other formats should be able to become Knotrail gr
 | GN-005 | The same model through both routes | Open |
 | GN-006 | Incremental execution, intervention and replay on this engine | Started outside this repository. See below. Durable replay is open |
 | GN-007 | Conversion back, where the graph can be expressed | Open |
+| GN-008 | RDF as a language for exchange, in a crate of its own that uses only the public API: Turtle, JSON-LD and N-Triples in and out. Standard RDF, and a published vocabulary that keeps identities, parallel connections, order and properties. Never lose one of these without saying so. No SPARQL, no reasoning and no triple store. Repositories remain the authority | An idea for research after v0.11 is taken up again. Not begun |
 
 An earlier experiment imported Glimmer, with 1,334 operations and 1,645 ordered dependencies, as a 339 KB graph and copied no weights. GPT-2, Pythia 70M and Qwen3 0.6B were only listed as tensors, without operations, because their files declare no program. Running the compact format afresh did not finish in the time allowed.
 
