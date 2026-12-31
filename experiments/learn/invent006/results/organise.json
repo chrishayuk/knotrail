@@ -1,0 +1,43 @@
+{
+  "edit": {
+    "missed": 63256,
+    "damage": 0,
+    "bought": 13426,
+    "work": 86803420,
+    "bits": 48091,
+    "passes": 1970,
+    "revisions": 1677,
+    "unproductive": 0,
+    "exact": 281
+  },
+  "fixed": {
+    "missed": 63256,
+    "damage": 0,
+    "bought": 13426,
+    "work": 81809678,
+    "bits": 48091,
+    "passes": 1700,
+    "revisions": 1677,
+    "unproductive": 0,
+    "exact": 281,
+    "changed": 0
+  },
+  "count": {
+    "missed": 63689,
+    "damage": 0,
+    "bought": 13193,
+    "work": 85371674,
+    "bits": 47366,
+    "passes": 1937,
+    "revisions": 1648,
+    "unproductive": 0,
+    "exact": 256,
+    "changed": 29
+  },
+  "files": {
+    "qualify/results/residual/worlds.jsonl.gz": "74f97b6662270a648c1d839ff741f18a157c6a0be2160a9f73607605ce78cafb",
+    "tools/residual/common.py": "266df983113ae106be7eb3a622bf4d3fb72b38e4699fd696da7fa7dba77c99ee",
+    "tools/residual/economy.py": "1a291e22bd631a2fd9efacc8b6d4dee5f006b519beb3536b2ff1dc88625265b4",
+    "tools/residual/search.py": "8ec5474303998b895519fd24a43eb437f425a9b57a70effd91d8467a40bf6571"
+  }
+}

@@ -88,9 +88,9 @@ fn viable(p: &[Step]) -> bool {
 }
 #[derive(Clone)]
 pub(super) struct Caller {
-    steps: [Step; 3],
-    n: usize,
-    seed: i64,
+    pub(super) steps: [Step; 3],
+    pub(super) n: usize,
+    pub(super) seed: i64,
 }
 fn callers() -> Vec<Caller> {
     caller_catalogue().0

@@ -1,0 +1,782 @@
+{
+  "panels": [
+    {
+      "panel": "continued",
+      "policies": [
+        {
+          "absolute_error": null,
+          "acquisition_and_checks": 420567040,
+          "adopt": 0,
+          "future_execution": 5576287900,
+          "maintenance": 0,
+          "missed": 71,
+          "n": 128,
+          "past_execution": 10993634350,
+          "policy": "never",
+          "total": 16990489290,
+          "versus_never": {
+            "both_absent": 0,
+            "degraded": 0,
+            "equal": 128,
+            "gained_coverage": 0,
+            "gross_gain": 0,
+            "gross_loss": 0,
+            "improved": 0,
+            "lost_coverage": 0,
+            "net": 0,
+            "scored_pairs": 128
+          }
+        },
+        {
+          "absolute_error": null,
+          "acquisition_and_checks": 420567040,
+          "adopt": 128,
+          "future_execution": 3646084890,
+          "maintenance": 1662068224,
+          "missed": 0,
+          "n": 128,
+          "past_execution": 10993634350,
+          "policy": "always",
+          "total": 16722354504,
+          "versus_never": {
+            "both_absent": 0,
+            "degraded": 57,
+            "equal": 0,
+            "gained_coverage": 0,
+            "gross_gain": 698287032,
+            "gross_loss": 430152246,
+            "improved": 71,
+            "lost_coverage": 0,
+            "net": 268134786,
+            "scored_pairs": 128
+          }
+        },
+        {
+          "absolute_error": null,
+          "acquisition_and_checks": 420567040,
+          "adopt": 72,
+          "future_execution": 4119176054,
+          "maintenance": 934913376,
+          "missed": 16,
+          "n": 128,
+          "past_execution": 10993634350,
+          "policy": "frequency",
+          "total": 16468290820,
+          "versus_never": {
+            "both_absent": 0,
+            "degraded": 17,
+            "equal": 56,
+            "gained_coverage": 0,
+            "gross_gain": 621422803,
+            "gross_loss": 99224333,
+            "improved": 55,
+            "lost_coverage": 0,
+            "net": 522198470,
+            "scored_pairs": 128
+          }
+        },
+        {
+          "absolute_error": 101218,
+          "acquisition_and_checks": 420567040,
+          "adopt": 72,
+          "future_execution": 4037277248,
+          "maintenance": 934913376,
+          "missed": 11,
+          "n": 128,
+          "past_execution": 10993634350,
+          "policy": "persist",
+          "total": 16386392014,
+          "versus_never": {
+            "both_absent": 0,
+            "degraded": 12,
+            "equal": 56,
+            "gained_coverage": 0,
+            "gross_gain": 658668876,
+            "gross_loss": 54571600,
+            "improved": 60,
+            "lost_coverage": 0,
+            "net": 604097276,
+            "scored_pairs": 128
+          }
+        },
+        {
+          "absolute_error": 35903,
+          "acquisition_and_checks": 420567040,
+          "adopt": 71,
+          "future_execution": 3967022822,
+          "maintenance": 921928468,
+          "missed": 4,
+          "n": 128,
+          "past_execution": 10993634350,
+          "policy": "trend",
+          "total": 16303152680,
+          "versus_never": {
+            "both_absent": 0,
+            "degraded": 4,
+            "equal": 57,
+            "gained_coverage": 0,
+            "gross_gain": 693786707,
+            "gross_loss": 6450097,
+            "improved": 67,
+            "lost_coverage": 0,
+            "net": 687336610,
+            "scored_pairs": 128
+          }
+        },
+        {
+          "absolute_error": 67173,
+          "acquisition_and_checks": 420567040,
+          "adopt": 83,
+          "future_execution": 3835529543,
+          "maintenance": 1077747364,
+          "missed": 0,
+          "n": 128,
+          "past_execution": 10993634350,
+          "policy": "fitted",
+          "total": 16327478297,
+          "versus_never": {
+            "both_absent": 0,
+            "degraded": 12,
+            "equal": 45,
+            "gained_coverage": 0,
+            "gross_gain": 698287032,
+            "gross_loss": 35276039,
+            "improved": 71,
+            "lost_coverage": 0,
+            "net": 663010993,
+            "scored_pairs": 128
+          }
+        },
+        {
+          "absolute_error": null,
+          "acquisition_and_checks": 420567040,
+          "adopt": 71,
+          "future_execution": 3956072400,
+          "maintenance": 921928468,
+          "missed": 0,
+          "n": 128,
+          "past_execution": 10993634350,
+          "policy": "oracle",
+          "total": 16292202258,
+          "versus_never": {
+            "both_absent": 0,
+            "degraded": 0,
+            "equal": 57,
+            "gained_coverage": 0,
+            "gross_gain": 698287032,
+            "gross_loss": 0,
+            "improved": 71,
+            "lost_coverage": 0,
+            "net": 698287032,
+            "scored_pairs": 128
+          }
+        }
+      ]
+    },
+    {
+      "panel": "reversed",
+      "policies": [
+        {
+          "absolute_error": null,
+          "acquisition_and_checks": 420567040,
+          "adopt": 0,
+          "future_execution": 5631097640,
+          "maintenance": 0,
+          "missed": 73,
+          "n": 128,
+          "past_execution": 11132442650,
+          "policy": "never",
+          "total": 17184107330,
+          "versus_never": {
+            "both_absent": 0,
+            "degraded": 0,
+            "equal": 128,
+            "gained_coverage": 0,
+            "gross_gain": 0,
+            "gross_loss": 0,
+            "improved": 0,
+            "lost_coverage": 0,
+            "net": 0,
+            "scored_pairs": 128
+          }
+        },
+        {
+          "absolute_error": null,
+          "acquisition_and_checks": 420567040,
+          "adopt": 128,
+          "future_execution": 3681922524,
+          "maintenance": 1662068224,
+          "missed": 0,
+          "n": 128,
+          "past_execution": 11132442650,
+          "policy": "always",
+          "total": 16897000438,
+          "versus_never": {
+            "both_absent": 0,
+            "degraded": 55,
+            "equal": 0,
+            "gained_coverage": 0,
+            "gross_gain": 634320075,
+            "gross_loss": 347213183,
+            "improved": 73,
+            "lost_coverage": 0,
+            "net": 287106892,
+            "scored_pairs": 128
+          }
+        },
+        {
+          "absolute_error": null,
+          "acquisition_and_checks": 420567040,
+          "adopt": 75,
+          "future_execution": 4042521920,
+          "maintenance": 973868100,
+          "missed": 4,
+          "n": 128,
+          "past_execution": 11132442650,
+          "policy": "frequency",
+          "total": 16569399710,
+          "versus_never": {
+            "both_absent": 0,
+            "degraded": 6,
+            "equal": 53,
+            "gained_coverage": 0,
+            "gross_gain": 629466890,
+            "gross_loss": 14759270,
+            "improved": 69,
+            "lost_coverage": 0,
+            "net": 614707620,
+            "scored_pairs": 128
+          }
+        },
+        {
+          "absolute_error": 95871,
+          "acquisition_and_checks": 420567040,
+          "adopt": 71,
+          "future_execution": 4149573763,
+          "maintenance": 921928468,
+          "missed": 11,
+          "n": 128,
+          "past_execution": 11132442650,
+          "policy": "persist",
+          "total": 16624511921,
+          "versus_never": {
+            "both_absent": 0,
+            "degraded": 9,
+            "equal": 57,
+            "gained_coverage": 0,
+            "gross_gain": 585656941,
+            "gross_loss": 26061532,
+            "improved": 62,
+            "lost_coverage": 0,
+            "net": 559595409,
+            "scored_pairs": 128
+          }
+        },
+        {
+          "absolute_error": 181584,
+          "acquisition_and_checks": 420567040,
+          "adopt": 76,
+          "future_execution": 4248468659,
+          "maintenance": 986853008,
+          "missed": 18,
+          "n": 128,
+          "past_execution": 11132442650,
+          "policy": "trend",
+          "total": 16788331357,
+          "versus_never": {
+            "both_absent": 0,
+            "degraded": 21,
+            "equal": 52,
+            "gained_coverage": 0,
+            "gross_gain": 524703877,
+            "gross_loss": 128927904,
+            "improved": 55,
+            "lost_coverage": 0,
+            "net": 395775973,
+            "scored_pairs": 128
+          }
+        },
+        {
+          "absolute_error": 175174,
+          "acquisition_and_checks": 420567040,
+          "adopt": 79,
+          "future_execution": 4213412018,
+          "maintenance": 1025807732,
+          "missed": 18,
+          "n": 128,
+          "past_execution": 11132442650,
+          "policy": "fitted",
+          "total": 16792229440,
+          "versus_never": {
+            "both_absent": 0,
+            "degraded": 24,
+            "equal": 49,
+            "gained_coverage": 0,
+            "gross_gain": 534242859,
+            "gross_loss": 142364969,
+            "improved": 55,
+            "lost_coverage": 0,
+            "net": 391877890,
+            "scored_pairs": 128
+          }
+        },
+        {
+          "absolute_error": null,
+          "acquisition_and_checks": 420567040,
+          "adopt": 73,
+          "future_execution": 4048879281,
+          "maintenance": 947898284,
+          "missed": 0,
+          "n": 128,
+          "past_execution": 11132442650,
+          "policy": "oracle",
+          "total": 16549787255,
+          "versus_never": {
+            "both_absent": 0,
+            "degraded": 0,
+            "equal": 55,
+            "gained_coverage": 0,
+            "gross_gain": 634320075,
+            "gross_loss": 0,
+            "improved": 73,
+            "lost_coverage": 0,
+            "net": 634320075,
+            "scored_pairs": 128
+          }
+        }
+      ]
+    },
+    {
+      "panel": "independent",
+      "policies": [
+        {
+          "absolute_error": null,
+          "acquisition_and_checks": 420567040,
+          "adopt": 0,
+          "future_execution": 5327129550,
+          "maintenance": 0,
+          "missed": 70,
+          "n": 128,
+          "past_execution": 11039133570,
+          "policy": "never",
+          "total": 16786830160,
+          "versus_never": {
+            "both_absent": 0,
+            "degraded": 0,
+            "equal": 128,
+            "gained_coverage": 0,
+            "gross_gain": 0,
+            "gross_loss": 0,
+            "improved": 0,
+            "lost_coverage": 0,
+            "net": 0,
+            "scored_pairs": 128
+          }
+        },
+        {
+          "absolute_error": null,
+          "acquisition_and_checks": 420567040,
+          "adopt": 128,
+          "future_execution": 3483171405,
+          "maintenance": 1662068224,
+          "missed": 0,
+          "n": 128,
+          "past_execution": 11039133570,
+          "policy": "always",
+          "total": 16604940239,
+          "versus_never": {
+            "both_absent": 0,
+            "degraded": 58,
+            "equal": 0,
+            "gained_coverage": 0,
+            "gross_gain": 540428890,
+            "gross_loss": 358538969,
+            "improved": 70,
+            "lost_coverage": 0,
+            "net": 181889921,
+            "scored_pairs": 128
+          }
+        },
+        {
+          "absolute_error": null,
+          "acquisition_and_checks": 420567040,
+          "adopt": 77,
+          "future_execution": 4221425097,
+          "maintenance": 999837916,
+          "missed": 27,
+          "n": 128,
+          "past_execution": 11039133570,
+          "policy": "frequency",
+          "total": 16680963623,
+          "versus_never": {
+            "both_absent": 0,
+            "degraded": 34,
+            "equal": 51,
+            "gained_coverage": 0,
+            "gross_gain": 327057030,
+            "gross_loss": 221190493,
+            "improved": 43,
+            "lost_coverage": 0,
+            "net": 105866537,
+            "scored_pairs": 128
+          }
+        },
+        {
+          "absolute_error": 208606,
+          "acquisition_and_checks": 420567040,
+          "adopt": 74,
+          "future_execution": 4256234736,
+          "maintenance": 960883192,
+          "missed": 29,
+          "n": 128,
+          "past_execution": 11039133570,
+          "policy": "persist",
+          "total": 16676818538,
+          "versus_never": {
+            "both_absent": 0,
+            "degraded": 33,
+            "equal": 54,
+            "gained_coverage": 0,
+            "gross_gain": 324074683,
+            "gross_loss": 214063061,
+            "improved": 41,
+            "lost_coverage": 0,
+            "net": 110011622,
+            "scored_pairs": 128
+          }
+        },
+        {
+          "absolute_error": 229423,
+          "acquisition_and_checks": 420567040,
+          "adopt": 72,
+          "future_execution": 4306334975,
+          "maintenance": 934913376,
+          "missed": 30,
+          "n": 128,
+          "past_execution": 11039133570,
+          "policy": "trend",
+          "total": 16700948961,
+          "versus_never": {
+            "both_absent": 0,
+            "degraded": 32,
+            "equal": 56,
+            "gained_coverage": 0,
+            "gross_gain": 293998909,
+            "gross_loss": 208117710,
+            "improved": 40,
+            "lost_coverage": 0,
+            "net": 85881199,
+            "scored_pairs": 128
+          }
+        },
+        {
+          "absolute_error": 210344,
+          "acquisition_and_checks": 420567040,
+          "adopt": 80,
+          "future_execution": 4113249983,
+          "maintenance": 1038792640,
+          "missed": 22,
+          "n": 128,
+          "past_execution": 11039133570,
+          "policy": "fitted",
+          "total": 16611743233,
+          "versus_never": {
+            "both_absent": 0,
+            "degraded": 32,
+            "equal": 48,
+            "gained_coverage": 0,
+            "gross_gain": 368519780,
+            "gross_loss": 193432853,
+            "improved": 48,
+            "lost_coverage": 0,
+            "net": 175086927,
+            "scored_pairs": 128
+          }
+        },
+        {
+          "absolute_error": null,
+          "acquisition_and_checks": 420567040,
+          "adopt": 70,
+          "future_execution": 3877757100,
+          "maintenance": 908943560,
+          "missed": 0,
+          "n": 128,
+          "past_execution": 11039133570,
+          "policy": "oracle",
+          "total": 16246401270,
+          "versus_never": {
+            "both_absent": 0,
+            "degraded": 0,
+            "equal": 58,
+            "gained_coverage": 0,
+            "gross_gain": 540428890,
+            "gross_loss": 0,
+            "improved": 70,
+            "lost_coverage": 0,
+            "net": 540428890,
+            "scored_pairs": 128
+          }
+        }
+      ]
+    },
+    {
+      "panel": "workload_change",
+      "policies": [
+        {
+          "absolute_error": null,
+          "acquisition_and_checks": 420567040,
+          "adopt": 0,
+          "future_execution": 2610930939,
+          "maintenance": 0,
+          "missed": 18,
+          "n": 128,
+          "past_execution": 10544010990,
+          "policy": "never",
+          "total": 13575508969,
+          "versus_never": {
+            "both_absent": 0,
+            "degraded": 0,
+            "equal": 128,
+            "gained_coverage": 0,
+            "gross_gain": 0,
+            "gross_loss": 0,
+            "improved": 0,
+            "lost_coverage": 0,
+            "net": 0,
+            "scored_pairs": 128
+          }
+        },
+        {
+          "absolute_error": null,
+          "acquisition_and_checks": 420567040,
+          "adopt": 128,
+          "future_execution": 1921281600,
+          "maintenance": 1662068224,
+          "missed": 0,
+          "n": 128,
+          "past_execution": 10544010990,
+          "policy": "always",
+          "total": 14547927854,
+          "versus_never": {
+            "both_absent": 0,
+            "degraded": 110,
+            "equal": 0,
+            "gained_coverage": 0,
+            "gross_gain": 142596846,
+            "gross_loss": 1115015731,
+            "improved": 18,
+            "lost_coverage": 0,
+            "net": -972418885,
+            "scored_pairs": 128
+          }
+        },
+        {
+          "absolute_error": null,
+          "acquisition_and_checks": 420567040,
+          "adopt": 75,
+          "future_execution": 2094624863,
+          "maintenance": 973868100,
+          "missed": 4,
+          "n": 128,
+          "past_execution": 10544010990,
+          "policy": "frequency",
+          "total": 14033070993,
+          "versus_never": {
+            "both_absent": 0,
+            "degraded": 61,
+            "equal": 53,
+            "gained_coverage": 0,
+            "gross_gain": 128169393,
+            "gross_loss": 585731417,
+            "improved": 14,
+            "lost_coverage": 0,
+            "net": -457562024,
+            "scored_pairs": 128
+          }
+        },
+        {
+          "absolute_error": 89033,
+          "acquisition_and_checks": 420567040,
+          "adopt": 68,
+          "future_execution": 2081267890,
+          "maintenance": 882973744,
+          "missed": 3,
+          "n": 128,
+          "past_execution": 10544010990,
+          "policy": "persist",
+          "total": 13928819664,
+          "versus_never": {
+            "both_absent": 0,
+            "degraded": 53,
+            "equal": 60,
+            "gained_coverage": 0,
+            "gross_gain": 133127416,
+            "gross_loss": 486438111,
+            "improved": 15,
+            "lost_coverage": 0,
+            "net": -353310695,
+            "scored_pairs": 128
+          }
+        },
+        {
+          "absolute_error": 32398,
+          "acquisition_and_checks": 420567040,
+          "adopt": 71,
+          "future_execution": 2023247460,
+          "maintenance": 921928468,
+          "missed": 0,
+          "n": 128,
+          "past_execution": 10544010990,
+          "policy": "trend",
+          "total": 13909753958,
+          "versus_never": {
+            "both_absent": 0,
+            "degraded": 53,
+            "equal": 57,
+            "gained_coverage": 0,
+            "gross_gain": 142596846,
+            "gross_loss": 476841835,
+            "improved": 18,
+            "lost_coverage": 0,
+            "net": -334244989,
+            "scored_pairs": 128
+          }
+        },
+        {
+          "absolute_error": 68069,
+          "acquisition_and_checks": 420567040,
+          "adopt": 75,
+          "future_execution": 2044013666,
+          "maintenance": 973868100,
+          "missed": 2,
+          "n": 128,
+          "past_execution": 10544010990,
+          "policy": "fitted",
+          "total": 13982459796,
+          "versus_never": {
+            "both_absent": 0,
+            "degraded": 59,
+            "equal": 53,
+            "gained_coverage": 0,
+            "gross_gain": 138738230,
+            "gross_loss": 545689057,
+            "improved": 16,
+            "lost_coverage": 0,
+            "net": -406950827,
+            "scored_pairs": 128
+          }
+        },
+        {
+          "absolute_error": null,
+          "acquisition_and_checks": 420567040,
+          "adopt": 18,
+          "future_execution": 2234605749,
+          "maintenance": 233728344,
+          "missed": 0,
+          "n": 128,
+          "past_execution": 10544010990,
+          "policy": "oracle",
+          "total": 13432912123,
+          "versus_never": {
+            "both_absent": 0,
+            "degraded": 0,
+            "equal": 110,
+            "gained_coverage": 0,
+            "gross_gain": 142596846,
+            "gross_loss": 0,
+            "improved": 18,
+            "lost_coverage": 0,
+            "net": 142596846,
+            "scored_pairs": 128
+          }
+        }
+      ]
+    }
+  ],
+  "stats": [
+    [
+      1370,
+      12
+    ],
+    [
+      203,
+      1
+    ],
+    [
+      10621,
+      11
+    ],
+    [
+      5490,
+      9
+    ],
+    [
+      0,
+      0
+    ],
+    [
+      24744,
+      11
+    ],
+    [
+      11224,
+      8
+    ],
+    [
+      0,
+      0
+    ],
+    [
+      33378,
+      11
+    ],
+    [
+      20034,
+      7
+    ],
+    [
+      0,
+      0
+    ],
+    [
+      40997,
+      10
+    ],
+    [
+      34020,
+      9
+    ],
+    [
+      0,
+      0
+    ],
+    [
+      37177,
+      7
+    ]
+  ],
+  "teaching": {
+    "absolute_error": null,
+    "acquisition_and_checks": 315425280,
+    "adopt": 0,
+    "future_execution": 3725193420,
+    "maintenance": 0,
+    "missed": 48,
+    "n": 96,
+    "past_execution": 7461600240,
+    "policy": "never",
+    "total": 11502218940,
+    "versus_never": {
+      "both_absent": 0,
+      "degraded": 0,
+      "equal": 96,
+      "gained_coverage": 0,
+      "gross_gain": 0,
+      "gross_loss": 0,
+      "improved": 0,
+      "lost_coverage": 0,
+      "net": 0,
+      "scored_pairs": 96
+    }
+  }
+}

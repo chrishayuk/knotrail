@@ -1,5 +1,7 @@
 //! Variable structure study. Only the anonymous panel of inputs enters enumeration.
 use super::*;
+#[path = "lifetime.rs"]
+mod lifetime;
 use std::{collections::BTreeSet, time::Instant};
 pub(super) fn grid() -> Vec<[i64; 2]> {
     (0..7).flat_map(|x| (0..7).map(move |y| [x, y])).collect()
@@ -31,6 +33,20 @@ fn features(s: &Search) -> Vec<Machine> {
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
 pub(super) enum Query {
+    Offspring {
+        pin: String,
+        root: Id,
+        enabled: Vec<Id>,
+        limit: usize,
+        shuffle: Option<u64>,
+        tasks: Vec<Vec<i64>>,
+    },
+    Lifetime {
+        tasks: Vec<Vec<i64>>,
+        probes: Vec<Vec<i64>>,
+        #[serde(default)]
+        strategy: lifetime::Strategy,
+    },
     Online {
         tasks: Vec<Vec<i64>>,
         promote: bool,
@@ -431,15 +447,31 @@ fn read(path: &Path, pin: String, root: Id, inputs: Vec<[i64; 2]>, cut: Option<I
     let size = match n.label {
         "single" => 1,
         "sum" | "difference" => 2,
+        "sum3" | "diff3" => 3,
         _ => return Err("unknown root".into()),
     };
     let uses = g.row(root)?;
-    if uses.uses().len() != size {
+    let post = match n.get("axis") {
+        Some(Value::Uint(axis @ 0..=1)) if size == 3 => {
+            let target = uses.uses().get(3).ok_or("transform")?.target;
+            Some((
+                target,
+                axis as usize,
+                load_at(&g, target.checked_sub(1).ok_or("target")?, 0)?,
+            ))
+        }
+        None | Some(Value::Uint(2)) => None,
+        _ => return Err("bad axis".into()),
+    };
+    if uses.uses().len() != size + usize::from(post.is_some()) {
         return Err("ports".into());
     }
     let mut parts = vec![];
     let mut deps = BTreeSet::new();
-    for (i, e) in uses.uses().iter().enumerate() {
+    if let Some((id, _, _)) = &post {
+        deps.insert(*id);
+    }
+    for (i, e) in uses.uses().iter().take(size).enumerate() {
         let entry = e.target;
         if entry < 10000 {
             return Err("entry".into());
@@ -462,7 +494,7 @@ fn read(path: &Path, pin: String, root: Id, inputs: Vec<[i64; 2]>, cut: Option<I
         } else {
             None
         };
-        let Some(Value::Uint(k @ 0..=3)) = n.get(["left", "right"][i]) else {
+        let Some(Value::Uint(k @ 0..=3)) = n.get(["left", "right", "third"][i]) else {
             return Err("port".into());
         };
         parts.push((entry, m, callee, parent, PORTS[k as usize]));
@@ -494,12 +526,25 @@ fn read(path: &Path, pin: String, root: Id, inputs: Vec<[i64; 2]>, cut: Option<I
             for event in trace.into_iter().filter(J::is_object) {
                 calls.push(json!([i, entry, callee, event]));
             }
+            let v = if let (2, Some((id, axis, m)), Some(u)) = (i, &post, v) {
+                let args = [point[*axis], u];
+                let (z, w) = if cut == Some(*id) {
+                    (None, 0)
+                } else {
+                    run(&m.0, None, m.2, args, m.1, None, None)
+                };
+                work += w;
+                calls.push(json!([i,root,id,{"args":args,"answer":z,"visits":w}]));
+                z
+            } else {
+                v
+            };
             if i == 0 {
                 answer = v;
             } else {
                 work += 1;
                 answer = answer.zip(v).and_then(|(a, b)| {
-                    if n.label == "sum" {
+                    if i == 2 || matches!(n.label, "sum" | "sum3") {
                         a.checked_add(b)
                     } else {
                         a.checked_sub(b)
@@ -516,6 +561,19 @@ fn read(path: &Path, pin: String, root: Id, inputs: Vec<[i64; 2]>, cut: Option<I
 }
 pub(super) fn process(path: &Path, q: Query) -> Result<J> {
     match q {
+        Query::Offspring {
+            pin,
+            root,
+            enabled,
+            limit,
+            shuffle,
+            tasks,
+        } => lifetime::offspring(path, pin, root, enabled, limit, tasks, shuffle),
+        Query::Lifetime {
+            tasks,
+            probes,
+            strategy,
+        } => lifetime::study(path, tasks, probes, strategy),
         Query::Online { tasks, promote } => online(path, tasks, promote),
         Query::Study { tasks } => study(path, tasks),
         Query::Read {

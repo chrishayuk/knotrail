@@ -1,0 +1,799 @@
+{
+  "single": {
+    "original": {
+      "assessments": [],
+      "independence_without_declaration": "Unknown",
+      "labels": {
+        "add": 1,
+        "call": 3,
+        "copy": 1,
+        "example": 49,
+        "halt": 4,
+        "subtract": 4,
+        "sum": 1,
+        "zero": 3
+      },
+      "pin": "df1073ae2afb15b8dbd40c6185715cfffcfb3b9eabd684e3dc862e23e837c09f",
+      "properties": [
+        "answer",
+        "arm",
+        "dst",
+        "fuel",
+        "left",
+        "right",
+        "seed",
+        "src",
+        "task",
+        "x",
+        "y"
+      ],
+      "reachable": [
+        1,
+        11590,
+        11591,
+        11592,
+        11593,
+        11790,
+        11791,
+        11792,
+        11793,
+        36950,
+        36951,
+        36952,
+        36953,
+        43210,
+        43211,
+        43212,
+        43213
+      ],
+      "root": 1,
+      "state": "2917085e311b1ecf8c1bb464346d939720d1cfa130991e522345e94f899c16d7",
+      "uses": [
+        [
+          1,
+          0,
+          4,
+          "invoke",
+          36950,
+          0
+        ],
+        [
+          1,
+          1,
+          5,
+          "invoke",
+          43210,
+          0
+        ],
+        [
+          43210,
+          0,
+          172840,
+          "successor",
+          43213,
+          0
+        ],
+        [
+          43210,
+          1,
+          172841,
+          "successor",
+          43211,
+          0
+        ],
+        [
+          43211,
+          0,
+          172844,
+          "successor",
+          43212,
+          0
+        ],
+        [
+          43212,
+          0,
+          172848,
+          "successor",
+          43210,
+          0
+        ],
+        [
+          43212,
+          1,
+          172849,
+          "callee",
+          11790,
+          0
+        ],
+        [
+          11790,
+          0,
+          47160,
+          "successor",
+          11793,
+          0
+        ],
+        [
+          11790,
+          1,
+          47161,
+          "successor",
+          11791,
+          0
+        ],
+        [
+          11791,
+          0,
+          47164,
+          "successor",
+          11792,
+          0
+        ],
+        [
+          11792,
+          0,
+          47168,
+          "successor",
+          11790,
+          0
+        ],
+        [
+          36950,
+          0,
+          147800,
+          "successor",
+          36951,
+          0
+        ],
+        [
+          36950,
+          1,
+          147801,
+          "callee",
+          11590,
+          0
+        ],
+        [
+          11590,
+          0,
+          46360,
+          "successor",
+          11593,
+          0
+        ],
+        [
+          11590,
+          1,
+          46361,
+          "successor",
+          11591,
+          0
+        ],
+        [
+          11591,
+          0,
+          46364,
+          "successor",
+          11592,
+          0
+        ],
+        [
+          11592,
+          0,
+          46368,
+          "successor",
+          11590,
+          0
+        ],
+        [
+          36951,
+          0,
+          147804,
+          "successor",
+          36952,
+          0
+        ],
+        [
+          36951,
+          1,
+          147805,
+          "callee",
+          11590,
+          0
+        ],
+        [
+          36952,
+          0,
+          147808,
+          "successor",
+          36953,
+          0
+        ]
+      ]
+    },
+    "added": "bf08f7a9aa022a46105500f6a7eabdf1fac41988575cf8ad788269f8a26f781f",
+    "scope": [
+      {
+        "budget": "96 instructions per activation",
+        "matched": {
+          "both_absent": 0,
+          "degraded": 0,
+          "equal": 32,
+          "gained_coverage": 0,
+          "gross_gain": 0,
+          "gross_loss": 0,
+          "improved": 0,
+          "lost_coverage": 24,
+          "net": 0,
+          "scored_pairs": 32
+        },
+        "objective": "exact scalar agreement",
+        "population": "ordered 24 plus 32 zero-exponent pairs",
+        "protocol": "INVENT-005 temporary execution cut on definition 11790",
+        "source": "df1073ae2afb15b8dbd40c6185715cfffcfb3b9eabd684e3dc862e23e837c09f",
+        "work": 2864
+      }
+    ],
+    "cut": 11790,
+    "before": 56,
+    "positive": 0,
+    "zero": 32,
+    "first_zero": [
+      1,
+      7,
+      [
+        [
+          0,
+          36950,
+          11590,
+          {
+            "answer": 0,
+            "args": [
+              0,
+              0
+            ],
+            "site": 0,
+            "step": 0,
+            "visits": 1
+          }
+        ],
+        [
+          0,
+          36950,
+          11590,
+          {
+            "answer": 0,
+            "args": [
+              0,
+              0
+            ],
+            "site": 1,
+            "step": 1,
+            "visits": 1
+          }
+        ]
+      ]
+    ],
+    "restored": true
+  },
+  "reuse": {
+    "original": {
+      "assessments": [],
+      "independence_without_declaration": "Unknown",
+      "labels": {
+        "add": 2,
+        "call": 3,
+        "copy": 3,
+        "example": 588,
+        "halt": 5,
+        "single": 5,
+        "subtract": 2,
+        "sum": 6,
+        "zero": 2
+      },
+      "pin": "5fb4795b649dd7a9ba4aa8c5dad266aaf00fce6b6680626b6dcdbe815593b186",
+      "properties": [
+        "answer",
+        "arm",
+        "dst",
+        "fuel",
+        "left",
+        "right",
+        "seed",
+        "src",
+        "task",
+        "x",
+        "y"
+      ],
+      "reachable": [
+        11,
+        11790,
+        11791,
+        11792,
+        11793,
+        18250,
+        18251,
+        18252,
+        18253,
+        20180,
+        20181,
+        20182,
+        20183
+      ],
+      "root": 11,
+      "state": "7ce7c31e8d4a6881b2a8178b5639f49e395488792c7bfd1f3a9f7303eac8d845",
+      "uses": [
+        [
+          11,
+          0,
+          44,
+          "invoke",
+          18250,
+          0
+        ],
+        [
+          11,
+          1,
+          45,
+          "invoke",
+          20180,
+          0
+        ],
+        [
+          20180,
+          0,
+          80720,
+          "successor",
+          20183,
+          0
+        ],
+        [
+          20180,
+          1,
+          80721,
+          "successor",
+          20181,
+          0
+        ],
+        [
+          20181,
+          0,
+          80724,
+          "successor",
+          20182,
+          0
+        ],
+        [
+          20182,
+          0,
+          80728,
+          "successor",
+          20180,
+          0
+        ],
+        [
+          20182,
+          1,
+          80729,
+          "callee",
+          11790,
+          0
+        ],
+        [
+          11790,
+          0,
+          47160,
+          "successor",
+          11793,
+          0
+        ],
+        [
+          11790,
+          1,
+          47161,
+          "successor",
+          11791,
+          0
+        ],
+        [
+          11791,
+          0,
+          47164,
+          "successor",
+          11792,
+          0
+        ],
+        [
+          11792,
+          0,
+          47168,
+          "successor",
+          11790,
+          0
+        ],
+        [
+          18250,
+          0,
+          73000,
+          "successor",
+          18251,
+          0
+        ],
+        [
+          18250,
+          1,
+          73001,
+          "callee",
+          11790,
+          0
+        ],
+        [
+          18251,
+          0,
+          73004,
+          "successor",
+          18252,
+          0
+        ],
+        [
+          18251,
+          1,
+          73005,
+          "callee",
+          11790,
+          0
+        ],
+        [
+          18252,
+          0,
+          73008,
+          "successor",
+          18253,
+          0
+        ]
+      ]
+    },
+    "added": "b99582b535a3c000e5248140fa0d89a9e9ba05a4a8b73a56749431d8940b5573",
+    "scope": [
+      {
+        "budget": "96 instructions per activation",
+        "matched": {
+          "both_absent": 0,
+          "degraded": 0,
+          "equal": 0,
+          "gained_coverage": 0,
+          "gross_gain": 0,
+          "gross_loss": 0,
+          "improved": 0,
+          "lost_coverage": 56,
+          "net": 0,
+          "scored_pairs": 0
+        },
+        "objective": "exact scalar agreement",
+        "population": "ordered 24 plus 32 zero-exponent pairs",
+        "protocol": "INVENT-005 temporary execution cut on definition 11790",
+        "source": "5fb4795b649dd7a9ba4aa8c5dad266aaf00fce6b6680626b6dcdbe815593b186",
+        "work": 56
+      }
+    ],
+    "cut": 11790,
+    "before": 56,
+    "positive": 0,
+    "zero": 0,
+    "first_zero": [
+      1,
+      7,
+      [
+        [
+          0,
+          18250,
+          11790,
+          {
+            "answer": 0,
+            "args": [
+              0,
+              0
+            ],
+            "site": 0,
+            "step": 0,
+            "visits": 1
+          }
+        ],
+        [
+          0,
+          18250,
+          11790,
+          {
+            "answer": 0,
+            "args": [
+              0,
+              0
+            ],
+            "site": 1,
+            "step": 1,
+            "visits": 1
+          }
+        ]
+      ]
+    ],
+    "restored": true
+  },
+  "fixed": {
+    "original": {
+      "assessments": [],
+      "independence_without_declaration": "Unknown",
+      "labels": {
+        "add": 2,
+        "call": 3,
+        "copy": 3,
+        "example": 588,
+        "halt": 6,
+        "single": 5,
+        "subtract": 4,
+        "sum": 6,
+        "zero": 3
+      },
+      "pin": "277c474db0c8adf81c4740033b33ab740ddb8e5de4e3e1f276e044c5de69172b",
+      "properties": [
+        "answer",
+        "arm",
+        "dst",
+        "fuel",
+        "left",
+        "right",
+        "seed",
+        "src",
+        "task",
+        "x",
+        "y"
+      ],
+      "reachable": [
+        11,
+        11590,
+        11591,
+        11592,
+        11593,
+        11790,
+        11791,
+        11792,
+        11793,
+        36950,
+        36951,
+        36952,
+        36953,
+        43210,
+        43211,
+        43212,
+        43213
+      ],
+      "root": 11,
+      "state": "db9d40ce216a91c8a446eaedf4febcd1e07dc704f91bc6a46957fb8566a625e4",
+      "uses": [
+        [
+          11,
+          0,
+          44,
+          "invoke",
+          36950,
+          0
+        ],
+        [
+          11,
+          1,
+          45,
+          "invoke",
+          43210,
+          0
+        ],
+        [
+          43210,
+          0,
+          172840,
+          "successor",
+          43213,
+          0
+        ],
+        [
+          43210,
+          1,
+          172841,
+          "successor",
+          43211,
+          0
+        ],
+        [
+          43211,
+          0,
+          172844,
+          "successor",
+          43212,
+          0
+        ],
+        [
+          43212,
+          0,
+          172848,
+          "successor",
+          43210,
+          0
+        ],
+        [
+          43212,
+          1,
+          172849,
+          "callee",
+          11790,
+          0
+        ],
+        [
+          11790,
+          0,
+          47160,
+          "successor",
+          11793,
+          0
+        ],
+        [
+          11790,
+          1,
+          47161,
+          "successor",
+          11791,
+          0
+        ],
+        [
+          11791,
+          0,
+          47164,
+          "successor",
+          11792,
+          0
+        ],
+        [
+          11792,
+          0,
+          47168,
+          "successor",
+          11790,
+          0
+        ],
+        [
+          36950,
+          0,
+          147800,
+          "successor",
+          36951,
+          0
+        ],
+        [
+          36950,
+          1,
+          147801,
+          "callee",
+          11590,
+          0
+        ],
+        [
+          11590,
+          0,
+          46360,
+          "successor",
+          11593,
+          0
+        ],
+        [
+          11590,
+          1,
+          46361,
+          "successor",
+          11591,
+          0
+        ],
+        [
+          11591,
+          0,
+          46364,
+          "successor",
+          11592,
+          0
+        ],
+        [
+          11592,
+          0,
+          46368,
+          "successor",
+          11590,
+          0
+        ],
+        [
+          36951,
+          0,
+          147804,
+          "successor",
+          36952,
+          0
+        ],
+        [
+          36951,
+          1,
+          147805,
+          "callee",
+          11590,
+          0
+        ],
+        [
+          36952,
+          0,
+          147808,
+          "successor",
+          36953,
+          0
+        ]
+      ]
+    },
+    "added": "05289ee13d47c04410af32c7164c044004211220e5731531a3834fb0c5e4d3d9",
+    "scope": [
+      {
+        "budget": "96 instructions per activation",
+        "matched": {
+          "both_absent": 0,
+          "degraded": 0,
+          "equal": 32,
+          "gained_coverage": 0,
+          "gross_gain": 0,
+          "gross_loss": 0,
+          "improved": 0,
+          "lost_coverage": 24,
+          "net": 0,
+          "scored_pairs": 32
+        },
+        "objective": "exact scalar agreement",
+        "population": "ordered 24 plus 32 zero-exponent pairs",
+        "protocol": "INVENT-005 temporary execution cut on definition 11790",
+        "source": "277c474db0c8adf81c4740033b33ab740ddb8e5de4e3e1f276e044c5de69172b",
+        "work": 2864
+      }
+    ],
+    "cut": 11790,
+    "before": 56,
+    "positive": 0,
+    "zero": 32,
+    "first_zero": [
+      1,
+      7,
+      [
+        [
+          0,
+          36950,
+          11590,
+          {
+            "answer": 0,
+            "args": [
+              0,
+              0
+            ],
+            "site": 0,
+            "step": 0,
+            "visits": 1
+          }
+        ],
+        [
+          0,
+          36950,
+          11590,
+          {
+            "answer": 0,
+            "args": [
+              0,
+              0
+            ],
+            "site": 1,
+            "step": 1,
+            "visits": 1
+          }
+        ]
+      ]
+    ],
+    "restored": true
+  }
+}

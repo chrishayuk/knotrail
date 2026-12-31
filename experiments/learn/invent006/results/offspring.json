@@ -1,0 +1,1101 @@
+{
+  "tasks": [
+    "-1xy+-1x+-1y",
+    "-1xxy+-1xy+-1y",
+    "-1xy+-1x+0y",
+    "-1xxy+-1xy+0y",
+    "-1xy+-1x+1y",
+    "-1xxy+-1xy+1y",
+    "-1xy+0x+-1y",
+    "-1xxy+0xy+-1y",
+    "-1xy+0x+0y",
+    "-1xxy+0xy+0y",
+    "-1xy+0x+1y",
+    "-1xxy+0xy+1y",
+    "-1xy+1x+-1y",
+    "-1xxy+1xy+-1y",
+    "-1xy+1x+0y",
+    "-1xxy+1xy+0y",
+    "-1xy+1x+1y",
+    "-1xxy+1xy+1y",
+    "1xy+-1x+-1y",
+    "1xxy+-1xy+-1y",
+    "1xy+-1x+0y",
+    "1xxy+-1xy+0y",
+    "1xy+-1x+1y",
+    "1xxy+-1xy+1y",
+    "1xy+0x+-1y",
+    "1xxy+0xy+-1y",
+    "1xy+0x+0y",
+    "1xxy+0xy+0y",
+    "1xy+0x+1y",
+    "1xxy+0xy+1y",
+    "1xy+1x+-1y",
+    "1xxy+1xy+-1y",
+    "1xy+1x+0y",
+    "1xxy+1xy+0y",
+    "1xy+1x+1y",
+    "1xxy+1xy+1y",
+    "power",
+    "rev"
+  ],
+  "arms": {
+    "shared": {
+      "available": [
+        11790
+      ],
+      "fingerprint": "adc9b288fb79a7d0d401cf7d53888561fb20e75b4a8160618cf85d41f19cd56b",
+      "fits": [
+        false,
+        false,
+        true,
+        false,
+        true,
+        false,
+        true,
+        false,
+        true,
+        true,
+        true,
+        true,
+        true,
+        false,
+        true,
+        true,
+        true,
+        false,
+        false,
+        false,
+        true,
+        false,
+        true,
+        false,
+        true,
+        false,
+        true,
+        true,
+        true,
+        true,
+        true,
+        false,
+        true,
+        true,
+        true,
+        false,
+        true,
+        true
+      ],
+      "generated": 2352564,
+      "granted": [
+        11790
+      ],
+      "ok": true,
+      "receipts": [
+        {
+          "added": 465,
+          "definition": 11790,
+          "stats": {
+            "candidates": 415824,
+            "fitted": 415824,
+            "graphs": 0,
+            "total": 273026,
+            "visits": 202901288
+          }
+        }
+      ],
+      "total": 465
+    },
+    "positive": {
+      "available": [
+        11590,
+        11790
+      ],
+      "fingerprint": "adc9b288fb79a7d0d401cf7d53888561fb20e75b4a8160618cf85d41f19cd56b",
+      "fits": [
+        false,
+        false,
+        true,
+        false,
+        true,
+        false,
+        true,
+        false,
+        true,
+        true,
+        true,
+        true,
+        true,
+        false,
+        true,
+        true,
+        true,
+        false,
+        false,
+        false,
+        true,
+        false,
+        true,
+        false,
+        true,
+        false,
+        true,
+        true,
+        true,
+        true,
+        true,
+        false,
+        true,
+        true,
+        true,
+        false,
+        true,
+        true
+      ],
+      "generated": 2352564,
+      "granted": [
+        11790
+      ],
+      "ok": true,
+      "receipts": [
+        {
+          "added": 465,
+          "definition": 11790,
+          "stats": {
+            "candidates": 415824,
+            "fitted": 415824,
+            "graphs": 0,
+            "total": 273026,
+            "visits": 202901288
+          }
+        }
+      ],
+      "total": 465
+    },
+    "negative": {
+      "available": [
+        11590,
+        11790
+      ],
+      "fingerprint": "416ce68fd9286d3037a9cb987bb73be3f102bf60424fba5520615b34f80ba006",
+      "fits": [
+        true,
+        false,
+        true,
+        false,
+        true,
+        false,
+        true,
+        true,
+        true,
+        true,
+        true,
+        false,
+        true,
+        false,
+        true,
+        true,
+        false,
+        false,
+        true,
+        false,
+        true,
+        false,
+        true,
+        false,
+        true,
+        true,
+        true,
+        true,
+        true,
+        false,
+        true,
+        false,
+        true,
+        true,
+        false,
+        false,
+        false,
+        false
+      ],
+      "generated": 2352564,
+      "granted": [
+        11590
+      ],
+      "ok": true,
+      "receipts": [
+        {
+          "added": 563,
+          "definition": 11590,
+          "stats": {
+            "candidates": 415824,
+            "fitted": 415824,
+            "graphs": 0,
+            "total": 269800,
+            "visits": 192229714
+          }
+        }
+      ],
+      "total": 563
+    },
+    "split": {
+      "available": [
+        11590,
+        11790
+      ],
+      "fingerprint": "eef19929b161149314f00839f0b9ac8350d3423d0a2d8815be9037a13c1dceb6",
+      "fits": [
+        true,
+        false,
+        true,
+        false,
+        true,
+        false,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        false,
+        true,
+        true,
+        true,
+        false,
+        true,
+        false,
+        true,
+        false,
+        true,
+        false,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        false,
+        true,
+        true,
+        true,
+        false,
+        true,
+        true
+      ],
+      "generated": 2352564,
+      "granted": [
+        11790,
+        11590
+      ],
+      "ok": true,
+      "receipts": [
+        {
+          "added": 465,
+          "definition": 11790,
+          "stats": {
+            "candidates": 415824,
+            "fitted": 415824,
+            "graphs": 0,
+            "total": 273026,
+            "visits": 202901288
+          }
+        },
+        {
+          "added": 309,
+          "definition": 11590,
+          "stats": {
+            "candidates": 415824,
+            "fitted": 415824,
+            "graphs": 0,
+            "total": 269800,
+            "visits": 192229714
+          }
+        }
+      ],
+      "total": 774
+    },
+    "equal": {
+      "available": [
+        11590,
+        11790
+      ],
+      "fingerprint": "4c6cd62df345e43bcab1b764a16bca7783ef82ddc77dda1aaca44e0e9dd5920f",
+      "fits": [
+        false,
+        false,
+        true,
+        false,
+        false,
+        false,
+        true,
+        false,
+        true,
+        true,
+        true,
+        false,
+        false,
+        false,
+        true,
+        false,
+        false,
+        false,
+        false,
+        false,
+        true,
+        false,
+        false,
+        false,
+        true,
+        false,
+        true,
+        true,
+        true,
+        false,
+        false,
+        false,
+        true,
+        false,
+        false,
+        false,
+        false,
+        false
+      ],
+      "generated": 2352564,
+      "granted": [
+        11790,
+        11590
+      ],
+      "ok": true,
+      "receipts": [
+        {
+          "added": 115,
+          "definition": 11790,
+          "stats": {
+            "candidates": 207912,
+            "fitted": 207912,
+            "graphs": 0,
+            "total": 137182,
+            "visits": 99715014
+          }
+        },
+        {
+          "added": 24,
+          "definition": 11590,
+          "stats": {
+            "candidates": 207912,
+            "fitted": 207912,
+            "graphs": 0,
+            "total": 136760,
+            "visits": 95817371
+          }
+        }
+      ],
+      "total": 139
+    },
+    "fixed": {
+      "available": [
+        11590,
+        11790
+      ],
+      "fingerprint": "eef19929b161149314f00839f0b9ac8350d3423d0a2d8815be9037a13c1dceb6",
+      "fits": [
+        true,
+        false,
+        true,
+        false,
+        true,
+        false,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        false,
+        true,
+        true,
+        true,
+        false,
+        true,
+        false,
+        true,
+        false,
+        true,
+        false,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        false,
+        true,
+        true,
+        true,
+        false,
+        true,
+        true
+      ],
+      "generated": 2352564,
+      "granted": [
+        11790,
+        11590
+      ],
+      "ok": true,
+      "receipts": [
+        {
+          "added": 465,
+          "definition": 11790,
+          "stats": {
+            "candidates": 415824,
+            "fitted": 415824,
+            "graphs": 0,
+            "total": 273026,
+            "visits": 202901288
+          }
+        },
+        {
+          "added": 309,
+          "definition": 11590,
+          "stats": {
+            "candidates": 415824,
+            "fitted": 415824,
+            "graphs": 0,
+            "total": 269800,
+            "visits": 192229714
+          }
+        }
+      ],
+      "total": 774
+    }
+  },
+  "shuffled": [
+    {
+      "available": [
+        11590,
+        11790
+      ],
+      "fingerprint": "71dfaa44ee3ae3e4f6a23bc56cf50842064a8e3267608dd0bcdf385e9f75ec44",
+      "fits": [
+        true,
+        false,
+        true,
+        false,
+        true,
+        false,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        false,
+        true,
+        true,
+        true,
+        false,
+        true,
+        false,
+        true,
+        false,
+        true,
+        false,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        false,
+        true,
+        true,
+        true,
+        false,
+        true,
+        false
+      ],
+      "generated": 2352564,
+      "granted": [
+        11790,
+        11590
+      ],
+      "ok": true,
+      "receipts": [
+        {
+          "added": 443,
+          "definition": 11790,
+          "stats": {
+            "candidates": 207912,
+            "fitted": 207912,
+            "graphs": 0,
+            "total": 136430,
+            "visits": 101419464
+          }
+        },
+        {
+          "added": 289,
+          "definition": 11590,
+          "stats": {
+            "candidates": 207912,
+            "fitted": 207912,
+            "graphs": 0,
+            "total": 134801,
+            "visits": 95981097
+          }
+        }
+      ],
+      "total": 732
+    },
+    {
+      "available": [
+        11590,
+        11790
+      ],
+      "fingerprint": "b4a390d705353e35bafc76fa9b4e0933c540aa5af60afba41f645f45d780209a",
+      "fits": [
+        true,
+        false,
+        true,
+        false,
+        true,
+        false,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        false,
+        true,
+        true,
+        true,
+        false,
+        true,
+        false,
+        true,
+        false,
+        true,
+        false,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        false,
+        true,
+        true,
+        true,
+        false,
+        true,
+        true
+      ],
+      "generated": 2352564,
+      "granted": [
+        11790,
+        11590
+      ],
+      "ok": true,
+      "receipts": [
+        {
+          "added": 445,
+          "definition": 11790,
+          "stats": {
+            "candidates": 207912,
+            "fitted": 207912,
+            "graphs": 0,
+            "total": 136536,
+            "visits": 101367708
+          }
+        },
+        {
+          "added": 293,
+          "definition": 11590,
+          "stats": {
+            "candidates": 207912,
+            "fitted": 207912,
+            "graphs": 0,
+            "total": 134931,
+            "visits": 96027106
+          }
+        }
+      ],
+      "total": 738
+    },
+    {
+      "available": [
+        11590,
+        11790
+      ],
+      "fingerprint": "bf3bf7f1b1c67eef69b67b0237d8eb2dc430e35a98b18c2a884f1deac2ba6f31",
+      "fits": [
+        true,
+        false,
+        true,
+        false,
+        true,
+        false,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        false,
+        true,
+        true,
+        true,
+        false,
+        true,
+        false,
+        true,
+        false,
+        true,
+        false,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        false,
+        true,
+        true,
+        true,
+        false,
+        true,
+        true
+      ],
+      "generated": 2352564,
+      "granted": [
+        11790,
+        11590
+      ],
+      "ok": true,
+      "receipts": [
+        {
+          "added": 450,
+          "definition": 11790,
+          "stats": {
+            "candidates": 207912,
+            "fitted": 207912,
+            "graphs": 0,
+            "total": 136501,
+            "visits": 101482394
+          }
+        },
+        {
+          "added": 295,
+          "definition": 11590,
+          "stats": {
+            "candidates": 207912,
+            "fitted": 207912,
+            "graphs": 0,
+            "total": 134919,
+            "visits": 96224416
+          }
+        }
+      ],
+      "total": 745
+    },
+    {
+      "available": [
+        11590,
+        11790
+      ],
+      "fingerprint": "f0aacea3e424096c0ad9fdbaef12cb577f990d3354d3db7cdd8e9f87d11a8e7e",
+      "fits": [
+        true,
+        false,
+        true,
+        false,
+        true,
+        false,
+        true,
+        false,
+        true,
+        true,
+        true,
+        false,
+        true,
+        false,
+        true,
+        true,
+        true,
+        false,
+        true,
+        false,
+        true,
+        false,
+        true,
+        false,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        false,
+        true,
+        true,
+        true,
+        false,
+        true,
+        false
+      ],
+      "generated": 2352564,
+      "granted": [
+        11790,
+        11590
+      ],
+      "ok": true,
+      "receipts": [
+        {
+          "added": 444,
+          "definition": 11790,
+          "stats": {
+            "candidates": 207912,
+            "fitted": 207912,
+            "graphs": 0,
+            "total": 136586,
+            "visits": 101481774
+          }
+        },
+        {
+          "added": 288,
+          "definition": 11590,
+          "stats": {
+            "candidates": 207912,
+            "fitted": 207912,
+            "graphs": 0,
+            "total": 134919,
+            "visits": 96106367
+          }
+        }
+      ],
+      "total": 732
+    },
+    {
+      "available": [
+        11590,
+        11790
+      ],
+      "fingerprint": "f94e7c6a0b3e606589c0aef9ef961079350414cbd21b1c824a2973400d1c740c",
+      "fits": [
+        true,
+        false,
+        true,
+        false,
+        true,
+        false,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        false,
+        true,
+        true,
+        true,
+        false,
+        true,
+        false,
+        true,
+        false,
+        true,
+        false,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        false,
+        true,
+        true,
+        true,
+        false,
+        true,
+        true
+      ],
+      "generated": 2352564,
+      "granted": [
+        11790,
+        11590
+      ],
+      "ok": true,
+      "receipts": [
+        {
+          "added": 445,
+          "definition": 11790,
+          "stats": {
+            "candidates": 207912,
+            "fitted": 207912,
+            "graphs": 0,
+            "total": 136422,
+            "visits": 101434641
+          }
+        },
+        {
+          "added": 286,
+          "definition": 11590,
+          "stats": {
+            "candidates": 207912,
+            "fitted": 207912,
+            "graphs": 0,
+            "total": 134815,
+            "visits": 96151481
+          }
+        }
+      ],
+      "total": 731
+    },
+    {
+      "available": [
+        11590,
+        11790
+      ],
+      "fingerprint": "9c1bae1a980ecf3dfe2242f58f24fb005d9faee82c89fd645004657a26a6a238",
+      "fits": [
+        true,
+        false,
+        true,
+        false,
+        true,
+        false,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        false,
+        true,
+        true,
+        true,
+        false,
+        true,
+        false,
+        true,
+        false,
+        true,
+        false,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        false,
+        true,
+        true,
+        true,
+        false,
+        true,
+        true
+      ],
+      "generated": 2352564,
+      "granted": [
+        11790,
+        11590
+      ],
+      "ok": true,
+      "receipts": [
+        {
+          "added": 449,
+          "definition": 11790,
+          "stats": {
+            "candidates": 207912,
+            "fitted": 207912,
+            "graphs": 0,
+            "total": 136280,
+            "visits": 101369683
+          }
+        },
+        {
+          "added": 292,
+          "definition": 11590,
+          "stats": {
+            "candidates": 207912,
+            "fitted": 207912,
+            "graphs": 0,
+            "total": 134692,
+            "visits": 96057208
+          }
+        }
+      ],
+      "total": 741
+    },
+    {
+      "available": [
+        11590,
+        11790
+      ],
+      "fingerprint": "d3d859417ce31c084610fea841b5373f8a99d800ff0a8eda68180f739319781e",
+      "fits": [
+        true,
+        false,
+        true,
+        false,
+        true,
+        false,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        false,
+        true,
+        true,
+        true,
+        false,
+        true,
+        false,
+        true,
+        false,
+        true,
+        false,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        false,
+        true,
+        true,
+        true,
+        false,
+        true,
+        true
+      ],
+      "generated": 2352564,
+      "granted": [
+        11790,
+        11590
+      ],
+      "ok": true,
+      "receipts": [
+        {
+          "added": 446,
+          "definition": 11790,
+          "stats": {
+            "candidates": 207912,
+            "fitted": 207912,
+            "graphs": 0,
+            "total": 136600,
+            "visits": 101392560
+          }
+        },
+        {
+          "added": 289,
+          "definition": 11590,
+          "stats": {
+            "candidates": 207912,
+            "fitted": 207912,
+            "graphs": 0,
+            "total": 135028,
+            "visits": 96224650
+          }
+        }
+      ],
+      "total": 735
+    },
+    {
+      "available": [
+        11590,
+        11790
+      ],
+      "fingerprint": "4a4fc28d69d75ac9286524e613f2fb4eb3a300f8608852f0a2c17fbe6f4920cb",
+      "fits": [
+        true,
+        false,
+        true,
+        false,
+        true,
+        false,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        false,
+        true,
+        true,
+        true,
+        false,
+        true,
+        false,
+        true,
+        false,
+        true,
+        false,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        false,
+        true,
+        true,
+        true,
+        false,
+        true,
+        true
+      ],
+      "generated": 2352564,
+      "granted": [
+        11790,
+        11590
+      ],
+      "ok": true,
+      "receipts": [
+        {
+          "added": 447,
+          "definition": 11790,
+          "stats": {
+            "candidates": 207912,
+            "fitted": 207912,
+            "graphs": 0,
+            "total": 136293,
+            "visits": 101231032
+          }
+        },
+        {
+          "added": 295,
+          "definition": 11590,
+          "stats": {
+            "candidates": 207912,
+            "fitted": 207912,
+            "graphs": 0,
+            "total": 134689,
+            "visits": 95893293
+          }
+        }
+      ],
+      "total": 742
+    }
+  ]
+}
