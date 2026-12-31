@@ -18,6 +18,12 @@ struct Observation {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Input {
+    #[serde(default)]
+    prefix: bool,
+    #[serde(default)]
+    finalists: Vec<Plan>,
+    #[serde(default)]
+    parent: String,
     fit: Vec<(Observation, bool)>,
     review: Vec<(Observation, bool)>,
     extra: Vec<(Observation, bool)>,
@@ -136,7 +142,12 @@ impl Query {
         }
     }
 }
-fn mine(rows: &[(Observation, bool)], plan: Plan, full: bool) -> (Vec<Rule>, Vec<Cost>, usize) {
+fn mine(
+    rows: &[(Observation, bool)],
+    plan: Plan,
+    full: bool,
+    deep: bool,
+) -> (Vec<Rule>, Vec<Cost>, usize) {
     let (min, width, cap, max) = if full {
         (32, 320, 2_000_000, 128)
     } else {
@@ -183,6 +194,11 @@ fn mine(rows: &[(Observation, bool)], plan: Plan, full: bool) -> (Vec<Rule>, Vec
     };
     let mut work = vec![];
     for k in 1..=4.min(q.bank.len()) {
+        if deep && k <= 3 {
+            q.cap = 6_000_000
+        } else {
+            q.cap = cap
+        }
         q.search(&mut vec![], &vec![u64::MAX; blocks], 0, k);
         work.push(std::mem::take(&mut q.work));
     }
@@ -193,6 +209,7 @@ fn mine(rows: &[(Observation, bool)], plan: Plan, full: bool) -> (Vec<Rule>, Vec
 }
 #[derive(Serialize)]
 struct Trial {
+    stop: usize,
     plan: Plan,
     matched: i64,
     errors: i64,
@@ -204,25 +221,40 @@ struct Trial {
 }
 fn choose(x: &Input) -> (Plan, Vec<Trial>) {
     let mut all = vec![];
-    for plan in library() {
-        let (rules, counts, channels) = mine(&x.fit, plan, false);
+    let deep = !x.finalists.is_empty();
+    let programs = if deep { x.finalists.clone() } else { library() };
+    for plan in programs {
+        assert!(library().contains(&plan));
+        let (rules, counts, channels) = mine(&x.fit, plan, deep, deep);
         let (mut matched, mut errors, mut tests) = (0, 0, 0);
+        let mut bins = vec![(0i64, 0i64); rules.len()];
         for (o, y) in &x.review {
             let facts = render(o, plan);
-            if rules.iter().any(|r| {
+            if let Some(j) = rules.iter().position(|r| {
                 r.tests.iter().all(|t| {
                     tests += 1;
                     facts.contains(t)
                 })
             }) {
                 if *y {
-                    matched += 1
+                    bins[j].0 += 1
                 } else {
-                    errors += 1
+                    bins[j].1 += 1
                 }
             }
         }
+        let (mut stop, mut hit, mut miss) = (0, 0, 0);
+        for (j, (a, b)) in bins.into_iter().enumerate() {
+            hit += a;
+            miss += b;
+            if !x.prefix || hit - 8 * miss > matched - 8 * errors {
+                matched = hit;
+                errors = miss;
+                stop = j + 1;
+            }
+        }
         all.push(Trial {
+            stop,
             plan,
             matched,
             errors,
@@ -312,6 +344,8 @@ fn train(db: &Path, mut input: Input) -> R<()> {
                 ("matched", t.matched),
                 ("errors", t.errors),
                 ("utility", t.utility),
+                ("stop", t.stop as i64),
+                ("prefix", input.prefix as i64),
                 ("attempts", t.counts.iter().map(|c| c.attempts as i64).sum()),
             ],
             &uses,
@@ -321,9 +355,14 @@ fn train(db: &Path, mut input: Input) -> R<()> {
         }
         attempts.push((id, "Compared"));
     }
-    input.fit.append(&mut input.review);
+    let deep = !input.finalists.is_empty();
+    if deep {
+        attempts.push((w.text("Parent", &input.parent)?, "ShortlistFrom"))
+    } else {
+        input.fit.append(&mut input.review);
+    }
     input.fit.append(&mut input.extra);
-    let (rules, work, channels) = mine(&input.fit, p, true);
+    let (rules, work, channels) = mine(&input.fit, p, true, deep);
     attempts.push((chosen, "Selected"));
     let mut terms = BTreeMap::new();
     for (i, r) in rules.iter().enumerate() {

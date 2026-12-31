@@ -1,0 +1,2688 @@
+[
+  {
+    "acquired": 50,
+    "axis": "Vertical",
+    "cases": [
+      {
+        "absolute": false,
+        "path": "562502545650466466441522410202100311",
+        "result": -1,
+        "x": 1,
+        "y": 5
+      },
+      {
+        "absolute": false,
+        "path": "205114243303220545164230206501544635",
+        "result": -1,
+        "x": 3,
+        "y": 5
+      },
+      {
+        "absolute": true,
+        "path": "335515531154120206120361653340404660",
+        "result": -1,
+        "x": 6,
+        "y": 5
+      }
+    ],
+    "graph": {
+      "clause": 109,
+      "id": 110,
+      "nodes": [
+        {
+          "edges": [
+            [
+              "Condition",
+              109
+            ],
+            [
+              "VerifiedBy",
+              102
+            ],
+            [
+              "AcquiredFrom",
+              101
+            ],
+            [
+              "CheckedOn",
+              104
+            ],
+            [
+              "Witness",
+              111
+            ],
+            [
+              "Ablation",
+              148
+            ],
+            [
+              "Ablation",
+              186
+            ],
+            [
+              "Ablation",
+              224
+            ]
+          ],
+          "id": 110,
+          "type": "Certified"
+        },
+        {
+          "edges": [
+            [
+              "Requires",
+              108
+            ],
+            [
+              "Requires",
+              105
+            ]
+          ],
+          "id": 109,
+          "type": "All"
+        },
+        {
+          "edges": [
+            [
+              "Left",
+              106
+            ],
+            [
+              "Right",
+              107
+            ]
+          ],
+          "id": 108,
+          "type": "Both"
+        },
+        {
+          "id": 106,
+          "type": "Occupancy",
+          "xyz": [
+            0,
+            -3,
+            1
+          ]
+        },
+        {
+          "id": 107,
+          "type": "Occupancy",
+          "xyz": [
+            0,
+            -2,
+            1
+          ]
+        },
+        {
+          "id": 105,
+          "type": "Occupancy",
+          "xyz": [
+            0,
+            -1,
+            1
+          ]
+        },
+        {
+          "edges": [
+            [
+              "Omit",
+              105
+            ],
+            [
+              "DefeatedBy",
+              149
+            ]
+          ],
+          "id": 148,
+          "type": "Removal"
+        },
+        {
+          "edges": [
+            [
+              "Omit",
+              106
+            ],
+            [
+              "DefeatedBy",
+              187
+            ]
+          ],
+          "id": 186,
+          "type": "Removal"
+        },
+        {
+          "edges": [
+            [
+              "Omit",
+              107
+            ],
+            [
+              "DefeatedBy",
+              225
+            ]
+          ],
+          "id": 224,
+          "type": "Removal"
+        }
+      ],
+      "pair": 108
+    },
+    "n": 1,
+    "placements": [
+      [
+        0,
+        5
+      ],
+      [
+        3,
+        3
+      ],
+      [
+        3,
+        4
+      ],
+      [
+        5,
+        3
+      ],
+      [
+        6,
+        5
+      ]
+    ],
+    "slot": 4,
+    "support": 1732,
+    "tests": [
+      [
+        0,
+        -1,
+        1
+      ],
+      [
+        0,
+        -3,
+        1
+      ],
+      [
+        0,
+        -2,
+        1
+      ]
+    ],
+    "witness": {
+      "absolute": false,
+      "path": "211641622031361363414320663225000505",
+      "result": 1,
+      "x": 4,
+      "y": 3
+    }
+  },
+  {
+    "acquired": 54,
+    "axis": "Descending diagonal",
+    "cases": [
+      {
+        "absolute": false,
+        "path": "331631212006255464145652322010366105",
+        "result": -1,
+        "x": 0,
+        "y": 5
+      },
+      {
+        "absolute": false,
+        "path": "335515531154120206120361653340404660",
+        "result": -1,
+        "x": 2,
+        "y": 3
+      },
+      {
+        "absolute": false,
+        "path": "121643222016066622635530300155533510",
+        "result": -1,
+        "x": 1,
+        "y": 5
+      }
+    ],
+    "graph": {
+      "clause": 266,
+      "id": 267,
+      "nodes": [
+        {
+          "edges": [
+            [
+              "Condition",
+              266
+            ],
+            [
+              "VerifiedBy",
+              102
+            ],
+            [
+              "AcquiredFrom",
+              101
+            ],
+            [
+              "CheckedOn",
+              104
+            ],
+            [
+              "Witness",
+              268
+            ],
+            [
+              "Ablation",
+              305
+            ],
+            [
+              "Ablation",
+              343
+            ],
+            [
+              "Ablation",
+              381
+            ]
+          ],
+          "id": 267,
+          "type": "Certified"
+        },
+        {
+          "edges": [
+            [
+              "Requires",
+              265
+            ],
+            [
+              "Requires",
+              264
+            ]
+          ],
+          "id": 266,
+          "type": "All"
+        },
+        {
+          "edges": [
+            [
+              "Left",
+              263
+            ],
+            [
+              "Right",
+              262
+            ]
+          ],
+          "id": 265,
+          "type": "Both"
+        },
+        {
+          "id": 263,
+          "type": "Occupancy",
+          "xyz": [
+            1,
+            -1,
+            1
+          ]
+        },
+        {
+          "id": 262,
+          "type": "Occupancy",
+          "xyz": [
+            2,
+            -2,
+            1
+          ]
+        },
+        {
+          "id": 264,
+          "type": "Occupancy",
+          "xyz": [
+            3,
+            -3,
+            1
+          ]
+        },
+        {
+          "edges": [
+            [
+              "Omit",
+              262
+            ],
+            [
+              "DefeatedBy",
+              306
+            ]
+          ],
+          "id": 305,
+          "type": "Removal"
+        },
+        {
+          "edges": [
+            [
+              "Omit",
+              263
+            ],
+            [
+              "DefeatedBy",
+              344
+            ]
+          ],
+          "id": 343,
+          "type": "Removal"
+        },
+        {
+          "edges": [
+            [
+              "Omit",
+              264
+            ],
+            [
+              "DefeatedBy",
+              382
+            ]
+          ],
+          "id": 381,
+          "type": "Removal"
+        }
+      ],
+      "pair": 265
+    },
+    "n": 2,
+    "placements": [
+      [
+        0,
+        3
+      ],
+      [
+        1,
+        3
+      ],
+      [
+        3,
+        3
+      ]
+    ],
+    "slot": 1,
+    "support": 908,
+    "tests": [
+      [
+        2,
+        -2,
+        1
+      ],
+      [
+        1,
+        -1,
+        1
+      ],
+      [
+        3,
+        -3,
+        1
+      ]
+    ],
+    "witness": {
+      "absolute": false,
+      "path": "243225666635625111503311004363521025",
+      "result": 1,
+      "x": 0,
+      "y": 4
+    }
+  },
+  {
+    "acquired": 58,
+    "axis": "Ascending diagonal",
+    "cases": [
+      {
+        "absolute": false,
+        "path": "331631212006255464145652322010366105",
+        "result": -1,
+        "x": 5,
+        "y": 5
+      },
+      {
+        "absolute": false,
+        "path": "335515531154120206120361653340404660",
+        "result": -1,
+        "x": 6,
+        "y": 5
+      },
+      {
+        "absolute": false,
+        "path": "466113660210455203416624010055421252",
+        "result": -1,
+        "x": 5,
+        "y": 5
+      }
+    ],
+    "graph": {
+      "clause": 423,
+      "id": 424,
+      "nodes": [
+        {
+          "edges": [
+            [
+              "Condition",
+              423
+            ],
+            [
+              "VerifiedBy",
+              102
+            ],
+            [
+              "AcquiredFrom",
+              101
+            ],
+            [
+              "CheckedOn",
+              104
+            ],
+            [
+              "Witness",
+              425
+            ],
+            [
+              "Ablation",
+              462
+            ],
+            [
+              "Ablation",
+              500
+            ],
+            [
+              "Ablation",
+              538
+            ]
+          ],
+          "id": 424,
+          "type": "Certified"
+        },
+        {
+          "edges": [
+            [
+              "Requires",
+              422
+            ],
+            [
+              "Requires",
+              420
+            ]
+          ],
+          "id": 423,
+          "type": "All"
+        },
+        {
+          "edges": [
+            [
+              "Left",
+              421
+            ],
+            [
+              "Right",
+              419
+            ]
+          ],
+          "id": 422,
+          "type": "Both"
+        },
+        {
+          "id": 421,
+          "type": "Occupancy",
+          "xyz": [
+            -2,
+            -2,
+            1
+          ]
+        },
+        {
+          "id": 419,
+          "type": "Occupancy",
+          "xyz": [
+            -1,
+            -1,
+            1
+          ]
+        },
+        {
+          "id": 420,
+          "type": "Occupancy",
+          "xyz": [
+            -3,
+            -3,
+            1
+          ]
+        },
+        {
+          "edges": [
+            [
+              "Omit",
+              419
+            ],
+            [
+              "DefeatedBy",
+              463
+            ]
+          ],
+          "id": 462,
+          "type": "Removal"
+        },
+        {
+          "edges": [
+            [
+              "Omit",
+              420
+            ],
+            [
+              "DefeatedBy",
+              501
+            ]
+          ],
+          "id": 500,
+          "type": "Removal"
+        },
+        {
+          "edges": [
+            [
+              "Omit",
+              421
+            ],
+            [
+              "DefeatedBy",
+              539
+            ]
+          ],
+          "id": 538,
+          "type": "Removal"
+        }
+      ],
+      "pair": 422
+    },
+    "n": 3,
+    "placements": [
+      [
+        5,
+        3
+      ],
+      [
+        6,
+        3
+      ],
+      [
+        6,
+        4
+      ]
+    ],
+    "slot": 4,
+    "support": 891,
+    "tests": [
+      [
+        -1,
+        -1,
+        1
+      ],
+      [
+        -3,
+        -3,
+        1
+      ],
+      [
+        -2,
+        -2,
+        1
+      ]
+    ],
+    "witness": {
+      "absolute": true,
+      "path": "211641622031361363414320663225000505",
+      "result": 1,
+      "x": 5,
+      "y": 3
+    }
+  },
+  {
+    "acquired": 60,
+    "axis": "Ascending diagonal",
+    "cases": [
+      {
+        "absolute": false,
+        "path": "335515531154120206120361653340404660",
+        "result": -1,
+        "x": 2,
+        "y": 3
+      },
+      {
+        "absolute": false,
+        "path": "012532662261462621034500365443534503",
+        "result": -1,
+        "x": 1,
+        "y": 3
+      },
+      {
+        "absolute": false,
+        "path": "335515531154120206120361653340404660",
+        "result": -1,
+        "x": 6,
+        "y": 5
+      }
+    ],
+    "graph": {
+      "clause": 578,
+      "id": 579,
+      "nodes": [
+        {
+          "edges": [
+            [
+              "Condition",
+              578
+            ],
+            [
+              "VerifiedBy",
+              102
+            ],
+            [
+              "AcquiredFrom",
+              101
+            ],
+            [
+              "CheckedOn",
+              104
+            ],
+            [
+              "Witness",
+              580
+            ],
+            [
+              "Ablation",
+              617
+            ],
+            [
+              "Ablation",
+              655
+            ],
+            [
+              "Ablation",
+              693
+            ]
+          ],
+          "id": 579,
+          "type": "Certified"
+        },
+        {
+          "edges": [
+            [
+              "Requires",
+              577
+            ],
+            [
+              "Requires",
+              419
+            ]
+          ],
+          "id": 578,
+          "type": "All"
+        },
+        {
+          "edges": [
+            [
+              "Left",
+              421
+            ],
+            [
+              "Right",
+              576
+            ]
+          ],
+          "id": 577,
+          "type": "Both"
+        },
+        {
+          "id": 421,
+          "type": "Occupancy",
+          "xyz": [
+            -2,
+            -2,
+            1
+          ]
+        },
+        {
+          "id": 576,
+          "type": "Occupancy",
+          "xyz": [
+            1,
+            1,
+            1
+          ]
+        },
+        {
+          "id": 419,
+          "type": "Occupancy",
+          "xyz": [
+            -1,
+            -1,
+            1
+          ]
+        },
+        {
+          "edges": [
+            [
+              "Omit",
+              419
+            ],
+            [
+              "DefeatedBy",
+              618
+            ]
+          ],
+          "id": 617,
+          "type": "Removal"
+        },
+        {
+          "edges": [
+            [
+              "Omit",
+              421
+            ],
+            [
+              "DefeatedBy",
+              656
+            ]
+          ],
+          "id": 655,
+          "type": "Removal"
+        },
+        {
+          "edges": [
+            [
+              "Omit",
+              576
+            ],
+            [
+              "DefeatedBy",
+              694
+            ]
+          ],
+          "id": 693,
+          "type": "Removal"
+        }
+      ],
+      "pair": 577
+    },
+    "n": 4,
+    "placements": [
+      [
+        4,
+        2
+      ],
+      [
+        5,
+        3
+      ]
+    ],
+    "slot": 3,
+    "support": 888,
+    "tests": [
+      [
+        -1,
+        -1,
+        1
+      ],
+      [
+        -2,
+        -2,
+        1
+      ],
+      [
+        1,
+        1,
+        1
+      ]
+    ],
+    "witness": {
+      "absolute": true,
+      "path": "211641622031361363414320663225000505",
+      "result": 1,
+      "x": 5,
+      "y": 3
+    }
+  },
+  {
+    "acquired": 62,
+    "axis": "Descending diagonal",
+    "cases": [
+      {
+        "absolute": false,
+        "path": "013554206546250266656011534022134403",
+        "result": -1,
+        "x": 1,
+        "y": 4
+      },
+      {
+        "absolute": false,
+        "path": "335515531154120206120361653340404660",
+        "result": -1,
+        "x": 2,
+        "y": 3
+      },
+      {
+        "absolute": false,
+        "path": "121643222016066622635530300155533510",
+        "result": -1,
+        "x": 1,
+        "y": 5
+      }
+    ],
+    "graph": {
+      "clause": 733,
+      "id": 734,
+      "nodes": [
+        {
+          "edges": [
+            [
+              "Condition",
+              733
+            ],
+            [
+              "VerifiedBy",
+              102
+            ],
+            [
+              "AcquiredFrom",
+              101
+            ],
+            [
+              "CheckedOn",
+              104
+            ],
+            [
+              "Witness",
+              735
+            ],
+            [
+              "Ablation",
+              772
+            ],
+            [
+              "Ablation",
+              810
+            ],
+            [
+              "Ablation",
+              848
+            ]
+          ],
+          "id": 734,
+          "type": "Certified"
+        },
+        {
+          "edges": [
+            [
+              "Requires",
+              732
+            ],
+            [
+              "Requires",
+              262
+            ]
+          ],
+          "id": 733,
+          "type": "All"
+        },
+        {
+          "edges": [
+            [
+              "Left",
+              731
+            ],
+            [
+              "Right",
+              263
+            ]
+          ],
+          "id": 732,
+          "type": "Both"
+        },
+        {
+          "id": 731,
+          "type": "Occupancy",
+          "xyz": [
+            -1,
+            1,
+            1
+          ]
+        },
+        {
+          "id": 263,
+          "type": "Occupancy",
+          "xyz": [
+            1,
+            -1,
+            1
+          ]
+        },
+        {
+          "id": 262,
+          "type": "Occupancy",
+          "xyz": [
+            2,
+            -2,
+            1
+          ]
+        },
+        {
+          "edges": [
+            [
+              "Omit",
+              262
+            ],
+            [
+              "DefeatedBy",
+              773
+            ]
+          ],
+          "id": 772,
+          "type": "Removal"
+        },
+        {
+          "edges": [
+            [
+              "Omit",
+              263
+            ],
+            [
+              "DefeatedBy",
+              811
+            ]
+          ],
+          "id": 810,
+          "type": "Removal"
+        },
+        {
+          "edges": [
+            [
+              "Omit",
+              731
+            ],
+            [
+              "DefeatedBy",
+              849
+            ]
+          ],
+          "id": 848,
+          "type": "Removal"
+        }
+      ],
+      "pair": 732
+    },
+    "n": 5,
+    "placements": [
+      [
+        1,
+        3
+      ],
+      [
+        2,
+        2
+      ],
+      [
+        3,
+        3
+      ],
+      [
+        4,
+        2
+      ]
+    ],
+    "slot": 2,
+    "support": 875,
+    "tests": [
+      [
+        2,
+        -2,
+        1
+      ],
+      [
+        1,
+        -1,
+        1
+      ],
+      [
+        -1,
+        1,
+        1
+      ]
+    ],
+    "witness": {
+      "absolute": false,
+      "path": "560034323056416563063050451116123415",
+      "result": 1,
+      "x": 4,
+      "y": 4
+    }
+  },
+  {
+    "acquired": 66,
+    "axis": "Horizontal",
+    "cases": [
+      {
+        "absolute": false,
+        "path": "205114243303220545164230206501544635",
+        "result": -1,
+        "x": 3,
+        "y": 5
+      },
+      {
+        "absolute": false,
+        "path": "243644454001215321333550055004163612",
+        "result": -1,
+        "x": 6,
+        "y": 3
+      },
+      {
+        "absolute": false,
+        "path": "344645132622621513223653354065640400",
+        "result": -1,
+        "x": 5,
+        "y": 5
+      }
+    ],
+    "graph": {
+      "clause": 890,
+      "id": 891,
+      "nodes": [
+        {
+          "edges": [
+            [
+              "Condition",
+              890
+            ],
+            [
+              "VerifiedBy",
+              102
+            ],
+            [
+              "AcquiredFrom",
+              101
+            ],
+            [
+              "CheckedOn",
+              104
+            ],
+            [
+              "Witness",
+              892
+            ],
+            [
+              "Ablation",
+              929
+            ],
+            [
+              "Ablation",
+              967
+            ],
+            [
+              "Ablation",
+              1005
+            ]
+          ],
+          "id": 891,
+          "type": "Certified"
+        },
+        {
+          "edges": [
+            [
+              "Requires",
+              889
+            ],
+            [
+              "Requires",
+              886
+            ]
+          ],
+          "id": 890,
+          "type": "All"
+        },
+        {
+          "edges": [
+            [
+              "Left",
+              888
+            ],
+            [
+              "Right",
+              887
+            ]
+          ],
+          "id": 889,
+          "type": "Both"
+        },
+        {
+          "id": 888,
+          "type": "Occupancy",
+          "xyz": [
+            -1,
+            0,
+            1
+          ]
+        },
+        {
+          "id": 887,
+          "type": "Occupancy",
+          "xyz": [
+            1,
+            0,
+            1
+          ]
+        },
+        {
+          "id": 886,
+          "type": "Occupancy",
+          "xyz": [
+            -2,
+            0,
+            1
+          ]
+        },
+        {
+          "edges": [
+            [
+              "Omit",
+              886
+            ],
+            [
+              "DefeatedBy",
+              930
+            ]
+          ],
+          "id": 929,
+          "type": "Removal"
+        },
+        {
+          "edges": [
+            [
+              "Omit",
+              887
+            ],
+            [
+              "DefeatedBy",
+              968
+            ]
+          ],
+          "id": 967,
+          "type": "Removal"
+        },
+        {
+          "edges": [
+            [
+              "Omit",
+              888
+            ],
+            [
+              "DefeatedBy",
+              1006
+            ]
+          ],
+          "id": 1005,
+          "type": "Removal"
+        }
+      ],
+      "pair": 889
+    },
+    "n": 6,
+    "placements": [
+      [
+        4,
+        2
+      ]
+    ],
+    "slot": 3,
+    "support": 830,
+    "tests": [
+      [
+        -2,
+        0,
+        1
+      ],
+      [
+        1,
+        0,
+        1
+      ],
+      [
+        -1,
+        0,
+        1
+      ]
+    ],
+    "witness": {
+      "absolute": true,
+      "path": "243225666635625111503311004363521025",
+      "result": 1,
+      "x": 4,
+      "y": 2
+    }
+  },
+  {
+    "acquired": 68,
+    "axis": "Horizontal",
+    "cases": [
+      {
+        "absolute": false,
+        "path": "205114243303220545164230206501544635",
+        "result": -1,
+        "x": 3,
+        "y": 5
+      },
+      {
+        "absolute": false,
+        "path": "335515531154120206120361653340404660",
+        "result": -1,
+        "x": 2,
+        "y": 3
+      },
+      {
+        "absolute": false,
+        "path": "013554206546250266656011534022134403",
+        "result": -1,
+        "x": 4,
+        "y": 5
+      }
+    ],
+    "graph": {
+      "clause": 1045,
+      "id": 1046,
+      "nodes": [
+        {
+          "edges": [
+            [
+              "Condition",
+              1045
+            ],
+            [
+              "VerifiedBy",
+              102
+            ],
+            [
+              "AcquiredFrom",
+              101
+            ],
+            [
+              "CheckedOn",
+              104
+            ],
+            [
+              "Witness",
+              1047
+            ],
+            [
+              "Ablation",
+              1084
+            ],
+            [
+              "Ablation",
+              1122
+            ],
+            [
+              "Ablation",
+              1160
+            ]
+          ],
+          "id": 1046,
+          "type": "Certified"
+        },
+        {
+          "edges": [
+            [
+              "Requires",
+              1044
+            ],
+            [
+              "Requires",
+              888
+            ]
+          ],
+          "id": 1045,
+          "type": "All"
+        },
+        {
+          "edges": [
+            [
+              "Left",
+              887
+            ],
+            [
+              "Right",
+              1043
+            ]
+          ],
+          "id": 1044,
+          "type": "Both"
+        },
+        {
+          "id": 887,
+          "type": "Occupancy",
+          "xyz": [
+            1,
+            0,
+            1
+          ]
+        },
+        {
+          "id": 1043,
+          "type": "Occupancy",
+          "xyz": [
+            2,
+            0,
+            1
+          ]
+        },
+        {
+          "id": 888,
+          "type": "Occupancy",
+          "xyz": [
+            -1,
+            0,
+            1
+          ]
+        },
+        {
+          "edges": [
+            [
+              "Omit",
+              1043
+            ],
+            [
+              "DefeatedBy",
+              1085
+            ]
+          ],
+          "id": 1084,
+          "type": "Removal"
+        },
+        {
+          "edges": [
+            [
+              "Omit",
+              887
+            ],
+            [
+              "DefeatedBy",
+              1123
+            ]
+          ],
+          "id": 1122,
+          "type": "Removal"
+        },
+        {
+          "edges": [
+            [
+              "Omit",
+              888
+            ],
+            [
+              "DefeatedBy",
+              1161
+            ]
+          ],
+          "id": 1160,
+          "type": "Removal"
+        }
+      ],
+      "pair": 1044
+    },
+    "n": 7,
+    "placements": [
+      [
+        4,
+        2
+      ]
+    ],
+    "slot": 2,
+    "support": 824,
+    "tests": [
+      [
+        2,
+        0,
+        1
+      ],
+      [
+        1,
+        0,
+        1
+      ],
+      [
+        -1,
+        0,
+        1
+      ]
+    ],
+    "witness": {
+      "absolute": true,
+      "path": "243225666635625111503311004363521025",
+      "result": 1,
+      "x": 4,
+      "y": 2
+    }
+  },
+  {
+    "acquired": 70,
+    "axis": "Horizontal",
+    "cases": [
+      {
+        "absolute": false,
+        "path": "010010213652211103366423355066355652",
+        "result": -1,
+        "x": 2,
+        "y": 5
+      },
+      {
+        "absolute": false,
+        "path": "013554206546250266656011534022134403",
+        "result": -1,
+        "x": 4,
+        "y": 5
+      },
+      {
+        "absolute": false,
+        "path": "335515531154120206120361653340404660",
+        "result": -1,
+        "x": 2,
+        "y": 3
+      }
+    ],
+    "graph": {
+      "clause": 1200,
+      "id": 1201,
+      "nodes": [
+        {
+          "edges": [
+            [
+              "Condition",
+              1200
+            ],
+            [
+              "VerifiedBy",
+              102
+            ],
+            [
+              "AcquiredFrom",
+              101
+            ],
+            [
+              "CheckedOn",
+              104
+            ],
+            [
+              "Witness",
+              1202
+            ],
+            [
+              "Ablation",
+              1239
+            ],
+            [
+              "Ablation",
+              1277
+            ],
+            [
+              "Ablation",
+              1315
+            ]
+          ],
+          "id": 1201,
+          "type": "Certified"
+        },
+        {
+          "edges": [
+            [
+              "Requires",
+              1199
+            ],
+            [
+              "Requires",
+              887
+            ]
+          ],
+          "id": 1200,
+          "type": "All"
+        },
+        {
+          "edges": [
+            [
+              "Left",
+              1043
+            ],
+            [
+              "Right",
+              1198
+            ]
+          ],
+          "id": 1199,
+          "type": "Both"
+        },
+        {
+          "id": 1043,
+          "type": "Occupancy",
+          "xyz": [
+            2,
+            0,
+            1
+          ]
+        },
+        {
+          "id": 1198,
+          "type": "Occupancy",
+          "xyz": [
+            3,
+            0,
+            1
+          ]
+        },
+        {
+          "id": 887,
+          "type": "Occupancy",
+          "xyz": [
+            1,
+            0,
+            1
+          ]
+        },
+        {
+          "edges": [
+            [
+              "Omit",
+              1043
+            ],
+            [
+              "DefeatedBy",
+              1240
+            ]
+          ],
+          "id": 1239,
+          "type": "Removal"
+        },
+        {
+          "edges": [
+            [
+              "Omit",
+              1198
+            ],
+            [
+              "DefeatedBy",
+              1278
+            ]
+          ],
+          "id": 1277,
+          "type": "Removal"
+        },
+        {
+          "edges": [
+            [
+              "Omit",
+              887
+            ],
+            [
+              "DefeatedBy",
+              1316
+            ]
+          ],
+          "id": 1315,
+          "type": "Removal"
+        }
+      ],
+      "pair": 1199
+    },
+    "n": 8,
+    "placements": [
+      [
+        3,
+        1
+      ]
+    ],
+    "slot": 1,
+    "support": 651,
+    "tests": [
+      [
+        2,
+        0,
+        1
+      ],
+      [
+        3,
+        0,
+        1
+      ],
+      [
+        1,
+        0,
+        1
+      ]
+    ],
+    "witness": {
+      "absolute": false,
+      "path": "026000400313664344325324653545565226",
+      "result": 1,
+      "x": 2,
+      "y": 5
+    }
+  },
+  {
+    "acquired": 72,
+    "axis": "Ascending diagonal",
+    "cases": [
+      {
+        "absolute": false,
+        "path": "012532662261462621034500365443534503",
+        "result": -1,
+        "x": 1,
+        "y": 3
+      },
+      {
+        "absolute": false,
+        "path": "536110211412444552146505533432662266",
+        "result": -1,
+        "x": 0,
+        "y": 2
+      },
+      {
+        "absolute": false,
+        "path": "623022656330144503460503342224401166",
+        "result": -1,
+        "x": 1,
+        "y": 3
+      }
+    ],
+    "graph": {
+      "clause": 1355,
+      "id": 1356,
+      "nodes": [
+        {
+          "edges": [
+            [
+              "Condition",
+              1355
+            ],
+            [
+              "VerifiedBy",
+              102
+            ],
+            [
+              "AcquiredFrom",
+              101
+            ],
+            [
+              "CheckedOn",
+              104
+            ],
+            [
+              "Witness",
+              1357
+            ],
+            [
+              "Ablation",
+              1394
+            ],
+            [
+              "Ablation",
+              1432
+            ],
+            [
+              "Ablation",
+              1470
+            ]
+          ],
+          "id": 1356,
+          "type": "Certified"
+        },
+        {
+          "edges": [
+            [
+              "Requires",
+              1354
+            ],
+            [
+              "Requires",
+              419
+            ]
+          ],
+          "id": 1355,
+          "type": "All"
+        },
+        {
+          "edges": [
+            [
+              "Left",
+              576
+            ],
+            [
+              "Right",
+              1353
+            ]
+          ],
+          "id": 1354,
+          "type": "Both"
+        },
+        {
+          "id": 576,
+          "type": "Occupancy",
+          "xyz": [
+            1,
+            1,
+            1
+          ]
+        },
+        {
+          "id": 1353,
+          "type": "Occupancy",
+          "xyz": [
+            2,
+            2,
+            1
+          ]
+        },
+        {
+          "id": 419,
+          "type": "Occupancy",
+          "xyz": [
+            -1,
+            -1,
+            1
+          ]
+        },
+        {
+          "edges": [
+            [
+              "Omit",
+              1353
+            ],
+            [
+              "DefeatedBy",
+              1395
+            ]
+          ],
+          "id": 1394,
+          "type": "Removal"
+        },
+        {
+          "edges": [
+            [
+              "Omit",
+              419
+            ],
+            [
+              "DefeatedBy",
+              1433
+            ]
+          ],
+          "id": 1432,
+          "type": "Removal"
+        },
+        {
+          "edges": [
+            [
+              "Omit",
+              576
+            ],
+            [
+              "DefeatedBy",
+              1471
+            ]
+          ],
+          "id": 1470,
+          "type": "Removal"
+        }
+      ],
+      "pair": 1354
+    },
+    "n": 9,
+    "placements": [
+      [
+        3,
+        1
+      ],
+      [
+        4,
+        2
+      ]
+    ],
+    "slot": 2,
+    "support": 626,
+    "tests": [
+      [
+        2,
+        2,
+        1
+      ],
+      [
+        -1,
+        -1,
+        1
+      ],
+      [
+        1,
+        1,
+        1
+      ]
+    ],
+    "witness": {
+      "absolute": false,
+      "path": "026000400313664344325324653545565226",
+      "result": 1,
+      "x": 1,
+      "y": 1
+    }
+  },
+  {
+    "acquired": 74,
+    "axis": "Horizontal",
+    "cases": [
+      {
+        "absolute": false,
+        "path": "243644454001215321333550055004163612",
+        "result": -1,
+        "x": 6,
+        "y": 3
+      },
+      {
+        "absolute": false,
+        "path": "205114243303220545164230206501544635",
+        "result": -1,
+        "x": 3,
+        "y": 5
+      },
+      {
+        "absolute": false,
+        "path": "566451404316101540511463345503226003",
+        "result": -1,
+        "x": 3,
+        "y": 5
+      }
+    ],
+    "graph": {
+      "clause": 1510,
+      "id": 1511,
+      "nodes": [
+        {
+          "edges": [
+            [
+              "Condition",
+              1510
+            ],
+            [
+              "VerifiedBy",
+              102
+            ],
+            [
+              "AcquiredFrom",
+              101
+            ],
+            [
+              "CheckedOn",
+              104
+            ],
+            [
+              "Witness",
+              1512
+            ],
+            [
+              "Ablation",
+              1549
+            ],
+            [
+              "Ablation",
+              1587
+            ],
+            [
+              "Ablation",
+              1625
+            ]
+          ],
+          "id": 1511,
+          "type": "Certified"
+        },
+        {
+          "edges": [
+            [
+              "Requires",
+              1509
+            ],
+            [
+              "Requires",
+              1508
+            ]
+          ],
+          "id": 1510,
+          "type": "All"
+        },
+        {
+          "edges": [
+            [
+              "Left",
+              886
+            ],
+            [
+              "Right",
+              888
+            ]
+          ],
+          "id": 1509,
+          "type": "Both"
+        },
+        {
+          "id": 886,
+          "type": "Occupancy",
+          "xyz": [
+            -2,
+            0,
+            1
+          ]
+        },
+        {
+          "id": 888,
+          "type": "Occupancy",
+          "xyz": [
+            -1,
+            0,
+            1
+          ]
+        },
+        {
+          "id": 1508,
+          "type": "Occupancy",
+          "xyz": [
+            -3,
+            0,
+            1
+          ]
+        },
+        {
+          "edges": [
+            [
+              "Omit",
+              1508
+            ],
+            [
+              "DefeatedBy",
+              1550
+            ]
+          ],
+          "id": 1549,
+          "type": "Removal"
+        },
+        {
+          "edges": [
+            [
+              "Omit",
+              886
+            ],
+            [
+              "DefeatedBy",
+              1588
+            ]
+          ],
+          "id": 1587,
+          "type": "Removal"
+        },
+        {
+          "edges": [
+            [
+              "Omit",
+              888
+            ],
+            [
+              "DefeatedBy",
+              1626
+            ]
+          ],
+          "id": 1625,
+          "type": "Removal"
+        }
+      ],
+      "pair": 1509
+    },
+    "n": 10,
+    "placements": [
+      [
+        3,
+        1
+      ]
+    ],
+    "slot": 4,
+    "support": 617,
+    "tests": [
+      [
+        -3,
+        0,
+        1
+      ],
+      [
+        -2,
+        0,
+        1
+      ],
+      [
+        -1,
+        0,
+        1
+      ]
+    ],
+    "witness": {
+      "absolute": false,
+      "path": "106455031264211205031563515022024444",
+      "result": 1,
+      "x": 3,
+      "y": 3
+    }
+  },
+  {
+    "acquired": 76,
+    "axis": "Descending diagonal",
+    "cases": [
+      {
+        "absolute": false,
+        "path": "013554206546250266656011534022134403",
+        "result": -1,
+        "x": 1,
+        "y": 4
+      },
+      {
+        "absolute": false,
+        "path": "205114243303220545164230206501544635",
+        "result": -1,
+        "x": 6,
+        "y": 3
+      },
+      {
+        "absolute": false,
+        "path": "623022656330144503460503342224401166",
+        "result": -1,
+        "x": 5,
+        "y": 3
+      }
+    ],
+    "graph": {
+      "clause": 1665,
+      "id": 1666,
+      "nodes": [
+        {
+          "edges": [
+            [
+              "Condition",
+              1665
+            ],
+            [
+              "VerifiedBy",
+              102
+            ],
+            [
+              "AcquiredFrom",
+              101
+            ],
+            [
+              "CheckedOn",
+              104
+            ],
+            [
+              "Witness",
+              1667
+            ],
+            [
+              "Ablation",
+              1704
+            ],
+            [
+              "Ablation",
+              1742
+            ],
+            [
+              "Ablation",
+              1780
+            ]
+          ],
+          "id": 1666,
+          "type": "Certified"
+        },
+        {
+          "edges": [
+            [
+              "Requires",
+              1664
+            ],
+            [
+              "Requires",
+              263
+            ]
+          ],
+          "id": 1665,
+          "type": "All"
+        },
+        {
+          "edges": [
+            [
+              "Left",
+              1663
+            ],
+            [
+              "Right",
+              731
+            ]
+          ],
+          "id": 1664,
+          "type": "Both"
+        },
+        {
+          "id": 1663,
+          "type": "Occupancy",
+          "xyz": [
+            -2,
+            2,
+            1
+          ]
+        },
+        {
+          "id": 731,
+          "type": "Occupancy",
+          "xyz": [
+            -1,
+            1,
+            1
+          ]
+        },
+        {
+          "id": 263,
+          "type": "Occupancy",
+          "xyz": [
+            1,
+            -1,
+            1
+          ]
+        },
+        {
+          "edges": [
+            [
+              "Omit",
+              1663
+            ],
+            [
+              "DefeatedBy",
+              1705
+            ]
+          ],
+          "id": 1704,
+          "type": "Removal"
+        },
+        {
+          "edges": [
+            [
+              "Omit",
+              263
+            ],
+            [
+              "DefeatedBy",
+              1743
+            ]
+          ],
+          "id": 1742,
+          "type": "Removal"
+        },
+        {
+          "edges": [
+            [
+              "Omit",
+              731
+            ],
+            [
+              "DefeatedBy",
+              1781
+            ]
+          ],
+          "id": 1780,
+          "type": "Removal"
+        }
+      ],
+      "pair": 1664
+    },
+    "n": 11,
+    "placements": [
+      [
+        2,
+        2
+      ],
+      [
+        2,
+        3
+      ],
+      [
+        3,
+        3
+      ]
+    ],
+    "slot": 3,
+    "support": 572,
+    "tests": [
+      [
+        -2,
+        2,
+        1
+      ],
+      [
+        1,
+        -1,
+        1
+      ],
+      [
+        -1,
+        1,
+        1
+      ]
+    ],
+    "witness": {
+      "absolute": false,
+      "path": "336650321406040143111454615545605603",
+      "result": 1,
+      "x": 2,
+      "y": 1
+    }
+  },
+  {
+    "acquired": 78,
+    "axis": "Ascending diagonal",
+    "cases": [
+      {
+        "absolute": true,
+        "path": "160242006441414222205556111536040565",
+        "result": -1,
+        "x": 3,
+        "y": 1
+      },
+      {
+        "absolute": false,
+        "path": "536110211412444552146505533432662266",
+        "result": -1,
+        "x": 0,
+        "y": 2
+      },
+      {
+        "absolute": false,
+        "path": "452526032103353244663423404652056601",
+        "result": 0,
+        "x": 1,
+        "y": 2
+      }
+    ],
+    "graph": {
+      "clause": 1819,
+      "id": 1820,
+      "nodes": [
+        {
+          "edges": [
+            [
+              "Condition",
+              1819
+            ],
+            [
+              "VerifiedBy",
+              102
+            ],
+            [
+              "AcquiredFrom",
+              101
+            ],
+            [
+              "CheckedOn",
+              104
+            ],
+            [
+              "Witness",
+              1821
+            ],
+            [
+              "Ablation",
+              1858
+            ],
+            [
+              "Ablation",
+              1896
+            ],
+            [
+              "Ablation",
+              1934
+            ]
+          ],
+          "id": 1820,
+          "type": "Certified"
+        },
+        {
+          "edges": [
+            [
+              "Requires",
+              1354
+            ],
+            [
+              "Requires",
+              1818
+            ]
+          ],
+          "id": 1819,
+          "type": "All"
+        },
+        {
+          "edges": [
+            [
+              "Left",
+              576
+            ],
+            [
+              "Right",
+              1353
+            ]
+          ],
+          "id": 1354,
+          "type": "Both"
+        },
+        {
+          "id": 576,
+          "type": "Occupancy",
+          "xyz": [
+            1,
+            1,
+            1
+          ]
+        },
+        {
+          "id": 1353,
+          "type": "Occupancy",
+          "xyz": [
+            2,
+            2,
+            1
+          ]
+        },
+        {
+          "id": 1818,
+          "type": "Occupancy",
+          "xyz": [
+            3,
+            3,
+            1
+          ]
+        },
+        {
+          "edges": [
+            [
+              "Omit",
+              1353
+            ],
+            [
+              "DefeatedBy",
+              1859
+            ]
+          ],
+          "id": 1858,
+          "type": "Removal"
+        },
+        {
+          "edges": [
+            [
+              "Omit",
+              1818
+            ],
+            [
+              "DefeatedBy",
+              1897
+            ]
+          ],
+          "id": 1896,
+          "type": "Removal"
+        },
+        {
+          "edges": [
+            [
+              "Omit",
+              576
+            ],
+            [
+              "DefeatedBy",
+              1935
+            ]
+          ],
+          "id": 1934,
+          "type": "Removal"
+        }
+      ],
+      "pair": 1354
+    },
+    "n": 12,
+    "placements": [
+      [
+        3,
+        1
+      ]
+    ],
+    "slot": 1,
+    "support": 158,
+    "tests": [
+      [
+        2,
+        2,
+        1
+      ],
+      [
+        3,
+        3,
+        1
+      ],
+      [
+        1,
+        1,
+        1
+      ]
+    ],
+    "witness": {
+      "absolute": false,
+      "path": "423300443466322546553620520140630625",
+      "result": 1,
+      "x": 1,
+      "y": 1
+    }
+  },
+  {
+    "acquired": 80,
+    "axis": "Descending diagonal",
+    "cases": [
+      {
+        "absolute": false,
+        "path": "560015403416026665126552445001312122",
+        "result": -1,
+        "x": 3,
+        "y": 2
+      },
+      {
+        "absolute": false,
+        "path": "205114243303220545164230206501544635",
+        "result": -1,
+        "x": 6,
+        "y": 3
+      },
+      {
+        "absolute": true,
+        "path": "160242006441414222205556111536040565",
+        "result": -1,
+        "x": 3,
+        "y": 1
+      }
+    ],
+    "graph": {
+      "clause": 1973,
+      "id": 1974,
+      "nodes": [
+        {
+          "edges": [
+            [
+              "Condition",
+              1973
+            ],
+            [
+              "VerifiedBy",
+              102
+            ],
+            [
+              "AcquiredFrom",
+              101
+            ],
+            [
+              "CheckedOn",
+              104
+            ],
+            [
+              "Witness",
+              1975
+            ],
+            [
+              "Ablation",
+              2012
+            ],
+            [
+              "Ablation",
+              2050
+            ],
+            [
+              "Ablation",
+              2088
+            ]
+          ],
+          "id": 1974,
+          "type": "Certified"
+        },
+        {
+          "edges": [
+            [
+              "Requires",
+              1664
+            ],
+            [
+              "Requires",
+              1972
+            ]
+          ],
+          "id": 1973,
+          "type": "All"
+        },
+        {
+          "edges": [
+            [
+              "Left",
+              1663
+            ],
+            [
+              "Right",
+              731
+            ]
+          ],
+          "id": 1664,
+          "type": "Both"
+        },
+        {
+          "id": 1663,
+          "type": "Occupancy",
+          "xyz": [
+            -2,
+            2,
+            1
+          ]
+        },
+        {
+          "id": 731,
+          "type": "Occupancy",
+          "xyz": [
+            -1,
+            1,
+            1
+          ]
+        },
+        {
+          "id": 1972,
+          "type": "Occupancy",
+          "xyz": [
+            -3,
+            3,
+            1
+          ]
+        },
+        {
+          "edges": [
+            [
+              "Omit",
+              1663
+            ],
+            [
+              "DefeatedBy",
+              2013
+            ]
+          ],
+          "id": 2012,
+          "type": "Removal"
+        },
+        {
+          "edges": [
+            [
+              "Omit",
+              1972
+            ],
+            [
+              "DefeatedBy",
+              2051
+            ]
+          ],
+          "id": 2050,
+          "type": "Removal"
+        },
+        {
+          "edges": [
+            [
+              "Omit",
+              731
+            ],
+            [
+              "DefeatedBy",
+              2089
+            ]
+          ],
+          "id": 2088,
+          "type": "Removal"
+        }
+      ],
+      "pair": 1664
+    },
+    "n": 13,
+    "placements": [
+      [
+        3,
+        1
+      ]
+    ],
+    "slot": 4,
+    "support": 155,
+    "tests": [
+      [
+        -2,
+        2,
+        1
+      ],
+      [
+        -3,
+        3,
+        1
+      ],
+      [
+        -1,
+        1,
+        1
+      ]
+    ],
+    "witness": {
+      "absolute": true,
+      "path": "415224544406566146050535612612200201",
+      "result": 1,
+      "x": 3,
+      "y": 1
+    }
+  }
+]

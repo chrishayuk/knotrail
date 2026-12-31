@@ -1,0 +1,84 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Thirteen ways to finish a line · Knotrail Learn</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f7f6f1;color:#192b30;font:16px/1.48 system-ui,sans-serif}main{max-width:1100px;margin:auto;padding:24px 32px 54px}header,.flex{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}header{padding-bottom:14px;border-bottom:1px solid #c9cfca;font-weight:730}small,.cap{font:600 12px/1.5 ui-monospace,monospace;letter-spacing:1px;text-transform:uppercase;color:#386661}
+h1{font:500 clamp(34px,5vw,56px)/1.04 Georgia,serif;letter-spacing:-1.8px;margin:24px 0 8px}p{margin:6px 0 14px;color:#46595b}h2{margin:4px 0 8px;font-size:24px;line-height:1.15}button,select{border:1px solid #bdc9c3;background:white;color:#193137;font:inherit;font-weight:600;cursor:pointer;border-radius:8px;padding:8px 13px}button:hover,select:hover{border-color:#087969}button:focus-visible,select:focus-visible{outline:3px solid #e6813d}button[aria-pressed=true],.primary{background:#095f55;color:white;border-color:#095f55}nav{display:flex;flex-wrap:wrap;gap:6px;margin:14px 0 18px}nav button{font:600 15px ui-monospace,monospace;flex:auto;padding:10px 8px}
+.panel{background:#fff;border:1px solid #d5dcd7;border-radius:16px;padding:22px}.layout{display:grid;grid-template-columns:1.07fr 1fr;gap:22px}.board{background:#17393e;display:grid;grid-template-columns:repeat(7,1fr);border-radius:16px;gap:8px;padding:16px;box-shadow:inset 0 -6px 0 #0b292e}
+.cell{position:relative;aspect-ratio:1;border-radius:50%;background:#0e2d32;display:grid;place-items:center;color:#fff;font:bold 17px system-ui;border:2px solid transparent}.p1{background:#e9b763}.p2{background:#8ec7cc}.cell:not(.hit,.gap,.land){opacity:.63}.hit{color:#182d2d;box-shadow:0 0 0 3px #fff4ca;cursor:pointer;background:#ffc350}.gap{border:3px dashed #ff6742;box-shadow:0 0 0 2px white;color:#fff;background:#903e2e}.land{border:2px dashed #ffcf72;color:#ffd581;font-size:26px;background:#4c5242}
+.legend{display:flex;gap:15px;flex-wrap:wrap;font-size:13px;margin:12px 0}.dot{display:inline-block;width:11px;height:11px;border-radius:50%;background:#e9ac43;margin:0 5px 0 0}.blue{background:#75b5bc}.slots{display:flex;gap:6px}.slots i{width:14px;height:14px;border-radius:100%;background:#f2b84f}.slots .target{border:2px dashed #946322;background:none}
+.modes{display:flex;gap:4px;margin:16px 0 12px}.modes button{flex:1;font-size:14px}.facts{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.facts button{padding:8px 2px;font:600 14px/1.45 ui-monospace,monospace}.facts button[aria-pressed=true]{background:#fff0e8;border-color:#ad4b28;color:#9b351e}.verdict{background:#e5f4ed;border-left:4px solid #15866e;padding:12px 14px;border-radius:4px;margin:12px 0}.verdict.alt{background:#fff0e8;border-color:#c56b47}.verdict p{font-size:14px;margin:2px 0}.muted{color:#4d6467;font-size:14px}.compact{font-size:14px}.wide{margin-top:18px}summary{font-weight:680;cursor:pointer}details{margin-top:16px;border-top:1px solid #cfdbd5;padding-top:14px}code{font:13px ui-monospace,monospace;overflow-wrap:anywhere}.row{display:grid;grid-template-columns:30% 1fr;gap:12px;padding:8px 0;border-bottom:1px solid #e3e7df;font-size:14px}.row span{overflow-wrap:anywhere}.bars{display:flex;gap:6px;align-items:flex-end;height:104px;margin-top:8px}.bars button{flex:1;padding:4px 0;font:600 13px system-ui;border-radius:5px 5px 0 0;background:#e6ece9}.bars button[aria-pressed=true]{background:#095f55}.bars .bad{background:#fae2ce}.bars .bad[aria-pressed=true]{background:#944327}.bartext{font-size:13px;text-align:center}.experiment{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+@media(max-width:760px){main{padding:16px}.layout,.experiment{grid-template-columns:1fr}.board{padding:12px;gap:7px}.panel{padding:16px}nav button{min-width:12%}.cell{font-size:14px}.row{grid-template-columns:1fr}.layout{gap:8px}}
+</style>
+<main><header><span>◈ &nbsp;Knotrail Learn</span><small>Research archive &nbsp; / &nbsp; 001–016</small></header>
+<h1>Thirteen ways to finish a line</h1>
+<p>Explore the conditions Learn recovered from endgame outcomes. Remove one observation to see a real counterexample.</p>
+<nav id="rules" aria-label="Choose an acquired condition"></nav>
+<div class="layout"><div><div class="board" id="board" role="group" aria-label="Archived position, bottom row first in coordinates"></div>
+<div class="legend"><span><i class="dot"></i>Mover</span><span><i class="dot blue"></i>Opponent</span><span>＋ Proposed landing</span></div>
+<div class="muted" style="overflow-wrap:anywhere" id="trace"></div></div>
+<section class="panel"><div class="flex"><small id="index"></small><span class="slots" id="slots"></span></div>
+<h2 id="title"></h2><div id="caption" class="muted"></div>
+<div class="modes"><button id="relative">Relative</button><button id="absolute">Absolute</button></div>
+<div id="facts" class="facts"></div>
+<div id="verdict" class="verdict" aria-live="polite"></div>
+<div class="flex compact"><button id="reset">Reset witness</button><button id="cut" class="primary"></button></div>
+<p class="muted" id="standing"></p>
+</section></div>
+<div class="panel wide"><div class="experiment"><div><small>Representation discovery</small>
+<h2>Where is the origin?</h2><p>Learn started with absolute cells and the chosen column. The higher-budget review selected two subtractions from 169 candidate programs.</p>
+<code>u = x − action<br>v = y − count(x = action)</code><p class="muted">The count gives the landing height. The first search multiplied by height instead.</p></div>
+<div><small>New endgames · 2,048 positions</small><div id="scores"></div><p class="muted">Guaranteed against every reply with a fixed centre-first continuation. The direct evaluator performs no search.</p></div></div>
+<details id="graph"><summary>Inspect the native graph and evidence</summary><div id="nodes"></div></details>
+<details><summary>How did the original conditions qualify?</summary><p>Of 98 training proposals, 13 received a structural certificate, 43 met counterexamples and 42 remained unresolved. The external checker tests whether every legal match completes a line using the required pieces alone. The 39 deletion witnesses come from independent challenge positions. Each shows why one observation matters to its clause.</p><p>Absolute mode checks the 28 specific placements certified by the original absolute-coordinate control. Relative mode tests the learned pattern wherever it occurs. Both display a frozen witness or a different legal challenge position. Rule withdrawal replays a recorded intervention.</p></details>
+</div>
+<div class="panel wide"><small>Historical preservation · earlier 2,048 positions</small><h2>What does the last revision miss?</h2><p>Select a revision to compare protected victories. Bar heights show wins above 1,400.</p><div class="bars" id="bars"></div><p id="evidence"></p><code id="revision"></code></div>
+<p class="muted wide">Local evidence viewer · All changes are temporary. No live execution or discovery permission is granted.</p></main>
+<script>
+const data=__RECEIPTS__, $=id=>document.getElementById(id), clauses=data.clauses
+let current=0,omit=-1,absolute=false,cut=false
+function pressed(e,on){e.setAttribute('aria-pressed',String(on))}
+function select(i){current=i;omit=-1;cut=false;draw()}
+function drop(i){omit=omit===i?-1:i;draw()}
+function draw(){
+ const r=clauses[current], w=omit<0?r.witness:r.cases[omit],g=r.graph,cols=Array.from({length:7},()=>[])
+ Array.from(w.path,Number).forEach((c,i)=>cols[c].push(1+i%2))
+ ;[...$('rules').children].forEach((e,i)=>pressed(e,i===current))
+ $('title').textContent=r.axis
+ $('index').textContent='Rule '+r.n+' / 13'
+ $('slots').innerHTML=[1,2,3,4].map(i=>'<i class="'+(i===r.slot?'target':'')+'"></i>').join('')
+ $('caption').textContent='Landing in slot '+r.slot+' of 4 · '+r.support.toLocaleString('en')+' supporting moves'
+ $('board').replaceChildren()
+ for(let y=5;y>=0;y--)for(let x=0;x<7;x++){
+ let j=r.tests.findIndex(([a,b])=>a+w.x===x&&b+w.y===y),land=x===w.x&&y===w.y
+ let e=document.createElement(j>=0?'button':'div')
+ e.className='cell p'+(cols[x][y]||0)+(land?' land':j<0?'':j===omit?' gap':' hit')
+ if(j>=0){e.onclick=()=>drop(j);e.style.padding='0';e.setAttribute('aria-label',(j===omit?'Restore ':'Withdraw ')+'observation '+(j+1))}
+ e.textContent=land?'＋':j<0?'':j===omit?'×':j+1
+ $('board').append(e)}
+ $('trace').innerHTML=(omit<0?'Training witness':'Challenge witness')+' · landing ('+w.x+', '+w.y+')<br><code>'+w.path+'</code><br>Columns start at 0. Rows count from the bottom.'
+ pressed($('relative'),!absolute);pressed($('absolute'),absolute)
+ $('facts').replaceChildren()
+ r.tests.forEach(([x,y],i)=>{let e=document.createElement('button');e.onclick=()=>drop(i);pressed(e,i===omit)
+ e.innerHTML=(i===omit?'Restore ':'Remove ')+(i+1)+'<br>('+(x+(absolute?w.x:0))+', '+(y+(absolute?w.y:0))+')';$('facts').append(e)})
+ let [a,b]=cut?['Rule withdrawn','Its evidence remains available for inspection.']:omit>=0?['Counterexample · '+(w.result<0?'loss':'draw'),'Both remaining facts hold on this different board. Dropping observation '+(omit+1)+' would admit a move that fails to guarantee a win.']:absolute&&!w.absolute?['Outside absolute coverage','The line exists here, but this landing was absent from the certified absolute placements for this pattern.']:['Verified immediate win','All three observations hold. The proposed move completes a line.']
+ if(omit>=0&&!cut){
+ const [dx,dy]=r.tests[omit],x=w.x+dx,y=w.y+dy
+ b='The other two facts hold. The required square ('+x+', '+y+') '+(x<0||x>=7||y<0||y>=6?'lies outside the board.':cols[x][y]===2?'belongs to the opponent.':'is empty.')+' The weaker rule admits a move that fails to guarantee a win.'
+ }
+ $('verdict').className='verdict'+(cut||omit>=0||absolute&&!w.absolute?' alt':'')
+ $('verdict').innerHTML='<b>'+a+'</b><p>'+b+'</p>'
+ $('cut').textContent=cut?'Restore rule':'Withdraw rule'
+ $('standing').textContent='Original relative policy · '+(cut?r.cut:1675)+' / 2,048 wins'+(cut?' · '+(1675-r.cut)+' lost':'')
+ $('nodes').innerHTML='<p>Original finding #'+g.id+' · Reacquired clause #'+r.acquired+' in the new graph. Node numbers are local to each revision.</p>'+g.nodes.map(n=>'<div class="row"><b>'+n.type+' #'+n.id+'</b><span>'+(n.xyz?'('+n.xyz.join(', ')+')':n.edges.map(([s,id])=>s+' → #'+id).join(' &nbsp; '))+'</span></div>').join('')+'<p class="muted">Original revision 4<br><code>'+data.regression.pins[3]+'</code><br>New assessment<br><code>'+data.deep+'</code></p>'
+}
+clauses.forEach((r,i)=>{let e=document.createElement('button');e.textContent=String(r.n).padStart(2,'0');e.title=r.axis+' · '+r.slot+'/4';e.onclick=()=>select(i);$('rules').append(e)})
+$('reset').onclick=()=>{omit=-1;cut=false;absolute=false;draw()}
+$('cut').onclick=()=>{cut=!cut;draw()}
+$('relative').onclick=()=>{absolute=false;draw()}
+$('absolute').onclick=()=>{absolute=true;draw()}
+$('scores').innerHTML=[['original','Incumbent'],['absolute','Absolute'],['grid','Initial search'],['deep','Higher budget'],['supplied','Tactical control']].map(([k,v])=>'<div class="row"><b>'+v+'</b><span>'+data.review[k].wins+' wins &nbsp; · &nbsp; +'+data.review[k].gains+' / −'+data.review[k].losses+'</span></div>').join('')
+function revision(i){[...$('bars').children].forEach((e,j)=>pressed(e,i===j))
+$('evidence').textContent=['Frozen incumbent.','First condition added.','Second condition added.','All 13 verified conditions. Protect these 1,675 wins.','Two conditions withdrawn. 110 earlier wins are missing.','32 wins recovered with no new losses. 78 historical wins are still missing.','Both conditions restored. All 1,675 protected wins recovered.'][i]
+$('revision').textContent=data.regression.pins[i]}
+data.regression.won.forEach((v,i)=>{let e=document.createElement('button');e.innerHTML='R'+(i+1)+'<br>'+v;e.style.height=(43+(v-1400)/5)+'px';e.onclick=()=>revision(i);if(i===4||i===5)e.className='bad';$('bars').append(e)})
+revision(5);draw()
+</script></html>

@@ -1,0 +1,256 @@
+{
+  "defence": {
+    "checked": 987,
+    "double": 132,
+    "none": 186,
+    "nonwinning": 360,
+    "opponent_actions": 5486,
+    "opponent_threats": 2587,
+    "safe": 249,
+    "tests": 66559,
+    "unique": 130,
+    "unique_guarantees_win": 23
+  },
+  "long": {
+    "offers": 3761,
+    "positives": 593,
+    "roots": 512,
+    "scores": {
+      "deep": {
+        "found": 593,
+        "missed": 0,
+        "tests": 52217
+      },
+      "grid": {
+        "found": 286,
+        "missed": 307,
+        "tests": 87695
+      },
+      "prefix": {
+        "found": 286,
+        "missed": 307,
+        "tests": 87695
+      }
+    }
+  },
+  "new": {
+    "actions": 5486,
+    "roots": 2048,
+    "scores": {
+      "absolute": {
+        "actions": "564ac23337fad109370e51eb0e1d4beb9ffd76759f8d81a97a2fb3bc62f81826",
+        "changes": 200,
+        "errors": 1658,
+        "gains": 70,
+        "hits": 668,
+        "losses": 0,
+        "tests": null,
+        "wins": 1506
+      },
+      "deep": {
+        "actions": "b1f2c078a696ea7aab231938e682c8aa7791c597b1f97f84a3d1cd00f2757fac",
+        "changes": 459,
+        "errors": 0,
+        "gains": 267,
+        "hits": 2326,
+        "losses": 0,
+        "tests": 68142,
+        "wins": 1703
+      },
+      "grid": {
+        "actions": "7b0023bf408004d56906dbedf474603861f9df10d4a2bf54d8da2b2f136d3e47",
+        "changes": 218,
+        "errors": 1057,
+        "gains": 95,
+        "hits": 1269,
+        "losses": 0,
+        "tests": 115796,
+        "wins": 1531
+      },
+      "manual": {
+        "actions": "b1f2c078a696ea7aab231938e682c8aa7791c597b1f97f84a3d1cd00f2757fac",
+        "changes": 459,
+        "errors": 0,
+        "gains": 267,
+        "hits": 2326,
+        "losses": 0,
+        "tests": null,
+        "wins": 1703
+      },
+      "original": {
+        "actions": "3a03921a2f0ebf426bbe39ff96f41404102dce45b05db349bbeceb08726f6eb3",
+        "changes": 0,
+        "errors": 2326,
+        "gains": 0,
+        "hits": 0,
+        "losses": 0,
+        "tests": 0,
+        "wins": 1436
+      },
+      "prefix": {
+        "actions": "7b0023bf408004d56906dbedf474603861f9df10d4a2bf54d8da2b2f136d3e47",
+        "changes": 218,
+        "errors": 1057,
+        "gains": 95,
+        "hits": 1269,
+        "losses": 0,
+        "tests": 115796,
+        "wins": 1531
+      },
+      "primary_scope7x6": {
+        "actions": "eaee53af00ea1b3ebbb818e35b1b3a5726a3ef6968058733632d11afefe30161",
+        "changes": 309,
+        "errors": 644,
+        "gains": 152,
+        "hits": 1682,
+        "losses": 0,
+        "tests": null,
+        "wins": 1588
+      },
+      "scramble": {
+        "actions": "3a03921a2f0ebf426bbe39ff96f41404102dce45b05db349bbeceb08726f6eb3",
+        "changes": 0,
+        "errors": 2326,
+        "gains": 0,
+        "hits": 0,
+        "losses": 0,
+        "tests": 0,
+        "wins": 1436
+      },
+      "supplied": {
+        "actions": "b1f2c078a696ea7aab231938e682c8aa7791c597b1f97f84a3d1cd00f2757fac",
+        "changes": 459,
+        "errors": 0,
+        "gains": 267,
+        "hits": 2326,
+        "losses": 0,
+        "tests": 0,
+        "wins": 1703
+      }
+    }
+  },
+  "prior": {
+    "actions": 5492,
+    "roots": 2048,
+    "scores": {
+      "absolute": {
+        "actions": "0f0d1123ed345067fe594f4230368062c5571a4e18ea294750bb741355063743",
+        "changes": 193,
+        "errors": 1590,
+        "gains": 67,
+        "hits": 663,
+        "losses": 0,
+        "tests": null,
+        "wins": 1500
+      },
+      "deep": {
+        "actions": "e00af1c1f42b9efc543cb9be8118649cbe276c20ed39c76780721b4dbe8ed39c",
+        "changes": 438,
+        "errors": 0,
+        "gains": 242,
+        "hits": 2253,
+        "losses": 0,
+        "tests": 69171,
+        "wins": 1675
+      },
+      "grid": {
+        "actions": "7e7e280a461d2e262edabf94e59c2b0c30b746363e2ef9034bfb0e67c6c30399",
+        "changes": 195,
+        "errors": 1013,
+        "gains": 84,
+        "hits": 1240,
+        "losses": 0,
+        "tests": 117089,
+        "wins": 1517
+      },
+      "manual": {
+        "actions": "e00af1c1f42b9efc543cb9be8118649cbe276c20ed39c76780721b4dbe8ed39c",
+        "changes": 438,
+        "errors": 0,
+        "gains": 242,
+        "hits": 2253,
+        "losses": 0,
+        "tests": null,
+        "wins": 1675
+      },
+      "original": {
+        "actions": "d95ad9645408526baf4060c70720e53f270b0996548fc7194b03554ce0277e7f",
+        "changes": 0,
+        "errors": 2253,
+        "gains": 0,
+        "hits": 0,
+        "losses": 0,
+        "tests": 0,
+        "wins": 1433
+      },
+      "prefix": {
+        "actions": "7e7e280a461d2e262edabf94e59c2b0c30b746363e2ef9034bfb0e67c6c30399",
+        "changes": 195,
+        "errors": 1013,
+        "gains": 84,
+        "hits": 1240,
+        "losses": 0,
+        "tests": 117089,
+        "wins": 1517
+      },
+      "primary_scope7x6": {
+        "actions": "0883e5f01a5b3eb742e61a72f8df0baa550468558563d3d5f8d869d2afeb73ef",
+        "changes": 300,
+        "errors": 619,
+        "gains": 142,
+        "hits": 1634,
+        "losses": 0,
+        "tests": null,
+        "wins": 1575
+      },
+      "scramble": {
+        "actions": "d95ad9645408526baf4060c70720e53f270b0996548fc7194b03554ce0277e7f",
+        "changes": 0,
+        "errors": 2253,
+        "gains": 0,
+        "hits": 0,
+        "losses": 0,
+        "tests": 0,
+        "wins": 1433
+      },
+      "supplied": {
+        "actions": "e00af1c1f42b9efc543cb9be8118649cbe276c20ed39c76780721b4dbe8ed39c",
+        "changes": 438,
+        "errors": 0,
+        "gains": 242,
+        "hits": 2253,
+        "losses": 0,
+        "tests": 0,
+        "wins": 1675
+      }
+    }
+  },
+  "symmetry": {
+    "mirror": 13,
+    "turn180": 12,
+    "turn90": 10,
+    "vertical_flip": 12
+  },
+  "wide": {
+    "offers": 3398,
+    "positives": 596,
+    "roots": 512,
+    "scores": {
+      "deep": {
+        "found": 596,
+        "missed": 0,
+        "tests": 46602
+      },
+      "grid": {
+        "found": 261,
+        "missed": 335,
+        "tests": 79854
+      },
+      "prefix": {
+        "found": 261,
+        "missed": 335,
+        "tests": 79854
+      }
+    }
+  }
+}

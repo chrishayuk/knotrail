@@ -1,0 +1,162 @@
+{
+  "ids": [
+    236,
+    238,
+    240,
+    242,
+    244,
+    246,
+    248,
+    250,
+    252,
+    254,
+    256,
+    258
+  ],
+  "pin": "d8c725cae8922b277632adfee6b1a7b7ed6a1a3110e7c365fd41eecc83bfdeb4",
+  "plan": [
+    {
+      "arg": 0,
+      "op": "Read"
+    },
+    {
+      "arg": 0,
+      "op": "Add"
+    }
+  ],
+  "rules": [
+    {
+      "support": 83,
+      "tests": [
+        [
+          10,
+          10,
+          1
+        ]
+      ],
+      "witness": 23
+    },
+    {
+      "support": 79,
+      "tests": [
+        [
+          8,
+          8,
+          1
+        ]
+      ],
+      "witness": 82
+    },
+    {
+      "support": 76,
+      "tests": [
+        [
+          19,
+          19,
+          1
+        ]
+      ],
+      "witness": 22
+    },
+    {
+      "support": 74,
+      "tests": [
+        [
+          14,
+          14,
+          1
+        ]
+      ],
+      "witness": 12
+    },
+    {
+      "support": 74,
+      "tests": [
+        [
+          18,
+          18,
+          1
+        ]
+      ],
+      "witness": 10
+    },
+    {
+      "support": 73,
+      "tests": [
+        [
+          9,
+          9,
+          1
+        ]
+      ],
+      "witness": 16
+    },
+    {
+      "support": 73,
+      "tests": [
+        [
+          17,
+          17,
+          1
+        ]
+      ],
+      "witness": 55
+    },
+    {
+      "support": 69,
+      "tests": [
+        [
+          11,
+          11,
+          1
+        ]
+      ],
+      "witness": 44
+    },
+    {
+      "support": 69,
+      "tests": [
+        [
+          16,
+          16,
+          1
+        ]
+      ],
+      "witness": 11
+    },
+    {
+      "support": 67,
+      "tests": [
+        [
+          13,
+          13,
+          1
+        ]
+      ],
+      "witness": 58
+    },
+    {
+      "support": 63,
+      "tests": [
+        [
+          12,
+          12,
+          1
+        ]
+      ],
+      "witness": 72
+    },
+    {
+      "support": 63,
+      "tests": [
+        [
+          15,
+          15,
+          1
+        ]
+      ],
+      "witness": 3
+    }
+  ],
+  "selected": 21
+}

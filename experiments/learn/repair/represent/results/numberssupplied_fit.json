@@ -1,0 +1,89 @@
+{
+  "blocks": 18799,
+  "channels": 17,
+  "n": 1,
+  "nodes": 13,
+  "pin": "2677dca6752407d78e1b9e8ea741ffc01c727b6beb6b443c604f5dce02f428da",
+  "plan": [
+    {
+      "arg": 0,
+      "op": "Subtract"
+    },
+    {
+      "arg": 0,
+      "op": "Read"
+    }
+  ],
+  "probes": 797,
+  "sizes": [
+    1024,
+    512,
+    1024
+  ],
+  "source": "537f79e8647420c198064ede3e32cd820959185bb299a849ac9efcd8e86f799a",
+  "trials": [
+    {
+      "channels": 16,
+      "counts": [
+        {
+          "attempts": 16,
+          "blocks": 31,
+          "capped": false
+        },
+        {
+          "attempts": 135,
+          "blocks": 2160,
+          "capped": false
+        },
+        {
+          "attempts": 119,
+          "blocks": 1904,
+          "capped": false
+        },
+        {
+          "attempts": 104,
+          "blocks": 1664,
+          "capped": false
+        }
+      ],
+      "errors": 0,
+      "matched": 211,
+      "plan": [
+        {
+          "arg": 0,
+          "op": "Subtract"
+        },
+        {
+          "arg": 0,
+          "op": "Read"
+        }
+      ],
+      "proposals": 1,
+      "stop": 1,
+      "tests": 512,
+      "utility": 211
+    }
+  ],
+  "work": [
+    {
+      "attempts": 17,
+      "blocks": 48,
+      "capped": false
+    },
+    {
+      "attempts": 152,
+      "blocks": 4864,
+      "capped": false
+    },
+    {
+      "attempts": 135,
+      "blocks": 4320,
+      "capped": false
+    },
+    {
+      "attempts": 119,
+      "blocks": 3808,
+      "capped": false
+    }
+  ]
+}
