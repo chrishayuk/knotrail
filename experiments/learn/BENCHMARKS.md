@@ -1,8 +1,14 @@
-# Native Learn benchmarks
+# Native Learn benchmarks for v0.1.0
 
 Can a learner benefit from its history without sacrificing capabilities it still needs? In a small curriculum built to reward reuse, inherited discovery found all 128 solutions within the candidate cap. Starting each search empty found 58. **Total work remains an open question.** The inherited learner made 272,000 extra checks while ordering proposals. Three earlier solutions also survived failed updates in the empty arm, so it answered 61 panels perfectly.
 
 [Stage results](CUMULATIVE.md) · [Native measurements](reports/native.json) · [Historical regressions](HISTORICAL.md) · [Timing samples](reports/arm64-macos.json)
+
+## Baseline identity
+
+The baseline measures [knotrail-learn 0.1.0](https://crates.io/crates/knotrail-learn/0.1.0) with Core 0.10.2. The measured library source and manifest match the release tag `knotrail-learn-v0.1.0` at `56ecf214`. The native and cumulative reports also reproduced exactly using the published Learn package in a standalone test checkout with no path dependency. Its registry SHA-256 is `233eaea475588f21d4105cb20282065d5ae434fcc466b88c91b6e6e518734285`.
+
+Preserve the v0.1.0 inputs, expected scientific reports and local timing samples as a reference. Run future candidates against the same protocol. Give any changed task or scoring rule a separate protocol and report. Compare time on the same machine, toolchain and build profile.
 
 ## Run independently
 
