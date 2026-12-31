@@ -306,3 +306,121 @@ fn threads_read_the_same_while_packs_come_and_go() {
         }
     });
 }
+fn declared(id: Id) -> Result<Declared, Error> {
+    let (Edit::PutNode(_, body), Edit::SetRow(_, uses)) = (node(id, id % 9), row(id)) else {
+        unreachable!()
+    };
+    Ok((id, body, uses))
+}
+/// Nothing beside the database that no row names.
+fn is_tidy(repo: &Repository) -> bool {
+    repo.unreferenced().unwrap().is_empty()
+}
+#[test]
+fn an_import_is_what_a_load_of_the_same_rows_gives() {
+    let dir = Dir::new("import");
+    let mut repo = Repository::create(&dir.file(), Durability::System).unwrap();
+    let source = pin(b"source");
+    let empty = Store::new();
+    let loaded = load(&empty, source, (1..=NODES).map(declared)).unwrap();
+    let tip = repo
+        .import_dense(MAIN, source, (1..=NODES).map(declared), &[])
+        .unwrap();
+    assert_eq!(tip, loaded.pin());
+    assert_eq!(repo.head(MAIN).unwrap(), Some(tip));
+    assert!(has_feature(&dir.file()) && is_tidy(&repo));
+    let direct = dense_pack(&repo);
+    assert!(repo.damaged_blocks().unwrap().is_empty());
+    let mut usual = Store::new();
+    loaded.admit(&mut usual).unwrap();
+    let expected = read(&usual, tip);
+    let store = repo.load(Verify::OnRead).unwrap();
+    assert!(read(&store, tip) == expected);
+    audit(&store, tip).unwrap();
+    // Both ways make a pack of the same objects and of nearly the same size.
+    let compacted = compact_dense(&mut repo);
+    assert_eq!(compacted.objects, direct.objects);
+    assert!(direct.length * 100 < compacted.length * 103, "{direct:?}");
+    // The graph can be changed and read as always.
+    let next = commit(&store, &[tip], &[node(9, 90)]).unwrap();
+    repo.publish(MAIN, &next, &[]).unwrap();
+    let store = repo.load(Verify::Now).unwrap();
+    verify_history(&store, next.pin(), LIMIT).unwrap();
+    // The smallest graph there is.
+    let none = repo.import_dense("none", source, [], &[]).unwrap();
+    assert_eq!(none, load(&empty, source, []).unwrap().pin());
+    audit(&repo.load(Verify::Now).unwrap(), none).unwrap();
+}
+#[test]
+fn an_import_that_fails_leaves_nothing() {
+    let dir = Dir::new("refused");
+    let mut repo = Repository::create(&dir.file(), Durability::System).unwrap();
+    let source = pin(b"source");
+    let last = NODES;
+    let missing = |id| match id {
+        // Its target does not exist.
+        LAST => {
+            let (id, body, mut uses) = declared(id)?;
+            uses.push(EdgeDecl {
+                id: 1,
+                target: NODES + 1,
+                port: 0,
+                weight: 1.0,
+                body: body.clone(),
+            });
+            Ok((id, body, uses))
+        }
+        _ => declared(id),
+    };
+    const LAST: Id = NODES;
+    let refused = repo.import_dense(MAIN, source, (1..=last).map(missing), &[]);
+    assert!(matches!(refused, Err(Failure::Graph(Error::Invalid))));
+    let twice = [declared(1), declared(1)];
+    let refused = repo.import_dense(MAIN, source, twice, &[]);
+    assert!(matches!(refused, Err(Failure::Graph(Error::Invalid))));
+    let stopped = (1..=last).map(|id| match id {
+        LAST => Err(Error::Unsupported),
+        _ => declared(id),
+    });
+    let refused = repo.import_dense(MAIN, source, stopped, &[]);
+    assert!(matches!(refused, Err(Failure::Graph(Error::Unsupported))));
+    assert!(is_tidy(&repo) && repo.packs().unwrap().is_empty());
+    assert!(!has_feature(&dir.file()) && repo.branches().unwrap().is_empty());
+    // A name that is taken is refused before a row is asked for.
+    repo.import_dense(MAIN, source, (1..=9).map(small), &[])
+        .unwrap();
+    let asked = std::iter::from_fn(|| -> Option<Result<Declared, Error>> { panic!("asked") });
+    let refused = repo.import_dense(MAIN, source, asked, &[]);
+    assert!(matches!(refused, Err(Failure::Graph(Error::Stale))));
+    assert!(is_tidy(&repo));
+}
+fn small(id: Id) -> Result<Declared, Error> {
+    declared(id).map(|(id, body, _)| (id, body, vec![]))
+}
+#[test]
+fn a_large_commit_is_dense_where_others_are() {
+    let dir = Dir::new("packed");
+    let (mut repo, tip) = begin(&dir);
+    compact_dense(&mut repo);
+    let store = repo.load(Verify::OnRead).unwrap();
+    let edits: Vec<_> = (1..=NODES).map(|id| node(id, id % 9 + 100)).collect();
+    let next = commit(&store, &[tip], &edits).unwrap();
+    repo.publish_packed(MAIN, &next, &[]).unwrap();
+    let packs = repo.packs().unwrap();
+    assert_eq!(packs.len(), 2);
+    for pack in &packs {
+        assert!(fs::read(&pack.path).unwrap().starts_with(DENSE));
+    }
+    let mut whole = repo.load(Verify::Now).unwrap();
+    let expected = read(&whole, next.pin());
+    whole.hold_at_most(1);
+    let seen = repo.load(Verify::OnRead).unwrap();
+    assert!(read(&seen, next.pin()) == expected);
+    // Where none is dense yet, a program without the feature can still read everything.
+    let other = Dir::new("packed-usual");
+    let (mut repo, tip) = begin(&other);
+    let store = repo.load(Verify::Now).unwrap();
+    let next = commit(&store, &[tip], &edits).unwrap();
+    repo.publish_packed(MAIN, &next, &[]).unwrap();
+    assert!(!has_feature(&other.file()));
+}

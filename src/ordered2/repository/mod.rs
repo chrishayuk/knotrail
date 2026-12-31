@@ -23,6 +23,8 @@ mod files;
 #[cfg(feature = "compute")]
 mod frames;
 pub(crate) mod heads;
+#[cfg(feature = "dense")]
+mod import;
 mod levels;
 mod meta;
 mod notes;

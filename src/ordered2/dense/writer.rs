@@ -80,6 +80,11 @@ impl<W: Write> DenseWriter<W> {
         }
         Ok(())
     }
+    /// Whether it was given this object.
+    pub fn has(&self, id: &Pin) -> bool {
+        let mut waiting = self.waiting.values().chain([&self.rest]);
+        self.numbers.contains_key(id) || waiting.any(|w| w.objects.iter().any(|o| o.0 == *id))
+    }
     fn flush(&mut self, map: Map, level: u8) -> io::Result<()> {
         let Some(waiting) = self.waiting.remove(&(map as u8, level)) else {
             return Ok(());

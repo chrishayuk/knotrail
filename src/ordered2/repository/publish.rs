@@ -543,7 +543,8 @@ impl Repository {
     }
     /// Like [`Repository::publish`], with the segment written straight to a pack
     /// file. Use it for a first import, or whenever a segment is many
-    /// megabytes, which SQLite would write twice.
+    /// megabytes, which SQLite would write twice. A repository with dense packs gets
+    /// another one, so its name is not the pin of the segment.
     pub fn publish_packed(
         &mut self,
         branch: &str,
@@ -564,14 +565,28 @@ impl Repository {
         notes::may_say(notes)?;
         let segment = commit.segment();
         let mut made = vec![];
+        #[cfg(feature = "dense")]
+        let is_dense = is_packed && super::dense::is_allowed(&self.db)?;
+        #[cfg(not(feature = "dense"))]
+        let is_dense = false;
         let pack = is_packed
-            .then(|| install(&self.files, segment, &mut made))
+            .then(|| match is_dense {
+                #[cfg(feature = "dense")]
+                true => (self.files)
+                    .install(&mut made, |out| super::import::write_segment(segment, out)),
+                _ => install(&self.files, segment, &mut made),
+            })
             .transpose()?;
         let files = self.files.clone();
         let out = self.transact(|tx| {
             let exact = Listing::check(tx, usize::from(!is_packed))?;
             if let Some(lacking) = lacking(tx, &files, commit)? {
                 add_segment(tx, &lacking)?;
+            }
+            #[cfg(feature = "dense")]
+            if is_dense {
+                // A compaction can have ended it meanwhile.
+                super::dense::begin(tx)?;
             }
             match &pack {
                 Some(pack) => add_pack(tx, pack)?,
@@ -603,7 +618,7 @@ impl Repository {
     /// Somebody else may have written one with the same content and be about to
     /// name it. That happens inside a write transaction, which looks for the
     /// file. So does this, and whichever comes second notices the other.
-    fn discard(&mut self, made: &[Pack]) {
+    pub(super) fn discard(&mut self, made: &[Pack]) {
         let mut remove = || -> Result<(), Failure> {
             self.place.check()?;
             let immediate = TransactionBehavior::Immediate;

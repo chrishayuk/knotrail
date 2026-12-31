@@ -41,9 +41,12 @@ pub(super) fn end(tx: &Transaction<'_>) -> Result<(), Failure> {
     tx.execute(sql::DROP_FEATURE, [DENSE])?;
     is_said(tx, false)
 }
+/// Whether every program that can read this repository can read such packs.
+pub(super) fn is_allowed(db: &Connection) -> Result<bool, Failure> {
+    Ok(db.query_row(sql::MUST_BE_READ, [DENSE], |r| r.get(0))?)
+}
 fn is_said(db: &Connection, expected: bool) -> Result<(), Failure> {
-    let is_there: bool = db.query_row(sql::MUST_BE_READ, [DENSE], |r| r.get(0))?;
-    (is_there == expected)
+    (is_allowed(db)? == expected)
         .then_some(())
         .ok_or(Failure::Damaged(Damage::Repository))
 }

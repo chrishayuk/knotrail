@@ -30,16 +30,11 @@ impl Commit {
         roots: &Roots,
         changes: Vec<u8>,
     ) -> Self {
-        let header = Header {
-            parents: parents.to_vec(),
-            state: stage.put(roots.encode()),
-            changes: stage.put(changes),
-        };
-        let pin = stage.put(header.encode());
+        let pin = finish(&mut stage, parents, roots, changes);
         let (segment, shared) = stage.seal();
         Self {
             pin,
-            parents: header.parents,
+            parents: parents.to_vec(),
             segment,
             shared,
         }
@@ -74,6 +69,20 @@ impl Commit {
         store.admit(self.segment)?;
         Ok(self.pin)
     }
+}
+/// Give a sink what names a finished state. Returns the pin of the commit.
+pub(super) fn finish(
+    sink: &mut impl Sink,
+    parents: &[Pin],
+    roots: &Roots,
+    changes: Vec<u8>,
+) -> Pin {
+    let header = Header {
+        parents: parents.to_vec(),
+        state: sink.put(roots.encode()),
+        changes: sink.put(changes),
+    };
+    sink.put(header.encode())
 }
 /// Prepare a commit whose changes apply to the first parent. With no parents
 /// the changes apply to an empty graph. Nothing is published.

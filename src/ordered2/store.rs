@@ -26,6 +26,10 @@ pub(crate) trait Objects {
 /// Accepts new objects and names them.
 pub(crate) trait Sink {
     fn put(&mut self, bytes: Vec<u8>) -> Pin;
+    /// Whether it could not keep something. Then going on is for nothing.
+    fn has_failed(&self) -> bool {
+        false
+    }
 }
 /// Names objects without keeping them.
 pub(crate) struct Digests;
