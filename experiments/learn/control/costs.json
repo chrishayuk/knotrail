@@ -1,0 +1,39 @@
+{
+  "all_peer_controls": {
+    "cpu_ms": 28.867,
+    "input_bytes": 356658,
+    "output_bytes": 990554,
+    "wall_ms": 31.157
+  },
+  "all_wait_controls": {
+    "cpu_ms": 47.448,
+    "input_bytes": 14395,
+    "output_bytes": 1216054,
+    "wall_ms": 49.294
+  },
+  "cold": {
+    "cpu_ms": 5.646,
+    "input_bytes": 15,
+    "output_bytes": 371,
+    "wall_ms": 7.137
+  },
+  "fit": {
+    "core_bytes": 2486272,
+    "cpu_ms": 47.11,
+    "input_bytes": 39609,
+    "output_bytes": 65,
+    "wall_ms": 113.679
+  },
+  "relearn": {
+    "cpu_ms": 23.157,
+    "input_bytes": 15,
+    "output_bytes": 371,
+    "wall_ms": 24.493
+  },
+  "three_steps": {
+    "cpu_ms": 5.843,
+    "input_bytes": 122,
+    "output_bytes": 36,
+    "wall_ms": 7.403
+  }
+}

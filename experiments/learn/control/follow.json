@@ -1,0 +1,665 @@
+{
+  "base": "53edaadf533ae2524508f6cc28c45e855c2ba30d9dcb65c8d70ccac767fe98d2",
+  "peers": {
+    "both": {
+      "declared": {
+        "copies": 12288,
+        "lost": 0,
+        "net": 16740.0,
+        "protected": 0
+      },
+      "delta": {
+        "copies": 12288,
+        "lost": 0,
+        "net": 16740.0,
+        "protected": 0
+      },
+      "difference": {
+        "copies": 12288,
+        "lost": 0,
+        "net": 16740.0,
+        "protected": 0
+      },
+      "first": {
+        "copies": 12288,
+        "lost": 0,
+        "net": 16740.0,
+        "protected": 0
+      },
+      "last": {
+        "copies": 12288,
+        "lost": 0,
+        "net": 16740.0,
+        "protected": 0
+      },
+      "optional": {
+        "copies": 0,
+        "lost": 0,
+        "net": 19812.0,
+        "protected": 0
+      },
+      "primary": {
+        "copies": 0,
+        "lost": 0,
+        "net": 19812.0,
+        "protected": 0
+      },
+      "raw": {
+        "copies": 12288,
+        "lost": 0,
+        "net": 16740.0,
+        "protected": 0
+      },
+      "refresh": {
+        "copies": 12288,
+        "lost": 0,
+        "net": 16740.0,
+        "protected": 0
+      },
+      "second": {
+        "copies": 12288,
+        "lost": 0,
+        "net": 16740.0,
+        "protected": 0
+      }
+    },
+    "hidden": {
+      "declared": {
+        "copies": 8636,
+        "lost": 585,
+        "net": 18856.0,
+        "protected": 557
+      },
+      "delta": {
+        "copies": 8636,
+        "lost": 585,
+        "net": 18856.0,
+        "protected": 557
+      },
+      "difference": {
+        "copies": 4734,
+        "lost": 1191,
+        "net": 21392.0,
+        "protected": 1177
+      },
+      "first": {
+        "copies": 6336,
+        "lost": 926,
+        "net": 20700.0,
+        "protected": 958
+      },
+      "last": {
+        "copies": 11792,
+        "lost": 76,
+        "net": 17012.0,
+        "protected": 72
+      },
+      "optional": {
+        "copies": 128,
+        "lost": 109,
+        "net": 20022.25,
+        "protected": 107
+      },
+      "primary": {
+        "copies": 0,
+        "lost": 0,
+        "net": 19812.0,
+        "protected": 0
+      },
+      "raw": {
+        "copies": 6524,
+        "lost": 899,
+        "net": 20304.0,
+        "protected": 895
+      },
+      "refresh": {
+        "copies": 2448,
+        "lost": 1577,
+        "net": 22696.0,
+        "protected": 1533
+      },
+      "second": {
+        "copies": 5952,
+        "lost": 1026,
+        "net": 20364.0,
+        "protected": 966
+      }
+    },
+    "noise": {
+      "declared": {
+        "copies": 9340,
+        "lost": 620,
+        "net": 18024.0,
+        "protected": 418
+      },
+      "delta": {
+        "copies": 9340,
+        "lost": 620,
+        "net": 18024.0,
+        "protected": 418
+      },
+      "difference": {
+        "copies": 4734,
+        "lost": 2105,
+        "net": 16356.0,
+        "protected": 952
+      },
+      "first": {
+        "copies": 6336,
+        "lost": 1658,
+        "net": 16672.0,
+        "protected": 768
+      },
+      "last": {
+        "copies": 11792,
+        "lost": 76,
+        "net": 17432.0,
+        "protected": 72
+      },
+      "optional": {
+        "copies": 128,
+        "lost": 108,
+        "net": 20321.75,
+        "protected": 88
+      },
+      "primary": {
+        "copies": 0,
+        "lost": 0,
+        "net": 20232.0,
+        "protected": 0
+      },
+      "raw": {
+        "copies": 7622,
+        "lost": 1198,
+        "net": 17368.0,
+        "protected": 625
+      },
+      "refresh": {
+        "copies": 2418,
+        "lost": 2901,
+        "net": 15444.0,
+        "protected": 1236
+      },
+      "second": {
+        "copies": 5952,
+        "lost": 1825,
+        "net": 16204.0,
+        "protected": 793
+      }
+    },
+    "reverse": {
+      "declared": {
+        "copies": 9592,
+        "lost": 607,
+        "net": 17280.0,
+        "protected": 371
+      },
+      "delta": {
+        "copies": 9592,
+        "lost": 607,
+        "net": 17280.0,
+        "protected": 371
+      },
+      "difference": {
+        "copies": 4734,
+        "lost": 3090,
+        "net": 10172.0,
+        "protected": 724
+      },
+      "first": {
+        "copies": 6336,
+        "lost": 2413,
+        "net": 11704.0,
+        "protected": 577
+      },
+      "last": {
+        "copies": 11792,
+        "lost": 76,
+        "net": 17012.0,
+        "protected": 72
+      },
+      "optional": {
+        "copies": 128,
+        "lost": 110,
+        "net": 19875.5,
+        "protected": 85
+      },
+      "primary": {
+        "copies": 0,
+        "lost": 0,
+        "net": 19812.0,
+        "protected": 0
+      },
+      "raw": {
+        "copies": 8450,
+        "lost": 1092,
+        "net": 16196.0,
+        "protected": 478
+      },
+      "refresh": {
+        "copies": 2388,
+        "lost": 4230,
+        "net": 7108.0,
+        "protected": 911
+      },
+      "second": {
+        "copies": 5952,
+        "lost": 2588,
+        "net": 11380.0,
+        "protected": 624
+      }
+    },
+    "swap": {
+      "declared": {
+        "copies": 5263,
+        "lost": 1087,
+        "net": 21264.0,
+        "protected": 1109
+      },
+      "delta": {
+        "copies": 5263,
+        "lost": 1087,
+        "net": 21264.0,
+        "protected": 1109
+      },
+      "difference": {
+        "copies": 5854,
+        "lost": 1020,
+        "net": 20556.0,
+        "protected": 987
+      },
+      "first": {
+        "copies": 6144,
+        "lost": 971,
+        "net": 20472.0,
+        "protected": 952
+      },
+      "last": {
+        "copies": 10376,
+        "lost": 297,
+        "net": 17832.0,
+        "protected": 285
+      },
+      "optional": {
+        "copies": 234,
+        "lost": 82,
+        "net": 19956.0,
+        "protected": 83
+      },
+      "primary": {
+        "copies": 0,
+        "lost": 0,
+        "net": 19812.0,
+        "protected": 0
+      },
+      "raw": {
+        "copies": 6031,
+        "lost": 979,
+        "net": 20896.0,
+        "protected": 1009
+      },
+      "refresh": {
+        "copies": 4768,
+        "lost": 1201,
+        "net": 21192.0,
+        "protected": 1157
+      },
+      "second": {
+        "copies": 6144,
+        "lost": 981,
+        "net": 20592.0,
+        "protected": 972
+      }
+    },
+    "visible": {
+      "declared": {
+        "copies": 0,
+        "lost": 1952,
+        "net": 24324.0,
+        "protected": 1924
+      },
+      "delta": {
+        "copies": 8636,
+        "lost": 585,
+        "net": 18856.0,
+        "protected": 557
+      },
+      "difference": {
+        "copies": 4734,
+        "lost": 1191,
+        "net": 21392.0,
+        "protected": 1177
+      },
+      "first": {
+        "copies": 6336,
+        "lost": 926,
+        "net": 20700.0,
+        "protected": 958
+      },
+      "last": {
+        "copies": 11792,
+        "lost": 76,
+        "net": 17012.0,
+        "protected": 72
+      },
+      "optional": {
+        "copies": 0,
+        "lost": 144,
+        "net": 20213.5,
+        "protected": 153
+      },
+      "primary": {
+        "copies": 0,
+        "lost": 0,
+        "net": 19812.0,
+        "protected": 0
+      },
+      "raw": {
+        "copies": 6524,
+        "lost": 899,
+        "net": 20304.0,
+        "protected": 895
+      },
+      "refresh": {
+        "copies": 2448,
+        "lost": 1577,
+        "net": 22696.0,
+        "protected": 1533
+      },
+      "second": {
+        "copies": 5952,
+        "lost": 1026,
+        "net": 20364.0,
+        "protected": 966
+      }
+    },
+    "visible_swap": {
+      "declared": {
+        "copies": 0,
+        "lost": 1952,
+        "net": 24324.0,
+        "protected": 1924
+      },
+      "delta": {
+        "copies": 5263,
+        "lost": 1087,
+        "net": 21264.0,
+        "protected": 1109
+      },
+      "difference": {
+        "copies": 5854,
+        "lost": 1020,
+        "net": 20556.0,
+        "protected": 987
+      },
+      "first": {
+        "copies": 6144,
+        "lost": 971,
+        "net": 20472.0,
+        "protected": 952
+      },
+      "last": {
+        "copies": 10376,
+        "lost": 297,
+        "net": 17832.0,
+        "protected": 285
+      },
+      "optional": {
+        "copies": 0,
+        "lost": 239,
+        "net": 20486.5,
+        "protected": 250
+      },
+      "primary": {
+        "copies": 0,
+        "lost": 0,
+        "net": 19812.0,
+        "protected": 0
+      },
+      "raw": {
+        "copies": 6031,
+        "lost": 979,
+        "net": 20896.0,
+        "protected": 1009
+      },
+      "refresh": {
+        "copies": 4768,
+        "lost": 1201,
+        "net": 21192.0,
+        "protected": 1157
+      },
+      "second": {
+        "copies": 6144,
+        "lost": 981,
+        "net": 20592.0,
+        "protected": 972
+      }
+    }
+  },
+  "restored": "8c110f876e00622ea4823b8a7d0133d6d497da5b4f9d41ce6a179e2e897b4984",
+  "variant": "9d403368d66a4fc83a981ecc050767d728e4b779466eb84c5d6e45d2e03b9d8c",
+  "waiting": {
+    "absent": {
+      "acquired": {
+        "edited": 0,
+        "equal": 128,
+        "gained": 0,
+        "lost": 0,
+        "original": 0
+      },
+      "lessons": {
+        "edited": 0,
+        "equal": 128,
+        "gained": 0,
+        "lost": 0,
+        "original": 0
+      },
+      "net": {
+        "edited": -384,
+        "equal": 128,
+        "gained": 0,
+        "lost": 0,
+        "original": -384
+      },
+      "recovered": {
+        "edited": 0,
+        "equal": 128,
+        "gained": 0,
+        "lost": 0,
+        "original": 0
+      },
+      "uses": {
+        "edited": 0,
+        "equal": 128,
+        "gained": 0,
+        "lost": 0,
+        "original": 0
+      }
+    },
+    "beyond": {
+      "acquired": {
+        "edited": 0,
+        "equal": 128,
+        "gained": 0,
+        "lost": 0,
+        "original": 0
+      },
+      "lessons": {
+        "edited": 0,
+        "equal": 128,
+        "gained": 0,
+        "lost": 0,
+        "original": 0
+      },
+      "net": {
+        "edited": -384,
+        "equal": 128,
+        "gained": 0,
+        "lost": 0,
+        "original": -384
+      },
+      "recovered": {
+        "edited": 0,
+        "equal": 128,
+        "gained": 0,
+        "lost": 0,
+        "original": 0
+      },
+      "uses": {
+        "edited": 0,
+        "equal": 128,
+        "gained": 0,
+        "lost": 0,
+        "original": 0
+      }
+    },
+    "cycles": {
+      "acquired": {
+        "edited": 102,
+        "equal": 104,
+        "gained": 1,
+        "lost": 23,
+        "original": 124
+      },
+      "lessons": {
+        "edited": 859,
+        "equal": 87,
+        "gained": 1,
+        "lost": 40,
+        "original": 1018
+      },
+      "net": {
+        "edited": 1380,
+        "equal": 88,
+        "gained": 0,
+        "lost": 40,
+        "original": 2016
+      },
+      "recovered": {
+        "edited": 115,
+        "equal": 115,
+        "gained": 1,
+        "lost": 12,
+        "original": 126
+      },
+      "uses": {
+        "edited": 1068,
+        "equal": 87,
+        "gained": 1,
+        "lost": 40,
+        "original": 1227
+      }
+    },
+    "early": {
+      "acquired": {
+        "edited": 128,
+        "equal": 128,
+        "gained": 0,
+        "lost": 0,
+        "original": 128
+      },
+      "lessons": {
+        "edited": 3380,
+        "equal": 128,
+        "gained": 0,
+        "lost": 0,
+        "original": 3380
+      },
+      "net": {
+        "edited": 12168,
+        "equal": 128,
+        "gained": 0,
+        "lost": 0,
+        "original": 12168
+      },
+      "recovered": {
+        "edited": 128,
+        "equal": 128,
+        "gained": 0,
+        "lost": 0,
+        "original": 128
+      },
+      "uses": {
+        "edited": 3501,
+        "equal": 128,
+        "gained": 0,
+        "lost": 0,
+        "original": 3501
+      }
+    },
+    "inside": {
+      "acquired": {
+        "edited": 125,
+        "equal": 124,
+        "gained": 1,
+        "lost": 3,
+        "original": 127
+      },
+      "lessons": {
+        "edited": 3010,
+        "equal": 108,
+        "gained": 1,
+        "lost": 19,
+        "original": 3254
+      },
+      "net": {
+        "edited": 10880,
+        "equal": 109,
+        "gained": 2,
+        "lost": 17,
+        "original": 11816
+      },
+      "recovered": {
+        "edited": 126,
+        "equal": 125,
+        "gained": 1,
+        "lost": 2,
+        "original": 127
+      },
+      "uses": {
+        "edited": 3107,
+        "equal": 108,
+        "gained": 1,
+        "lost": 19,
+        "original": 3356
+      }
+    },
+    "late": {
+      "acquired": {
+        "edited": 103,
+        "equal": 25,
+        "gained": 103,
+        "lost": 0,
+        "original": 0
+      },
+      "lessons": {
+        "edited": 700,
+        "equal": 23,
+        "gained": 105,
+        "lost": 0,
+        "original": 0
+      },
+      "net": {
+        "edited": 2312,
+        "equal": 24,
+        "gained": 102,
+        "lost": 2,
+        "original": -384
+      },
+      "recovered": {
+        "edited": 105,
+        "equal": 23,
+        "gained": 105,
+        "lost": 0,
+        "original": 0
+      },
+      "uses": {
+        "edited": 713,
+        "equal": 23,
+        "gained": 105,
+        "lost": 0,
+        "original": 0
+      }
+    }
+  }
+}
