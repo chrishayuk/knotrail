@@ -1,0 +1,77 @@
+{
+  "eq": [
+    [
+      1,
+      "7815d93b38fdcb80f05c53f934a8861efee89731e5cfc15b71ae4b2aff81f1f9",
+      {
+        "calls": 56,
+        "refusals": 0,
+        "rows": 56,
+        "trials": 16,
+        "visits": 168
+      },
+      0,
+      {
+        "calls": 0,
+        "refusals": 0,
+        "rows": 0,
+        "trials": 0,
+        "visits": 0
+      }
+    ],
+    [
+      2,
+      "c7a6f1f7de3df31addd78b6b257de96d8744a23e51e1b2798dc9a607c71ec071",
+      {
+        "calls": 4896,
+        "refusals": 0,
+        "rows": 1712,
+        "trials": 400,
+        "visits": 14688
+      },
+      8,
+      {
+        "calls": 6144,
+        "refusals": 0,
+        "rows": 2048,
+        "trials": 0,
+        "visits": 18432
+      }
+    ],
+    [
+      3,
+      "dc213132863ad36429992ccd079b0819ed20e3710d254f762150401a4c418772",
+      {
+        "calls": 15816,
+        "refusals": 0,
+        "rows": 5352,
+        "trials": 1424,
+        "visits": 47448
+      },
+      8,
+      {
+        "calls": 6144,
+        "refusals": 0,
+        "rows": 2048,
+        "trials": 0,
+        "visits": 18432
+      }
+    ]
+  ],
+  "agreement": [
+    "disagree",
+    "agree"
+  ],
+  "large": {
+    "calls": 131072,
+    "refusals": 0,
+    "rows": 131072,
+    "trials": 256,
+    "visits": 393216
+  },
+  "full": 25,
+  "upstream_cut": [
+    1,
+    null
+  ]
+}
