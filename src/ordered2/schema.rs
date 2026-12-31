@@ -38,6 +38,7 @@ impl Map {
 ///
 /// Every commit names both, so a graph has the same identity with and without them. A
 /// repository with dense packs can leave either out and build it again.
+#[cfg_attr(not(feature = "dense"), allow(dead_code))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Derived {
     /// Who uses an occurrence. [`Graph::incoming`](super::Graph::incoming) needs it, and
@@ -47,6 +48,7 @@ pub enum Derived {
     /// edit of a use.
     Owners,
 }
+#[cfg_attr(not(feature = "dense"), allow(dead_code))]
 impl Derived {
     /// Both of them.
     pub const ALL: [Self; 2] = [Self::Incoming, Self::Owners];

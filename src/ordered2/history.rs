@@ -1,8 +1,10 @@
 //! The commit graph: ancestry, merge bases and compaction.
+#[cfg(feature = "dense")]
+use super::schema::Derived;
 use super::{
     failure::Failure,
     header::Header,
-    schema::{Derived, Map, Roots},
+    schema::{Map, Roots},
     segment::Segment,
     store::Store,
     tree,
