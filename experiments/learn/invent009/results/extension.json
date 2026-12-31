@@ -1,0 +1,78 @@
+{
+  "after": "5a92d227c1c7655be8de43652c0bd9dfb414a5c7406684201233ceed1f828806",
+  "before": "cc3adcdab82abaaa5893b1661d4bbc49f835e48d58a0247acbf1fe9ab9c9153a",
+  "edits": [
+    {
+      "after": [
+        200002,
+        200001,
+        200003
+      ],
+      "before": [
+        200031,
+        200032,
+        200033
+      ],
+      "first": 200000,
+      "operator": 200010,
+      "program": 200030,
+      "slots": [
+        200001,
+        200002,
+        200003
+      ]
+    },
+    {
+      "after": [
+        200003,
+        200002,
+        200001
+      ],
+      "before": [
+        200041,
+        200042,
+        200043
+      ],
+      "first": 200000,
+      "operator": 200020,
+      "program": 200040,
+      "slots": [
+        200001,
+        200002,
+        200003
+      ]
+    }
+  ],
+  "fused": {
+    "complete": 18,
+    "held": 1152,
+    "pin": "074fe7d716bc0a460138805205a893ef5923ed113f51a686c57f04c9b08f42b3"
+  },
+  "retention": {
+    "fit": "606b048d99553337445b8a4ae69b519bb2fd752d3408706b4a2954ca739c9ac7",
+    "scope": "one attempt",
+    "selected": [
+      [
+        0
+      ]
+    ],
+    "totals": {
+      "reversal": {
+        "active": 18,
+        "fresh": 24,
+        "kept": 18,
+        "last": 12,
+        "learned": 12,
+        "n": 36
+      },
+      "stable": {
+        "active": 18,
+        "fresh": 24,
+        "kept": 18,
+        "last": 30,
+        "learned": 30,
+        "n": 36
+      }
+    }
+  }
+}

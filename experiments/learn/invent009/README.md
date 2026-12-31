@@ -166,3 +166,18 @@ shared flag, cue, salt for node allocation, inputs and labels. Other
 operations are read (pin and inputs), audit (source pin) and bind
 (program, source pin and three distinct occurrence IDs). See [the
 client](check.py) and [the independent environments](cases.py).
+
+## Additional tests of retention and second-order edits
+
+The [follow-up](results/extension.json) uses two disposable branches and a new synthetic seed. The public bind operation runs the second learned mapping on the **actual three slot occurrence IDs of the first**. The remap client only accepts a permutation preserving the independently stored composite operation. It redirects both flattened mappings from six private slots to the three source occurrences, leaving the source and ordered derivations intact. Reopening the original, rebound and original revisions in sequence reproduces the same destination commit, trials, 18/18 set corrections, 1,152/1,152 held values and 576 protected values per run. This demonstrates bounded rewriting of the representation of a learned transformation. The caller supplies the target, composition rule, permission to share, required semantics and single pass. No recursive self-improvement or storage reduction follows. The earlier occurrences remain in the graph.
+
+A separate exploratory test keeps all programs and asks whether to keep a mapping active for one more investigation. Each case pays for one previous trial. Only its success flag reaches the selector. In two 18-case set blocks, the authority worker learns incremental fit relative to efficient fresh search. It holds out whole blocks during training. Four relation blocks test the choice. Each includes 18 new cases. In two, the link between cue and correction persists across the two trials. In two, the link reverses. An external scorer evaluates both branches and checks generalisation. No test outcome reaches the selector.
+
+| One proposal per case | Stable, out of 36 | Reversed, out of 36 |
+|---|---:|---:|
+| Always use inherited order | 18 | 18 |
+| Always use efficient fresh search | 24 | 24 |
+| Keep after success | 30 | 12 |
+| Learn from the result flag | 30 | 12 |
+
+The learned choice agrees with a one-bit rule. Across both conditions it loses six successes to efficient fresh search. The comparison scores retrospective opportunity at an equal action cap. Paid probes, training, evaluations per offer and earning back the prior are separate questions. The test supplies the previous observation and selects active eligibility. It does not decide permanent deletion.
