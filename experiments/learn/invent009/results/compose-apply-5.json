@@ -1,0 +1,3252 @@
+{
+  "audit": 2205,
+  "before": "013def3ffd69546c0fe0ac03b5423ebcc182636ce9a3881afb56071f4264f9a6",
+  "episodes": [
+    {
+      "diagnostics": [
+        {
+          "arm": 0,
+          "gains": 4,
+          "losses": 7,
+          "success": false,
+          "visits": 49
+        },
+        {
+          "arm": 1,
+          "gains": 4,
+          "losses": 0,
+          "success": false,
+          "visits": 49
+        },
+        {
+          "arm": 2,
+          "gains": 34,
+          "losses": 0,
+          "success": true,
+          "visits": 49
+        },
+        {
+          "arm": 3,
+          "gains": 7,
+          "losses": 8,
+          "success": false,
+          "visits": 49
+        },
+        {
+          "arm": 4,
+          "gains": 17,
+          "losses": 8,
+          "success": false,
+          "visits": 49
+        }
+      ],
+      "executed": 5,
+      "features": [
+        0,
+        1,
+        34,
+        0,
+        0,
+        0
+      ],
+      "filter_checks": 0,
+      "pruned": [],
+      "rank": [
+        1,
+        0,
+        4,
+        2,
+        3
+      ],
+      "reason": "fit",
+      "selected": {
+        "chain": [
+          [
+            0,
+            2,
+            1
+          ],
+          [
+            1,
+            2,
+            0
+          ]
+        ],
+        "key": 2,
+        "pass": true,
+        "program": 200040,
+        "protected_conflict": false,
+        "wiring": [
+          1,
+          2,
+          0
+        ],
+        "work": 49
+      },
+      "slots": 15,
+      "trials": [
+        {
+          "chain": [
+            [
+              1,
+              0,
+              2
+            ]
+          ],
+          "key": 1,
+          "pass": false,
+          "program": 200010,
+          "protected_conflict": false,
+          "wiring": [
+            1,
+            0,
+            2
+          ],
+          "work": 1
+        },
+        {
+          "chain": [
+            [
+              0,
+              2,
+              1
+            ]
+          ],
+          "key": 0,
+          "pass": false,
+          "program": 200000,
+          "protected_conflict": false,
+          "wiring": [
+            0,
+            2,
+            1
+          ],
+          "work": 1
+        },
+        {
+          "chain": [
+            [
+              2,
+              1,
+              0
+            ]
+          ],
+          "key": 4,
+          "pass": false,
+          "program": 200020,
+          "protected_conflict": false,
+          "wiring": [
+            2,
+            1,
+            0
+          ],
+          "work": 2
+        },
+        {
+          "chain": [
+            [
+              0,
+              2,
+              1
+            ],
+            [
+              1,
+              2,
+              0
+            ]
+          ],
+          "key": 2,
+          "pass": true,
+          "program": 200040,
+          "protected_conflict": false,
+          "wiring": [
+            1,
+            2,
+            0
+          ],
+          "work": 49
+        }
+      ],
+      "work": 102,
+      "held": 64
+    },
+    {
+      "diagnostics": [
+        {
+          "arm": 0,
+          "gains": 14,
+          "losses": 2,
+          "success": false,
+          "visits": 49
+        },
+        {
+          "arm": 1,
+          "gains": 1,
+          "losses": 4,
+          "success": false,
+          "visits": 49
+        },
+        {
+          "arm": 2,
+          "gains": 6,
+          "losses": 12,
+          "success": false,
+          "visits": 49
+        },
+        {
+          "arm": 3,
+          "gains": 31,
+          "losses": 0,
+          "success": true,
+          "visits": 49
+        },
+        {
+          "arm": 4,
+          "gains": 12,
+          "losses": 13,
+          "success": false,
+          "visits": 49
+        }
+      ],
+      "executed": 7,
+      "features": [
+        1,
+        0,
+        31,
+        0,
+        0,
+        0
+      ],
+      "filter_checks": 0,
+      "pruned": [],
+      "rank": [
+        4,
+        0,
+        1,
+        2,
+        3
+      ],
+      "reason": "fit",
+      "selected": {
+        "chain": [
+          [
+            0,
+            2,
+            1
+          ],
+          [
+            2,
+            0,
+            1
+          ]
+        ],
+        "key": 3,
+        "pass": true,
+        "program": 200030,
+        "protected_conflict": false,
+        "wiring": [
+          2,
+          0,
+          1
+        ],
+        "work": 49
+      },
+      "slots": 21,
+      "trials": [
+        {
+          "chain": [
+            [
+              2,
+              1,
+              0
+            ]
+          ],
+          "key": 4,
+          "pass": false,
+          "program": 200020,
+          "protected_conflict": false,
+          "wiring": [
+            2,
+            1,
+            0
+          ],
+          "work": 1
+        },
+        {
+          "chain": [
+            [
+              0,
+              2,
+              1
+            ]
+          ],
+          "key": 0,
+          "pass": false,
+          "program": 200000,
+          "protected_conflict": false,
+          "wiring": [
+            0,
+            2,
+            1
+          ],
+          "work": 3
+        },
+        {
+          "chain": [
+            [
+              1,
+              0,
+              2
+            ]
+          ],
+          "key": 1,
+          "pass": false,
+          "program": 200010,
+          "protected_conflict": false,
+          "wiring": [
+            1,
+            0,
+            2
+          ],
+          "work": 1
+        },
+        {
+          "chain": [
+            [
+              0,
+              2,
+              1
+            ],
+            [
+              1,
+              2,
+              0
+            ]
+          ],
+          "key": 2,
+          "pass": false,
+          "program": 200040,
+          "protected_conflict": false,
+          "wiring": [
+            1,
+            2,
+            0
+          ],
+          "work": 1
+        },
+        {
+          "chain": [
+            [
+              0,
+              2,
+              1
+            ],
+            [
+              2,
+              0,
+              1
+            ]
+          ],
+          "key": 3,
+          "pass": true,
+          "program": 200030,
+          "protected_conflict": false,
+          "wiring": [
+            2,
+            0,
+            1
+          ],
+          "work": 49
+        }
+      ],
+      "work": 104,
+      "held": 64
+    },
+    {
+      "diagnostics": [
+        {
+          "arm": 0,
+          "gains": 5,
+          "losses": 8,
+          "success": false,
+          "visits": 49
+        },
+        {
+          "arm": 1,
+          "gains": 2,
+          "losses": 2,
+          "success": false,
+          "visits": 49
+        },
+        {
+          "arm": 2,
+          "gains": 35,
+          "losses": 0,
+          "success": true,
+          "visits": 49
+        },
+        {
+          "arm": 3,
+          "gains": 6,
+          "losses": 8,
+          "success": false,
+          "visits": 49
+        },
+        {
+          "arm": 4,
+          "gains": 15,
+          "losses": 3,
+          "success": false,
+          "visits": 49
+        }
+      ],
+      "executed": 5,
+      "features": [
+        2,
+        1,
+        35,
+        0,
+        1,
+        1
+      ],
+      "filter_checks": 0,
+      "pruned": [],
+      "rank": [
+        0,
+        1,
+        4,
+        2,
+        3
+      ],
+      "reason": "fit",
+      "selected": {
+        "chain": [
+          [
+            0,
+            2,
+            1
+          ],
+          [
+            1,
+            2,
+            0
+          ]
+        ],
+        "key": 2,
+        "pass": true,
+        "program": 200040,
+        "protected_conflict": false,
+        "wiring": [
+          1,
+          2,
+          0
+        ],
+        "work": 49
+      },
+      "slots": 15,
+      "trials": [
+        {
+          "chain": [
+            [
+              0,
+              2,
+              1
+            ]
+          ],
+          "key": 0,
+          "pass": false,
+          "program": 200000,
+          "protected_conflict": false,
+          "wiring": [
+            0,
+            2,
+            1
+          ],
+          "work": 1
+        },
+        {
+          "chain": [
+            [
+              1,
+              0,
+              2
+            ]
+          ],
+          "key": 1,
+          "pass": false,
+          "program": 200010,
+          "protected_conflict": false,
+          "wiring": [
+            1,
+            0,
+            2
+          ],
+          "work": 1
+        },
+        {
+          "chain": [
+            [
+              2,
+              1,
+              0
+            ]
+          ],
+          "key": 4,
+          "pass": false,
+          "program": 200020,
+          "protected_conflict": false,
+          "wiring": [
+            2,
+            1,
+            0
+          ],
+          "work": 5
+        },
+        {
+          "chain": [
+            [
+              0,
+              2,
+              1
+            ],
+            [
+              1,
+              2,
+              0
+            ]
+          ],
+          "key": 2,
+          "pass": true,
+          "program": 200040,
+          "protected_conflict": false,
+          "wiring": [
+            1,
+            2,
+            0
+          ],
+          "work": 49
+        }
+      ],
+      "work": 105,
+      "held": 64
+    },
+    {
+      "diagnostics": [
+        {
+          "arm": 0,
+          "gains": 16,
+          "losses": 0,
+          "success": false,
+          "visits": 49
+        },
+        {
+          "arm": 1,
+          "gains": 1,
+          "losses": 4,
+          "success": false,
+          "visits": 49
+        },
+        {
+          "arm": 2,
+          "gains": 9,
+          "losses": 4,
+          "success": false,
+          "visits": 49
+        },
+        {
+          "arm": 3,
+          "gains": 39,
+          "losses": 0,
+          "success": true,
+          "visits": 49
+        },
+        {
+          "arm": 4,
+          "gains": 8,
+          "losses": 4,
+          "success": false,
+          "visits": 49
+        }
+      ],
+      "executed": 7,
+      "features": [
+        0,
+        0,
+        39,
+        0,
+        0,
+        0
+      ],
+      "filter_checks": 0,
+      "pruned": [],
+      "rank": [
+        1,
+        0,
+        4,
+        2,
+        3
+      ],
+      "reason": "fit",
+      "selected": {
+        "chain": [
+          [
+            0,
+            2,
+            1
+          ],
+          [
+            2,
+            0,
+            1
+          ]
+        ],
+        "key": 3,
+        "pass": true,
+        "program": 200030,
+        "protected_conflict": false,
+        "wiring": [
+          2,
+          0,
+          1
+        ],
+        "work": 49
+      },
+      "slots": 21,
+      "trials": [
+        {
+          "chain": [
+            [
+              1,
+              0,
+              2
+            ]
+          ],
+          "key": 1,
+          "pass": false,
+          "program": 200010,
+          "protected_conflict": false,
+          "wiring": [
+            1,
+            0,
+            2
+          ],
+          "work": 1
+        },
+        {
+          "chain": [
+            [
+              0,
+              2,
+              1
+            ]
+          ],
+          "key": 0,
+          "pass": false,
+          "program": 200000,
+          "protected_conflict": false,
+          "wiring": [
+            0,
+            2,
+            1
+          ],
+          "work": 1
+        },
+        {
+          "chain": [
+            [
+              2,
+              1,
+              0
+            ]
+          ],
+          "key": 4,
+          "pass": false,
+          "program": 200020,
+          "protected_conflict": false,
+          "wiring": [
+            2,
+            1,
+            0
+          ],
+          "work": 1
+        },
+        {
+          "chain": [
+            [
+              0,
+              2,
+              1
+            ],
+            [
+              1,
+              2,
+              0
+            ]
+          ],
+          "key": 2,
+          "pass": false,
+          "program": 200040,
+          "protected_conflict": false,
+          "wiring": [
+            1,
+            2,
+            0
+          ],
+          "work": 1
+        },
+        {
+          "chain": [
+            [
+              0,
+              2,
+              1
+            ],
+            [
+              2,
+              0,
+              1
+            ]
+          ],
+          "key": 3,
+          "pass": true,
+          "program": 200030,
+          "protected_conflict": false,
+          "wiring": [
+            2,
+            0,
+            1
+          ],
+          "work": 49
+        }
+      ],
+      "work": 102,
+      "held": 64
+    },
+    {
+      "diagnostics": [
+        {
+          "arm": 0,
+          "gains": 5,
+          "losses": 5,
+          "success": false,
+          "visits": 49
+        },
+        {
+          "arm": 1,
+          "gains": 7,
+          "losses": 3,
+          "success": false,
+          "visits": 49
+        },
+        {
+          "arm": 2,
+          "gains": 33,
+          "losses": 0,
+          "success": true,
+          "visits": 49
+        },
+        {
+          "arm": 3,
+          "gains": 6,
+          "losses": 7,
+          "success": false,
+          "visits": 49
+        },
+        {
+          "arm": 4,
+          "gains": 19,
+          "losses": 4,
+          "success": false,
+          "visits": 49
+        }
+      ],
+      "executed": 5,
+      "features": [
+        1,
+        1,
+        33,
+        0,
+        1,
+        0
+      ],
+      "filter_checks": 0,
+      "pruned": [],
+      "rank": [
+        4,
+        0,
+        1,
+        2,
+        3
+      ],
+      "reason": "fit",
+      "selected": {
+        "chain": [
+          [
+            0,
+            2,
+            1
+          ],
+          [
+            1,
+            2,
+            0
+          ]
+        ],
+        "key": 2,
+        "pass": true,
+        "program": 200040,
+        "protected_conflict": false,
+        "wiring": [
+          1,
+          2,
+          0
+        ],
+        "work": 49
+      },
+      "slots": 15,
+      "trials": [
+        {
+          "chain": [
+            [
+              2,
+              1,
+              0
+            ]
+          ],
+          "key": 4,
+          "pass": false,
+          "program": 200020,
+          "protected_conflict": false,
+          "wiring": [
+            2,
+            1,
+            0
+          ],
+          "work": 1
+        },
+        {
+          "chain": [
+            [
+              0,
+              2,
+              1
+            ]
+          ],
+          "key": 0,
+          "pass": false,
+          "program": 200000,
+          "protected_conflict": false,
+          "wiring": [
+            0,
+            2,
+            1
+          ],
+          "work": 1
+        },
+        {
+          "chain": [
+            [
+              1,
+              0,
+              2
+            ]
+          ],
+          "key": 1,
+          "pass": false,
+          "program": 200010,
+          "protected_conflict": false,
+          "wiring": [
+            1,
+            0,
+            2
+          ],
+          "work": 1
+        },
+        {
+          "chain": [
+            [
+              0,
+              2,
+              1
+            ],
+            [
+              1,
+              2,
+              0
+            ]
+          ],
+          "key": 2,
+          "pass": true,
+          "program": 200040,
+          "protected_conflict": false,
+          "wiring": [
+            1,
+            2,
+            0
+          ],
+          "work": 49
+        }
+      ],
+      "work": 101,
+      "held": 64
+    },
+    {
+      "diagnostics": [
+        {
+          "arm": 0,
+          "gains": 22,
+          "losses": 2,
+          "success": false,
+          "visits": 49
+        },
+        {
+          "arm": 1,
+          "gains": 3,
+          "losses": 3,
+          "success": false,
+          "visits": 49
+        },
+        {
+          "arm": 2,
+          "gains": 5,
+          "losses": 5,
+          "success": false,
+          "visits": 49
+        },
+        {
+          "arm": 3,
+          "gains": 37,
+          "losses": 0,
+          "success": true,
+          "visits": 49
+        },
+        {
+          "arm": 4,
+          "gains": 10,
+          "losses": 4,
+          "success": false,
+          "visits": 49
+        }
+      ],
+      "executed": 7,
+      "features": [
+        2,
+        0,
+        37,
+        1,
+        0,
+        0
+      ],
+      "filter_checks": 0,
+      "pruned": [],
+      "rank": [
+        0,
+        1,
+        4,
+        2,
+        3
+      ],
+      "reason": "fit",
+      "selected": {
+        "chain": [
+          [
+            0,
+            2,
+            1
+          ],
+          [
+            2,
+            0,
+            1
+          ]
+        ],
+        "key": 3,
+        "pass": true,
+        "program": 200030,
+        "protected_conflict": false,
+        "wiring": [
+          2,
+          0,
+          1
+        ],
+        "work": 49
+      },
+      "slots": 21,
+      "trials": [
+        {
+          "chain": [
+            [
+              0,
+              2,
+              1
+            ]
+          ],
+          "key": 0,
+          "pass": false,
+          "program": 200000,
+          "protected_conflict": false,
+          "wiring": [
+            0,
+            2,
+            1
+          ],
+          "work": 5
+        },
+        {
+          "chain": [
+            [
+              1,
+              0,
+              2
+            ]
+          ],
+          "key": 1,
+          "pass": false,
+          "program": 200010,
+          "protected_conflict": false,
+          "wiring": [
+            1,
+            0,
+            2
+          ],
+          "work": 1
+        },
+        {
+          "chain": [
+            [
+              2,
+              1,
+              0
+            ]
+          ],
+          "key": 4,
+          "pass": false,
+          "program": 200020,
+          "protected_conflict": false,
+          "wiring": [
+            2,
+            1,
+            0
+          ],
+          "work": 1
+        },
+        {
+          "chain": [
+            [
+              0,
+              2,
+              1
+            ],
+            [
+              1,
+              2,
+              0
+            ]
+          ],
+          "key": 2,
+          "pass": false,
+          "program": 200040,
+          "protected_conflict": false,
+          "wiring": [
+            1,
+            2,
+            0
+          ],
+          "work": 1
+        },
+        {
+          "chain": [
+            [
+              0,
+              2,
+              1
+            ],
+            [
+              2,
+              0,
+              1
+            ]
+          ],
+          "key": 3,
+          "pass": true,
+          "program": 200030,
+          "protected_conflict": false,
+          "wiring": [
+            2,
+            0,
+            1
+          ],
+          "work": 49
+        }
+      ],
+      "work": 106,
+      "held": 64
+    },
+    {
+      "diagnostics": [
+        {
+          "arm": 0,
+          "gains": 4,
+          "losses": 4,
+          "success": false,
+          "visits": 49
+        },
+        {
+          "arm": 1,
+          "gains": 7,
+          "losses": 0,
+          "success": false,
+          "visits": 49
+        },
+        {
+          "arm": 2,
+          "gains": 35,
+          "losses": 0,
+          "success": true,
+          "visits": 49
+        },
+        {
+          "arm": 3,
+          "gains": 8,
+          "losses": 4,
+          "success": false,
+          "visits": 49
+        },
+        {
+          "arm": 4,
+          "gains": 16,
+          "losses": 6,
+          "success": false,
+          "visits": 49
+        }
+      ],
+      "executed": 5,
+      "features": [
+        0,
+        1,
+        35,
+        0,
+        0,
+        0
+      ],
+      "filter_checks": 0,
+      "pruned": [],
+      "rank": [
+        1,
+        0,
+        4,
+        2,
+        3
+      ],
+      "reason": "fit",
+      "selected": {
+        "chain": [
+          [
+            0,
+            2,
+            1
+          ],
+          [
+            1,
+            2,
+            0
+          ]
+        ],
+        "key": 2,
+        "pass": true,
+        "program": 200040,
+        "protected_conflict": false,
+        "wiring": [
+          1,
+          2,
+          0
+        ],
+        "work": 49
+      },
+      "slots": 15,
+      "trials": [
+        {
+          "chain": [
+            [
+              1,
+              0,
+              2
+            ]
+          ],
+          "key": 1,
+          "pass": false,
+          "program": 200010,
+          "protected_conflict": false,
+          "wiring": [
+            1,
+            0,
+            2
+          ],
+          "work": 1
+        },
+        {
+          "chain": [
+            [
+              0,
+              2,
+              1
+            ]
+          ],
+          "key": 0,
+          "pass": false,
+          "program": 200000,
+          "protected_conflict": false,
+          "wiring": [
+            0,
+            2,
+            1
+          ],
+          "work": 1
+        },
+        {
+          "chain": [
+            [
+              2,
+              1,
+              0
+            ]
+          ],
+          "key": 4,
+          "pass": false,
+          "program": 200020,
+          "protected_conflict": false,
+          "wiring": [
+            2,
+            1,
+            0
+          ],
+          "work": 2
+        },
+        {
+          "chain": [
+            [
+              0,
+              2,
+              1
+            ],
+            [
+              1,
+              2,
+              0
+            ]
+          ],
+          "key": 2,
+          "pass": true,
+          "program": 200040,
+          "protected_conflict": false,
+          "wiring": [
+            1,
+            2,
+            0
+          ],
+          "work": 49
+        }
+      ],
+      "work": 102,
+      "held": 64
+    },
+    {
+      "diagnostics": [
+        {
+          "arm": 0,
+          "gains": 19,
+          "losses": 2,
+          "success": false,
+          "visits": 49
+        },
+        {
+          "arm": 1,
+          "gains": 4,
+          "losses": 5,
+          "success": false,
+          "visits": 49
+        },
+        {
+          "arm": 2,
+          "gains": 5,
+          "losses": 7,
+          "success": false,
+          "visits": 49
+        },
+        {
+          "arm": 3,
+          "gains": 33,
+          "losses": 0,
+          "success": true,
+          "visits": 49
+        },
+        {
+          "arm": 4,
+          "gains": 6,
+          "losses": 7,
+          "success": false,
+          "visits": 49
+        }
+      ],
+      "executed": 7,
+      "features": [
+        1,
+        0,
+        33,
+        0,
+        0,
+        0
+      ],
+      "filter_checks": 0,
+      "pruned": [],
+      "rank": [
+        4,
+        0,
+        1,
+        2,
+        3
+      ],
+      "reason": "fit",
+      "selected": {
+        "chain": [
+          [
+            0,
+            2,
+            1
+          ],
+          [
+            2,
+            0,
+            1
+          ]
+        ],
+        "key": 3,
+        "pass": true,
+        "program": 200030,
+        "protected_conflict": false,
+        "wiring": [
+          2,
+          0,
+          1
+        ],
+        "work": 49
+      },
+      "slots": 21,
+      "trials": [
+        {
+          "chain": [
+            [
+              2,
+              1,
+              0
+            ]
+          ],
+          "key": 4,
+          "pass": false,
+          "program": 200020,
+          "protected_conflict": false,
+          "wiring": [
+            2,
+            1,
+            0
+          ],
+          "work": 1
+        },
+        {
+          "chain": [
+            [
+              0,
+              2,
+              1
+            ]
+          ],
+          "key": 0,
+          "pass": false,
+          "program": 200000,
+          "protected_conflict": false,
+          "wiring": [
+            0,
+            2,
+            1
+          ],
+          "work": 1
+        },
+        {
+          "chain": [
+            [
+              1,
+              0,
+              2
+            ]
+          ],
+          "key": 1,
+          "pass": false,
+          "program": 200010,
+          "protected_conflict": false,
+          "wiring": [
+            1,
+            0,
+            2
+          ],
+          "work": 1
+        },
+        {
+          "chain": [
+            [
+              0,
+              2,
+              1
+            ],
+            [
+              1,
+              2,
+              0
+            ]
+          ],
+          "key": 2,
+          "pass": false,
+          "program": 200040,
+          "protected_conflict": false,
+          "wiring": [
+            1,
+            2,
+            0
+          ],
+          "work": 1
+        },
+        {
+          "chain": [
+            [
+              0,
+              2,
+              1
+            ],
+            [
+              2,
+              0,
+              1
+            ]
+          ],
+          "key": 3,
+          "pass": true,
+          "program": 200030,
+          "protected_conflict": false,
+          "wiring": [
+            2,
+            0,
+            1
+          ],
+          "work": 49
+        }
+      ],
+      "work": 102,
+      "held": 64
+    },
+    {
+      "diagnostics": [
+        {
+          "arm": 0,
+          "gains": 3,
+          "losses": 6,
+          "success": false,
+          "visits": 49
+        },
+        {
+          "arm": 1,
+          "gains": 5,
+          "losses": 1,
+          "success": false,
+          "visits": 49
+        },
+        {
+          "arm": 2,
+          "gains": 35,
+          "losses": 0,
+          "success": true,
+          "visits": 49
+        },
+        {
+          "arm": 3,
+          "gains": 3,
+          "losses": 7,
+          "success": false,
+          "visits": 49
+        },
+        {
+          "arm": 4,
+          "gains": 21,
+          "losses": 2,
+          "success": false,
+          "visits": 49
+        }
+      ],
+      "executed": 5,
+      "features": [
+        2,
+        1,
+        35,
+        1,
+        1,
+        1
+      ],
+      "filter_checks": 0,
+      "pruned": [],
+      "rank": [
+        0,
+        1,
+        4,
+        2,
+        3
+      ],
+      "reason": "fit",
+      "selected": {
+        "chain": [
+          [
+            0,
+            2,
+            1
+          ],
+          [
+            1,
+            2,
+            0
+          ]
+        ],
+        "key": 2,
+        "pass": true,
+        "program": 200040,
+        "protected_conflict": false,
+        "wiring": [
+          1,
+          2,
+          0
+        ],
+        "work": 49
+      },
+      "slots": 15,
+      "trials": [
+        {
+          "chain": [
+            [
+              0,
+              2,
+              1
+            ]
+          ],
+          "key": 0,
+          "pass": false,
+          "program": 200000,
+          "protected_conflict": false,
+          "wiring": [
+            0,
+            2,
+            1
+          ],
+          "work": 2
+        },
+        {
+          "chain": [
+            [
+              1,
+              0,
+              2
+            ]
+          ],
+          "key": 1,
+          "pass": false,
+          "program": 200010,
+          "protected_conflict": false,
+          "wiring": [
+            1,
+            0,
+            2
+          ],
+          "work": 1
+        },
+        {
+          "chain": [
+            [
+              2,
+              1,
+              0
+            ]
+          ],
+          "key": 4,
+          "pass": false,
+          "program": 200020,
+          "protected_conflict": false,
+          "wiring": [
+            2,
+            1,
+            0
+          ],
+          "work": 5
+        },
+        {
+          "chain": [
+            [
+              0,
+              2,
+              1
+            ],
+            [
+              1,
+              2,
+              0
+            ]
+          ],
+          "key": 2,
+          "pass": true,
+          "program": 200040,
+          "protected_conflict": false,
+          "wiring": [
+            1,
+            2,
+            0
+          ],
+          "work": 49
+        }
+      ],
+      "work": 106,
+      "held": 64
+    },
+    {
+      "diagnostics": [
+        {
+          "arm": 0,
+          "gains": 17,
+          "losses": 1,
+          "success": false,
+          "visits": 49
+        },
+        {
+          "arm": 1,
+          "gains": 0,
+          "losses": 2,
+          "success": false,
+          "visits": 49
+        },
+        {
+          "arm": 2,
+          "gains": 7,
+          "losses": 5,
+          "success": false,
+          "visits": 49
+        },
+        {
+          "arm": 3,
+          "gains": 29,
+          "losses": 0,
+          "success": true,
+          "visits": 49
+        },
+        {
+          "arm": 4,
+          "gains": 10,
+          "losses": 4,
+          "success": false,
+          "visits": 49
+        }
+      ],
+      "executed": 7,
+      "features": [
+        0,
+        0,
+        29,
+        2,
+        0,
+        0
+      ],
+      "filter_checks": 0,
+      "pruned": [],
+      "rank": [
+        1,
+        0,
+        4,
+        2,
+        3
+      ],
+      "reason": "fit",
+      "selected": {
+        "chain": [
+          [
+            0,
+            2,
+            1
+          ],
+          [
+            2,
+            0,
+            1
+          ]
+        ],
+        "key": 3,
+        "pass": true,
+        "program": 200030,
+        "protected_conflict": false,
+        "wiring": [
+          2,
+          0,
+          1
+        ],
+        "work": 49
+      },
+      "slots": 21,
+      "trials": [
+        {
+          "chain": [
+            [
+              1,
+              0,
+              2
+            ]
+          ],
+          "key": 1,
+          "pass": false,
+          "program": 200010,
+          "protected_conflict": false,
+          "wiring": [
+            1,
+            0,
+            2
+          ],
+          "work": 1
+        },
+        {
+          "chain": [
+            [
+              0,
+              2,
+              1
+            ]
+          ],
+          "key": 0,
+          "pass": false,
+          "program": 200000,
+          "protected_conflict": false,
+          "wiring": [
+            0,
+            2,
+            1
+          ],
+          "work": 1
+        },
+        {
+          "chain": [
+            [
+              2,
+              1,
+              0
+            ]
+          ],
+          "key": 4,
+          "pass": false,
+          "program": 200020,
+          "protected_conflict": false,
+          "wiring": [
+            2,
+            1,
+            0
+          ],
+          "work": 2
+        },
+        {
+          "chain": [
+            [
+              0,
+              2,
+              1
+            ],
+            [
+              1,
+              2,
+              0
+            ]
+          ],
+          "key": 2,
+          "pass": false,
+          "program": 200040,
+          "protected_conflict": false,
+          "wiring": [
+            1,
+            2,
+            0
+          ],
+          "work": 1
+        },
+        {
+          "chain": [
+            [
+              0,
+              2,
+              1
+            ],
+            [
+              2,
+              0,
+              1
+            ]
+          ],
+          "key": 3,
+          "pass": true,
+          "program": 200030,
+          "protected_conflict": false,
+          "wiring": [
+            2,
+            0,
+            1
+          ],
+          "work": 49
+        }
+      ],
+      "work": 103,
+      "held": 64
+    },
+    {
+      "diagnostics": [
+        {
+          "arm": 0,
+          "gains": 3,
+          "losses": 9,
+          "success": false,
+          "visits": 49
+        },
+        {
+          "arm": 1,
+          "gains": 7,
+          "losses": 3,
+          "success": false,
+          "visits": 49
+        },
+        {
+          "arm": 2,
+          "gains": 32,
+          "losses": 0,
+          "success": true,
+          "visits": 49
+        },
+        {
+          "arm": 3,
+          "gains": 5,
+          "losses": 9,
+          "success": false,
+          "visits": 49
+        },
+        {
+          "arm": 4,
+          "gains": 18,
+          "losses": 7,
+          "success": false,
+          "visits": 49
+        }
+      ],
+      "executed": 5,
+      "features": [
+        1,
+        1,
+        32,
+        0,
+        1,
+        0
+      ],
+      "filter_checks": 0,
+      "pruned": [],
+      "rank": [
+        4,
+        0,
+        1,
+        2,
+        3
+      ],
+      "reason": "fit",
+      "selected": {
+        "chain": [
+          [
+            0,
+            2,
+            1
+          ],
+          [
+            1,
+            2,
+            0
+          ]
+        ],
+        "key": 2,
+        "pass": true,
+        "program": 200040,
+        "protected_conflict": false,
+        "wiring": [
+          1,
+          2,
+          0
+        ],
+        "work": 49
+      },
+      "slots": 15,
+      "trials": [
+        {
+          "chain": [
+            [
+              2,
+              1,
+              0
+            ]
+          ],
+          "key": 4,
+          "pass": false,
+          "program": 200020,
+          "protected_conflict": false,
+          "wiring": [
+            2,
+            1,
+            0
+          ],
+          "work": 2
+        },
+        {
+          "chain": [
+            [
+              0,
+              2,
+              1
+            ]
+          ],
+          "key": 0,
+          "pass": false,
+          "program": 200000,
+          "protected_conflict": false,
+          "wiring": [
+            0,
+            2,
+            1
+          ],
+          "work": 1
+        },
+        {
+          "chain": [
+            [
+              1,
+              0,
+              2
+            ]
+          ],
+          "key": 1,
+          "pass": false,
+          "program": 200010,
+          "protected_conflict": false,
+          "wiring": [
+            1,
+            0,
+            2
+          ],
+          "work": 1
+        },
+        {
+          "chain": [
+            [
+              0,
+              2,
+              1
+            ],
+            [
+              1,
+              2,
+              0
+            ]
+          ],
+          "key": 2,
+          "pass": true,
+          "program": 200040,
+          "protected_conflict": false,
+          "wiring": [
+            1,
+            2,
+            0
+          ],
+          "work": 49
+        }
+      ],
+      "work": 102,
+      "held": 64
+    },
+    {
+      "diagnostics": [
+        {
+          "arm": 0,
+          "gains": 15,
+          "losses": 2,
+          "success": false,
+          "visits": 49
+        },
+        {
+          "arm": 1,
+          "gains": 5,
+          "losses": 6,
+          "success": false,
+          "visits": 49
+        },
+        {
+          "arm": 2,
+          "gains": 6,
+          "losses": 11,
+          "success": false,
+          "visits": 49
+        },
+        {
+          "arm": 3,
+          "gains": 32,
+          "losses": 0,
+          "success": true,
+          "visits": 49
+        },
+        {
+          "arm": 4,
+          "gains": 8,
+          "losses": 9,
+          "success": false,
+          "visits": 49
+        }
+      ],
+      "executed": 7,
+      "features": [
+        2,
+        0,
+        32,
+        0,
+        1,
+        1
+      ],
+      "filter_checks": 0,
+      "pruned": [],
+      "rank": [
+        0,
+        1,
+        4,
+        2,
+        3
+      ],
+      "reason": "fit",
+      "selected": {
+        "chain": [
+          [
+            0,
+            2,
+            1
+          ],
+          [
+            2,
+            0,
+            1
+          ]
+        ],
+        "key": 3,
+        "pass": true,
+        "program": 200030,
+        "protected_conflict": false,
+        "wiring": [
+          2,
+          0,
+          1
+        ],
+        "work": 49
+      },
+      "slots": 21,
+      "trials": [
+        {
+          "chain": [
+            [
+              0,
+              2,
+              1
+            ]
+          ],
+          "key": 0,
+          "pass": false,
+          "program": 200000,
+          "protected_conflict": false,
+          "wiring": [
+            0,
+            2,
+            1
+          ],
+          "work": 1
+        },
+        {
+          "chain": [
+            [
+              1,
+              0,
+              2
+            ]
+          ],
+          "key": 1,
+          "pass": false,
+          "program": 200010,
+          "protected_conflict": false,
+          "wiring": [
+            1,
+            0,
+            2
+          ],
+          "work": 2
+        },
+        {
+          "chain": [
+            [
+              2,
+              1,
+              0
+            ]
+          ],
+          "key": 4,
+          "pass": false,
+          "program": 200020,
+          "protected_conflict": false,
+          "wiring": [
+            2,
+            1,
+            0
+          ],
+          "work": 1
+        },
+        {
+          "chain": [
+            [
+              0,
+              2,
+              1
+            ],
+            [
+              1,
+              2,
+              0
+            ]
+          ],
+          "key": 2,
+          "pass": false,
+          "program": 200040,
+          "protected_conflict": false,
+          "wiring": [
+            1,
+            2,
+            0
+          ],
+          "work": 1
+        },
+        {
+          "chain": [
+            [
+              0,
+              2,
+              1
+            ],
+            [
+              2,
+              0,
+              1
+            ]
+          ],
+          "key": 3,
+          "pass": true,
+          "program": 200030,
+          "protected_conflict": false,
+          "wiring": [
+            2,
+            0,
+            1
+          ],
+          "work": 49
+        }
+      ],
+      "work": 103,
+      "held": 64
+    },
+    {
+      "diagnostics": [
+        {
+          "arm": 0,
+          "gains": 2,
+          "losses": 3,
+          "success": false,
+          "visits": 49
+        },
+        {
+          "arm": 1,
+          "gains": 6,
+          "losses": 0,
+          "success": false,
+          "visits": 49
+        },
+        {
+          "arm": 2,
+          "gains": 37,
+          "losses": 0,
+          "success": true,
+          "visits": 49
+        },
+        {
+          "arm": 3,
+          "gains": 5,
+          "losses": 3,
+          "success": false,
+          "visits": 49
+        },
+        {
+          "arm": 4,
+          "gains": 23,
+          "losses": 2,
+          "success": false,
+          "visits": 49
+        }
+      ],
+      "executed": 5,
+      "features": [
+        0,
+        1,
+        37,
+        1,
+        0,
+        0
+      ],
+      "filter_checks": 0,
+      "pruned": [],
+      "rank": [
+        1,
+        0,
+        4,
+        2,
+        3
+      ],
+      "reason": "fit",
+      "selected": {
+        "chain": [
+          [
+            0,
+            2,
+            1
+          ],
+          [
+            1,
+            2,
+            0
+          ]
+        ],
+        "key": 2,
+        "pass": true,
+        "program": 200040,
+        "protected_conflict": false,
+        "wiring": [
+          1,
+          2,
+          0
+        ],
+        "work": 49
+      },
+      "slots": 15,
+      "trials": [
+        {
+          "chain": [
+            [
+              1,
+              0,
+              2
+            ]
+          ],
+          "key": 1,
+          "pass": false,
+          "program": 200010,
+          "protected_conflict": false,
+          "wiring": [
+            1,
+            0,
+            2
+          ],
+          "work": 1
+        },
+        {
+          "chain": [
+            [
+              0,
+              2,
+              1
+            ]
+          ],
+          "key": 0,
+          "pass": false,
+          "program": 200000,
+          "protected_conflict": false,
+          "wiring": [
+            0,
+            2,
+            1
+          ],
+          "work": 1
+        },
+        {
+          "chain": [
+            [
+              2,
+              1,
+              0
+            ]
+          ],
+          "key": 4,
+          "pass": false,
+          "program": 200020,
+          "protected_conflict": false,
+          "wiring": [
+            2,
+            1,
+            0
+          ],
+          "work": 4
+        },
+        {
+          "chain": [
+            [
+              0,
+              2,
+              1
+            ],
+            [
+              1,
+              2,
+              0
+            ]
+          ],
+          "key": 2,
+          "pass": true,
+          "program": 200040,
+          "protected_conflict": false,
+          "wiring": [
+            1,
+            2,
+            0
+          ],
+          "work": 49
+        }
+      ],
+      "work": 104,
+      "held": 64
+    },
+    {
+      "diagnostics": [
+        {
+          "arm": 0,
+          "gains": 13,
+          "losses": 2,
+          "success": false,
+          "visits": 49
+        },
+        {
+          "arm": 1,
+          "gains": 2,
+          "losses": 6,
+          "success": false,
+          "visits": 49
+        },
+        {
+          "arm": 2,
+          "gains": 6,
+          "losses": 7,
+          "success": false,
+          "visits": 49
+        },
+        {
+          "arm": 3,
+          "gains": 35,
+          "losses": 0,
+          "success": true,
+          "visits": 49
+        },
+        {
+          "arm": 4,
+          "gains": 10,
+          "losses": 8,
+          "success": false,
+          "visits": 49
+        }
+      ],
+      "executed": 7,
+      "features": [
+        1,
+        0,
+        35,
+        0,
+        0,
+        0
+      ],
+      "filter_checks": 0,
+      "pruned": [],
+      "rank": [
+        4,
+        0,
+        1,
+        2,
+        3
+      ],
+      "reason": "fit",
+      "selected": {
+        "chain": [
+          [
+            0,
+            2,
+            1
+          ],
+          [
+            2,
+            0,
+            1
+          ]
+        ],
+        "key": 3,
+        "pass": true,
+        "program": 200030,
+        "protected_conflict": false,
+        "wiring": [
+          2,
+          0,
+          1
+        ],
+        "work": 49
+      },
+      "slots": 21,
+      "trials": [
+        {
+          "chain": [
+            [
+              2,
+              1,
+              0
+            ]
+          ],
+          "key": 4,
+          "pass": false,
+          "program": 200020,
+          "protected_conflict": false,
+          "wiring": [
+            2,
+            1,
+            0
+          ],
+          "work": 1
+        },
+        {
+          "chain": [
+            [
+              0,
+              2,
+              1
+            ]
+          ],
+          "key": 0,
+          "pass": false,
+          "program": 200000,
+          "protected_conflict": false,
+          "wiring": [
+            0,
+            2,
+            1
+          ],
+          "work": 1
+        },
+        {
+          "chain": [
+            [
+              1,
+              0,
+              2
+            ]
+          ],
+          "key": 1,
+          "pass": false,
+          "program": 200010,
+          "protected_conflict": false,
+          "wiring": [
+            1,
+            0,
+            2
+          ],
+          "work": 1
+        },
+        {
+          "chain": [
+            [
+              0,
+              2,
+              1
+            ],
+            [
+              1,
+              2,
+              0
+            ]
+          ],
+          "key": 2,
+          "pass": false,
+          "program": 200040,
+          "protected_conflict": false,
+          "wiring": [
+            1,
+            2,
+            0
+          ],
+          "work": 1
+        },
+        {
+          "chain": [
+            [
+              0,
+              2,
+              1
+            ],
+            [
+              2,
+              0,
+              1
+            ]
+          ],
+          "key": 3,
+          "pass": true,
+          "program": 200030,
+          "protected_conflict": false,
+          "wiring": [
+            2,
+            0,
+            1
+          ],
+          "work": 49
+        }
+      ],
+      "work": 102,
+      "held": 64
+    },
+    {
+      "diagnostics": [
+        {
+          "arm": 0,
+          "gains": 4,
+          "losses": 7,
+          "success": false,
+          "visits": 49
+        },
+        {
+          "arm": 1,
+          "gains": 3,
+          "losses": 3,
+          "success": false,
+          "visits": 49
+        },
+        {
+          "arm": 2,
+          "gains": 32,
+          "losses": 0,
+          "success": true,
+          "visits": 49
+        },
+        {
+          "arm": 3,
+          "gains": 5,
+          "losses": 8,
+          "success": false,
+          "visits": 49
+        },
+        {
+          "arm": 4,
+          "gains": 20,
+          "losses": 4,
+          "success": false,
+          "visits": 49
+        }
+      ],
+      "executed": 5,
+      "features": [
+        2,
+        1,
+        32,
+        1,
+        0,
+        0
+      ],
+      "filter_checks": 0,
+      "pruned": [],
+      "rank": [
+        0,
+        1,
+        4,
+        2,
+        3
+      ],
+      "reason": "fit",
+      "selected": {
+        "chain": [
+          [
+            0,
+            2,
+            1
+          ],
+          [
+            1,
+            2,
+            0
+          ]
+        ],
+        "key": 2,
+        "pass": true,
+        "program": 200040,
+        "protected_conflict": false,
+        "wiring": [
+          1,
+          2,
+          0
+        ],
+        "work": 49
+      },
+      "slots": 15,
+      "trials": [
+        {
+          "chain": [
+            [
+              0,
+              2,
+              1
+            ]
+          ],
+          "key": 0,
+          "pass": false,
+          "program": 200000,
+          "protected_conflict": false,
+          "wiring": [
+            0,
+            2,
+            1
+          ],
+          "work": 1
+        },
+        {
+          "chain": [
+            [
+              1,
+              0,
+              2
+            ]
+          ],
+          "key": 1,
+          "pass": false,
+          "program": 200010,
+          "protected_conflict": false,
+          "wiring": [
+            1,
+            0,
+            2
+          ],
+          "work": 1
+        },
+        {
+          "chain": [
+            [
+              2,
+              1,
+              0
+            ]
+          ],
+          "key": 4,
+          "pass": false,
+          "program": 200020,
+          "protected_conflict": false,
+          "wiring": [
+            2,
+            1,
+            0
+          ],
+          "work": 4
+        },
+        {
+          "chain": [
+            [
+              0,
+              2,
+              1
+            ],
+            [
+              1,
+              2,
+              0
+            ]
+          ],
+          "key": 2,
+          "pass": true,
+          "program": 200040,
+          "protected_conflict": false,
+          "wiring": [
+            1,
+            2,
+            0
+          ],
+          "work": 49
+        }
+      ],
+      "work": 104,
+      "held": 64
+    },
+    {
+      "diagnostics": [
+        {
+          "arm": 0,
+          "gains": 18,
+          "losses": 2,
+          "success": false,
+          "visits": 49
+        },
+        {
+          "arm": 1,
+          "gains": 2,
+          "losses": 1,
+          "success": false,
+          "visits": 49
+        },
+        {
+          "arm": 2,
+          "gains": 6,
+          "losses": 5,
+          "success": false,
+          "visits": 49
+        },
+        {
+          "arm": 3,
+          "gains": 37,
+          "losses": 0,
+          "success": true,
+          "visits": 49
+        },
+        {
+          "arm": 4,
+          "gains": 10,
+          "losses": 6,
+          "success": false,
+          "visits": 49
+        }
+      ],
+      "executed": 7,
+      "features": [
+        0,
+        0,
+        37,
+        0,
+        0,
+        0
+      ],
+      "filter_checks": 0,
+      "pruned": [],
+      "rank": [
+        1,
+        0,
+        4,
+        2,
+        3
+      ],
+      "reason": "fit",
+      "selected": {
+        "chain": [
+          [
+            0,
+            2,
+            1
+          ],
+          [
+            2,
+            0,
+            1
+          ]
+        ],
+        "key": 3,
+        "pass": true,
+        "program": 200030,
+        "protected_conflict": false,
+        "wiring": [
+          2,
+          0,
+          1
+        ],
+        "work": 49
+      },
+      "slots": 21,
+      "trials": [
+        {
+          "chain": [
+            [
+              1,
+              0,
+              2
+            ]
+          ],
+          "key": 1,
+          "pass": false,
+          "program": 200010,
+          "protected_conflict": false,
+          "wiring": [
+            1,
+            0,
+            2
+          ],
+          "work": 1
+        },
+        {
+          "chain": [
+            [
+              0,
+              2,
+              1
+            ]
+          ],
+          "key": 0,
+          "pass": false,
+          "program": 200000,
+          "protected_conflict": false,
+          "wiring": [
+            0,
+            2,
+            1
+          ],
+          "work": 2
+        },
+        {
+          "chain": [
+            [
+              2,
+              1,
+              0
+            ]
+          ],
+          "key": 4,
+          "pass": false,
+          "program": 200020,
+          "protected_conflict": false,
+          "wiring": [
+            2,
+            1,
+            0
+          ],
+          "work": 2
+        },
+        {
+          "chain": [
+            [
+              0,
+              2,
+              1
+            ],
+            [
+              1,
+              2,
+              0
+            ]
+          ],
+          "key": 2,
+          "pass": false,
+          "program": 200040,
+          "protected_conflict": false,
+          "wiring": [
+            1,
+            2,
+            0
+          ],
+          "work": 2
+        },
+        {
+          "chain": [
+            [
+              0,
+              2,
+              1
+            ],
+            [
+              2,
+              0,
+              1
+            ]
+          ],
+          "key": 3,
+          "pass": true,
+          "program": 200030,
+          "protected_conflict": false,
+          "wiring": [
+            2,
+            0,
+            1
+          ],
+          "work": 49
+        }
+      ],
+      "work": 105,
+      "held": 64
+    },
+    {
+      "diagnostics": [
+        {
+          "arm": 0,
+          "gains": 4,
+          "losses": 9,
+          "success": false,
+          "visits": 49
+        },
+        {
+          "arm": 1,
+          "gains": 4,
+          "losses": 4,
+          "success": false,
+          "visits": 49
+        },
+        {
+          "arm": 2,
+          "gains": 31,
+          "losses": 0,
+          "success": true,
+          "visits": 49
+        },
+        {
+          "arm": 3,
+          "gains": 7,
+          "losses": 8,
+          "success": false,
+          "visits": 49
+        },
+        {
+          "arm": 4,
+          "gains": 18,
+          "losses": 5,
+          "success": false,
+          "visits": 49
+        }
+      ],
+      "executed": 5,
+      "features": [
+        1,
+        1,
+        31,
+        0,
+        0,
+        0
+      ],
+      "filter_checks": 0,
+      "pruned": [],
+      "rank": [
+        4,
+        0,
+        1,
+        2,
+        3
+      ],
+      "reason": "fit",
+      "selected": {
+        "chain": [
+          [
+            0,
+            2,
+            1
+          ],
+          [
+            1,
+            2,
+            0
+          ]
+        ],
+        "key": 2,
+        "pass": true,
+        "program": 200040,
+        "protected_conflict": false,
+        "wiring": [
+          1,
+          2,
+          0
+        ],
+        "work": 49
+      },
+      "slots": 15,
+      "trials": [
+        {
+          "chain": [
+            [
+              2,
+              1,
+              0
+            ]
+          ],
+          "key": 4,
+          "pass": false,
+          "program": 200020,
+          "protected_conflict": false,
+          "wiring": [
+            2,
+            1,
+            0
+          ],
+          "work": 3
+        },
+        {
+          "chain": [
+            [
+              0,
+              2,
+              1
+            ]
+          ],
+          "key": 0,
+          "pass": false,
+          "program": 200000,
+          "protected_conflict": false,
+          "wiring": [
+            0,
+            2,
+            1
+          ],
+          "work": 1
+        },
+        {
+          "chain": [
+            [
+              1,
+              0,
+              2
+            ]
+          ],
+          "key": 1,
+          "pass": false,
+          "program": 200010,
+          "protected_conflict": false,
+          "wiring": [
+            1,
+            0,
+            2
+          ],
+          "work": 1
+        },
+        {
+          "chain": [
+            [
+              0,
+              2,
+              1
+            ],
+            [
+              1,
+              2,
+              0
+            ]
+          ],
+          "key": 2,
+          "pass": true,
+          "program": 200040,
+          "protected_conflict": false,
+          "wiring": [
+            1,
+            2,
+            0
+          ],
+          "work": 49
+        }
+      ],
+      "work": 103,
+      "held": 64
+    },
+    {
+      "diagnostics": [
+        {
+          "arm": 0,
+          "gains": 14,
+          "losses": 2,
+          "success": false,
+          "visits": 49
+        },
+        {
+          "arm": 1,
+          "gains": 0,
+          "losses": 4,
+          "success": false,
+          "visits": 49
+        },
+        {
+          "arm": 2,
+          "gains": 5,
+          "losses": 5,
+          "success": false,
+          "visits": 49
+        },
+        {
+          "arm": 3,
+          "gains": 32,
+          "losses": 0,
+          "success": true,
+          "visits": 49
+        },
+        {
+          "arm": 4,
+          "gains": 8,
+          "losses": 5,
+          "success": false,
+          "visits": 49
+        }
+      ],
+      "executed": 7,
+      "features": [
+        2,
+        0,
+        32,
+        0,
+        0,
+        0
+      ],
+      "filter_checks": 0,
+      "pruned": [],
+      "rank": [
+        0,
+        1,
+        4,
+        2,
+        3
+      ],
+      "reason": "fit",
+      "selected": {
+        "chain": [
+          [
+            0,
+            2,
+            1
+          ],
+          [
+            2,
+            0,
+            1
+          ]
+        ],
+        "key": 3,
+        "pass": true,
+        "program": 200030,
+        "protected_conflict": false,
+        "wiring": [
+          2,
+          0,
+          1
+        ],
+        "work": 49
+      },
+      "slots": 21,
+      "trials": [
+        {
+          "chain": [
+            [
+              0,
+              2,
+              1
+            ]
+          ],
+          "key": 0,
+          "pass": false,
+          "program": 200000,
+          "protected_conflict": false,
+          "wiring": [
+            0,
+            2,
+            1
+          ],
+          "work": 3
+        },
+        {
+          "chain": [
+            [
+              1,
+              0,
+              2
+            ]
+          ],
+          "key": 1,
+          "pass": false,
+          "program": 200010,
+          "protected_conflict": false,
+          "wiring": [
+            1,
+            0,
+            2
+          ],
+          "work": 1
+        },
+        {
+          "chain": [
+            [
+              2,
+              1,
+              0
+            ]
+          ],
+          "key": 4,
+          "pass": false,
+          "program": 200020,
+          "protected_conflict": false,
+          "wiring": [
+            2,
+            1,
+            0
+          ],
+          "work": 1
+        },
+        {
+          "chain": [
+            [
+              0,
+              2,
+              1
+            ],
+            [
+              1,
+              2,
+              0
+            ]
+          ],
+          "key": 2,
+          "pass": false,
+          "program": 200040,
+          "protected_conflict": false,
+          "wiring": [
+            1,
+            2,
+            0
+          ],
+          "work": 1
+        },
+        {
+          "chain": [
+            [
+              0,
+              2,
+              1
+            ],
+            [
+              2,
+              0,
+              1
+            ]
+          ],
+          "key": 3,
+          "pass": true,
+          "program": 200030,
+          "protected_conflict": false,
+          "wiring": [
+            2,
+            0,
+            1
+          ],
+          "work": 49
+        }
+      ],
+      "work": 104,
+      "held": 64
+    }
+  ],
+  "limit": 5,
+  "ok": true,
+  "pin": "54ce7c3c9ef16bd2d7337fd8969c5cfd1e8b700e21cad1e7d2667ec4e95fe539",
+  "policy": "apply",
+  "prior": "cc3adcdab82abaaa5893b1661d4bbc49f835e48d58a0247acbf1fe9ab9c9153a",
+  "work": 1860
+}
