@@ -74,3 +74,5 @@ The [BENCH-013 through 020 follow-up](EXTENDED.md) covers computational cost, lo
 [Indexed discovery and promotion](DISCOVERY-RESULTS.md) covers BENCH-021 through 028, cold reference replay and the paired thousand-stage follow-up.
 
 [Unseen compositions and scaling](NOVEL-RESULTS.md) covers BENCH-029 through 036, including the matched direct-join control and consumer replay.
+
+[Active acquisition and the cost of evidence](VOCABULARY-RESULTS.md) covers BENCH-037 through 044, including optimal fresh questions, a batched index and a depth-balanced withdrawal control.

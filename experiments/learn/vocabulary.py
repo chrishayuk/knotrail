@@ -100,14 +100,15 @@ def measure(args):
         }
 
 
-def timings(exe, reference, repeats, rounds):
+def timings(exe, reference, repeats, rounds, batch):
     result = {}
     for family in FAMILIES:
-        for interface in ("sparse", "dense"):
-            runs = {p: [] for p in POLICIES}
+        for interface in ("batch",) if batch else ("sparse", "dense"):
+            policies = POLICIES[:2] if batch else POLICIES
+            runs = {p: [] for p in policies}
             for i in range(rounds):
-                j = i % len(POLICIES)
-                order = POLICIES[j:] + POLICIES[:j]
+                j = i % len(policies)
+                order = policies[j:] + policies[:j]
                 for p in order:
                     row = measure([exe, "confirm", family, p, interface, str(repeats)])
                     expected = reference[family + "/" + p]
@@ -144,15 +145,17 @@ def timings(exe, reference, repeats, rounds):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("phase", choices=["dev", "confirm", "timing"])
+    parser.add_argument("phase", choices=["dev", "confirm", "timing", "batch"])
     parser.add_argument("--rows", type=Path)
     parser.add_argument("--rounds", type=int, default=10)
     parser.add_argument("--repeat", type=int, default=12)
     opts = parser.parse_args()
     exe = executable()
-    if opts.phase == "timing":
+    if opts.phase in ("timing", "batch"):
         ref = json.loads((BASE / "reports/vocabulary/confirm.json").read_text())
-        result = timings(exe, ref["results"], opts.repeat, opts.rounds)
+        result = timings(
+            exe, ref["results"], opts.repeat, opts.rounds, opts.phase == "batch"
+        )
     else:
         raw = subprocess.check_output([exe, opts.phase])
         result = audit(raw, opts.phase)

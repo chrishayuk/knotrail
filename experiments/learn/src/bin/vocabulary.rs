@@ -81,7 +81,7 @@ struct Record {
     counts: Counts,
 }
 
-fn run<const DENSE: bool>(
+fn run<const DENSE: bool, const BATCH: bool>(
     seed: u64,
     family: Family,
     policy: Policy,
@@ -92,15 +92,27 @@ fn run<const DENSE: bool>(
     let mut outputs = Vec::with_capacity(targets.len());
     let start = timed.then(Instant::now);
     let mut memory = Memory::new(policy);
+    let battery = BATCH.then(|| world::Battery::compile(std::hint::black_box(&search::SPLIT)));
     let bytes = memory.bytes();
     for (stage, target) in targets.iter().enumerate() {
         let before = counts.labels;
-        let candidate = memory.discover(
-            stage + 1,
-            target.depth,
-            |g, offer| target.ask::<DENSE>(g, offer),
-            &mut counts,
-        );
+        let candidate = if let Some(q) = &battery {
+            memory.packed(
+                target.depth,
+                |g| q.ask::<0, 3>(target, g),
+                |g| q.ask::<0, 1>(target, g)[0],
+                |g| q.ask::<1, 2>(target, g),
+                |g, offer| target.ask::<false>(g, offer),
+                &mut counts,
+            )
+        } else {
+            memory.discover(
+                stage + 1,
+                target.depth,
+                |g, offer| target.ask::<DENSE>(g, offer),
+                &mut counts,
+            )
+        };
         outputs.push(candidate);
         let spent = counts.labels - before;
         counts.by_block[stage / 100] += spent;
@@ -140,8 +152,11 @@ fn main() {
         for family in FAMILIES {
             for policy in policies() {
                 for seed in first..first + 16 {
-                    let row = run::<false>(seed, family, policy, false).0;
-                    assert_eq!(row, run::<true>(seed, family, policy, false).0);
+                    let row = run::<false, false>(seed, family, policy, false).0;
+                    assert_eq!(row, run::<true, false>(seed, family, policy, false).0);
+                    if matches!(policy, Policy::Fresh | Policy::Joint) {
+                        assert_eq!(row, run::<false, true>(seed, family, policy, false).0);
+                    }
                     rows.push(row);
                 }
             }
@@ -163,8 +178,9 @@ fn main() {
     for _ in 0..repeat {
         for seed in first..first + 16 {
             let (row, nanos) = match args[3].as_str() {
-                "dense" => run::<true>(seed, family, policy, true),
-                "sparse" => run::<false>(seed, family, policy, true),
+                "dense" => run::<true, false>(seed, family, policy, true),
+                "batch" => run::<false, true>(seed, family, policy, true),
+                "sparse" => run::<false, false>(seed, family, policy, true),
                 _ => panic!("unknown interface"),
             };
             elapsed += nanos;
@@ -198,14 +214,14 @@ mod tests {
             assert_eq!(work.labels, 90);
         }
         for p in policies() {
-            let one = run::<false>(1, Family::Drift, p, false).0;
-            assert_eq!(one, run::<true>(1, Family::Drift, p, false).0);
+            let one = run::<false, false>(1, Family::Drift, p, false).0;
+            assert_eq!(one, run::<true, false>(1, Family::Drift, p, false).0);
         }
     }
 
     #[test]
     fn independent_recovery_and_withdrawal() {
-        let study = |p| run::<false>(2, Family::Stable, p, false).0.counts;
+        let study = |p| run::<false, false>(2, Family::Stable, p, false).0.counts;
         let joint = study(Joint);
         assert_eq!(joint.rejected, 0);
         assert_eq!(joint.labels, 63000 - 11 * joint.offered);
@@ -223,7 +239,7 @@ mod tests {
 
     #[test]
     fn stale_fragments_are_never_silently_accepted() {
-        let study = |p| run::<false>(3, Family::Drift, p, false).0.counts;
+        let study = |p| run::<false, false>(3, Family::Drift, p, false).0.counts;
         assert!(study(Trust).exact < 1000);
         let verified = study(Joint);
         assert!(verified.rejected > 0);
@@ -232,5 +248,47 @@ mod tests {
             verified.labels,
             63000 + verified.offered - 12 * (verified.offered - verified.rejected)
         );
+    }
+}
+
+#[cfg(test)]
+mod balance {
+    use super::*;
+    #[test]
+    fn equal_withdrawal_counts_at_each_depth() {
+        let mut labels = [0u64; 3];
+        for seed in 129..145 {
+            let targets = world::tasks(seed, Family::Stable);
+            let mut closed = [0; 4];
+            let mut memory =
+                [Policy::Joint, Policy::Withhold(2), Policy::Alternate(2)].map(Memory::new);
+            let mut counts: [Counts; 3] = std::array::from_fn(|_| Counts::default());
+            for (i, target) in targets.iter().enumerate() {
+                // 2 closes access. 1 leaves it open. No other use of the stage counter.
+                let close = i % 40 >= 36;
+                closed[target.depth - 2] += usize::from(close);
+                for (m, work) in memory.iter_mut().zip(&mut counts) {
+                    let acquired = m.discover(
+                        1 + usize::from(close),
+                        target.depth,
+                        |g, probe| target.ask::<false>(g, probe),
+                        work,
+                    );
+                    assert!(target.qualify(&acquired));
+                }
+            }
+            assert_eq!(closed, [25; 4]);
+            assert_eq!(counts[1].closed, 350);
+            assert_eq!(counts[2].closed, 350);
+            assert_eq!(counts[0].labels, counts[2].labels);
+            assert_eq!(
+                counts[1].labels,
+                counts[0].labels + 11 * counts[2].recomposed
+            );
+            for (sum, work) in labels.iter_mut().zip(counts) {
+                *sum += work.labels;
+            }
+        }
+        assert_eq!(labels, [448078, 505256, 448078]);
     }
 }

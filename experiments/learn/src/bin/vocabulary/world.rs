@@ -101,3 +101,40 @@ impl Program {
         positive
     }
 }
+
+/// Compile a fixed battery of independent membership questions. No task data here.
+pub struct Battery([u8; RADIX]);
+
+impl Battery {
+    #[inline(never)]
+    pub fn compile(masks: &[u64; 6]) -> Self {
+        Self(std::array::from_fn(|v| {
+            masks.iter().enumerate().fold(0, |answers, (i, mask)| {
+                answers | (((mask >> v) & 1) as u8) << i
+            })
+        }))
+    }
+
+    #[inline(never)]
+    pub fn ask<const START: usize, const N: usize>(&self, task: &Program, g: usize) -> [u8; N] {
+        assert!(g < task.depth);
+        std::array::from_fn(|i| self.0[task.requirements[g][START + i] as usize])
+    }
+}
+
+#[test]
+fn battery_respects_arbitrary_question_order() {
+    let masks = [1, 5, 0, u64::MAX, 1 << 63, 17];
+    let questions = Battery::compile(&masks);
+    for task in tasks(5, Family::Independent) {
+        for g in 0..task.depth {
+            for (s, answers) in questions.ask::<0, 3>(&task, g).into_iter().enumerate() {
+                for (bit, mask) in masks.iter().enumerate() {
+                    let mut offer = OPEN;
+                    offer[s] = *mask;
+                    assert_eq!(task.ask::<true>(g, offer), answers & (1 << bit) != 0);
+                }
+            }
+        }
+    }
+}

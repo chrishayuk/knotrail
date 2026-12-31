@@ -16,7 +16,7 @@ const fn questions() -> [u64; 6] {
     }
     q
 }
-const SPLIT: [u64; 6] = questions();
+pub const SPLIT: [u64; 6] = questions();
 
 #[inline]
 fn read<const SLOT: usize>(ask: &mut impl FnMut(Probe) -> bool, start: usize, end: usize) -> u8 {
@@ -225,5 +225,48 @@ fn bucket(key: usize, n: usize) -> usize {
         key
     } else {
         (GROUPS * (key % RADIX) + key / RADIX) % n
+    }
+}
+
+impl Memory {
+    pub fn packed(
+        &mut self,
+        depth: usize,
+        all: impl Fn(usize) -> Triple,
+        anchor: impl Fn(usize) -> u8,
+        rest: impl Fn(usize) -> [u8; 2],
+        verify: impl Fn(usize, Probe) -> bool,
+        work: &mut Counts,
+    ) -> [Triple; GROUPS] {
+        let mut program = [[0; 3]; GROUPS];
+        if self.policy == Policy::Fresh {
+            for (g, t) in program[..depth].iter_mut().enumerate() {
+                *t = all(g);
+            }
+            work.labels += 18 * depth as u64;
+            return program;
+        }
+        assert_eq!(self.policy, Policy::Joint);
+        for (g, t) in program[..depth].iter_mut().enumerate() {
+            let a = anchor(g);
+            work.labels += 6;
+            let guess = self.proposal(1, g, a, 6, work);
+            *t = if let Some(triple) = guess.filter(|triple| {
+                work.labels += 1;
+                work.offered += 1;
+                work.checks += 1;
+                let ok = verify(g, triple.map(|v| 1 << v));
+                work.rejected += u64::from(!ok);
+                ok
+            }) {
+                triple
+            } else {
+                work.labels += 12;
+                let [b, c] = rest(g);
+                [a, b, c]
+            };
+            self.update(g, *t, work);
+        }
+        program
     }
 }
