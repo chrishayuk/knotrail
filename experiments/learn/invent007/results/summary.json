@@ -1,0 +1,102 @@
+{
+  "adaptive-1": {
+    "pin": "95c1b3bf5d6b77973ba516e48b7d0b20111f45360135fea0dfbced3e5aa739b7",
+    "solved": 19,
+    "tasks": 22,
+    "search": 793677484,
+    "probes": 992946,
+    "cases": 1596,
+    "correct": 1596,
+    "shifted": [
+      "double_branch",
+      "double_linear",
+      "third",
+      "rotate",
+      "multiply_twice",
+      "geometric",
+      "affine"
+    ],
+    "held_visits": 209112
+  },
+  "fixed-1": {
+    "pin": "8cadfe3f6b05546d5fa57a289d2b3566271fc15d3247128b0997ed1fa809b4b1",
+    "solved": 14,
+    "tasks": 22,
+    "search": 353647612,
+    "probes": 46297,
+    "cases": 1096,
+    "correct": 1096,
+    "shifted": [
+      "third",
+      "geometric",
+      "affine"
+    ],
+    "held_visits": 89912
+  },
+  "fixed-14": {
+    "pin": "fa64085b9377d971f62d49ad96f7ae91671b51cb699c964e2f7545dd3c0576c9",
+    "solved": 16,
+    "tasks": 22,
+    "search": 2889581730,
+    "probes": 311340,
+    "cases": 1220,
+    "correct": 1220,
+    "shifted": [
+      "double_linear",
+      "third",
+      "geometric",
+      "affine",
+      "hard"
+    ],
+    "held_visits": 108610
+  },
+  "extend-1": {
+    "pin": "4819b98c5f85b5422d82e0dfbcef466174704bc7ec5bf3bf210e98edfebc5b0a",
+    "solved": 19,
+    "tasks": 22,
+    "search": 353860468,
+    "probes": 4129133,
+    "cases": 1596,
+    "correct": 1596,
+    "shifted": [
+      "double_branch",
+      "double_linear",
+      "third",
+      "rotate",
+      "multiply_twice",
+      "geometric",
+      "affine"
+    ],
+    "held_visits": 230912
+  },
+  "wide-1": {
+    "pin": "95c1b3bf5d6b77973ba516e48b7d0b20111f45360135fea0dfbced3e5aa739b7",
+    "solved": 19,
+    "tasks": 22,
+    "search": 353934948,
+    "probes": 6194549,
+    "cases": 1596,
+    "correct": 1596,
+    "shifted": [
+      "double_branch",
+      "double_linear",
+      "third",
+      "rotate",
+      "multiply_twice",
+      "geometric",
+      "affine"
+    ],
+    "held_visits": 209112
+  },
+  "proved_outside_original": [
+    "challenge",
+    "double_branch",
+    "rotate",
+    "multiply_twice",
+    "fifth"
+  ],
+  "recovered_with_more_search": [
+    "double_linear",
+    "hard"
+  ]
+}

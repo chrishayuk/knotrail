@@ -8,14 +8,14 @@ pub(crate) enum Strategy {
     Early,
     Plain,
 }
-type Projection = [i64; 3];
-fn diagonal(sig: &[i64]) -> Projection {
+pub(super) type Projection = [i64; 3];
+pub(super) fn diagonal(sig: &[i64]) -> Projection {
     [sig[48], sig[40], sig[32]]
 }
 
 // Every permitted port binding is identical on the diagonal. This superset
 // includes partial programs that would fail a full-grid qualification.
-fn possible(pool: &BTreeSet<Projection>, goal: Projection) -> bool {
+pub(super) fn possible(pool: &BTreeSet<Projection>, goal: Projection) -> bool {
     if pool.contains(&goal) {
         return true;
     }
@@ -36,7 +36,7 @@ fn possible(pool: &BTreeSet<Projection>, goal: Projection) -> bool {
         })
     })
 }
-fn project(
+pub(super) fn project(
     bank: &Bank,
     parents: &[usize],
     lib: &[invention::Caller],

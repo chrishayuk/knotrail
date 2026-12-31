@@ -1,5 +1,7 @@
 //! Variable structure study. Only the anonymous panel of inputs enters enumeration.
 use super::*;
+#[path = "adaptive.rs"]
+mod adaptive;
 #[path = "lifetime.rs"]
 mod lifetime;
 use std::{collections::BTreeSet, time::Instant};
@@ -33,6 +35,11 @@ fn features(s: &Search) -> Vec<Machine> {
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
 pub(super) enum Query {
+    Adaptive {
+        tasks: Vec<Vec<i64>>,
+        strategy: adaptive::Policy,
+        budget: usize,
+    },
     Offspring {
         pin: String,
         root: Id,
@@ -443,21 +450,35 @@ fn read(path: &Path, pin: String, root: Id, inputs: Vec<[i64; 2]>, cut: Option<I
     let f = Repository::open(path, Durability::Device)?;
     let store = f.load(Verify::Now)?;
     let g = reopen(&store, &pin)?;
+    let content = hex(g.state());
+    evaluate(&g, root, &inputs, cut, &content, true)
+}
+fn evaluate(
+    g: &Graph<'_>,
+    root: Id,
+    inputs: &[[i64; 2]],
+    cut: Option<Id>,
+    content: &str,
+    strict: bool,
+) -> Result<J> {
     let n = g.get(root)?.record;
+    if n.label == "attach" {
+        return adaptive::evaluate_join(g, root, inputs, cut, content);
+    }
     let size = match n.label {
-        "single" => 1,
+        "single" | "derived" => 1,
         "sum" | "difference" => 2,
         "sum3" | "diff3" => 3,
         _ => return Err("unknown root".into()),
     };
     let uses = g.row(root)?;
     let post = match n.get("axis") {
-        Some(Value::Uint(axis @ 0..=1)) if size == 3 => {
-            let target = uses.uses().get(3).ok_or("transform")?.target;
+        Some(Value::Uint(axis @ 0..=1)) if size == 3 || n.label == "derived" => {
+            let target = uses.uses().get(size).ok_or("transform")?.target;
             Some((
                 target,
                 axis as usize,
-                load_at(&g, target.checked_sub(1).ok_or("target")?, 0)?,
+                load_at(g, target.checked_sub(1).ok_or("target")?, 0)?,
             ))
         }
         None | Some(Value::Uint(2)) => None,
@@ -487,10 +508,10 @@ fn read(path: &Path, pin: String, root: Id, inputs: Vec<[i64; 2]>, cut: Option<I
                 callee = r.uses().get(1).ok_or("call")?.target;
             }
         }
-        let m = load_at(&g, entry - 1, callee)?;
+        let m = load_at(g, entry - 1, callee)?;
         let parent = if callee >= 10000 {
             deps.insert(callee);
-            Some(load_at(&g, callee - 1, 0)?)
+            Some(load_at(g, callee - 1, 0)?)
         } else {
             None
         };
@@ -499,7 +520,7 @@ fn read(path: &Path, pin: String, root: Id, inputs: Vec<[i64; 2]>, cut: Option<I
         };
         parts.push((entry, m, callee, parent, PORTS[k as usize]));
     }
-    if cut.is_some_and(|id| !deps.contains(&id)) {
+    if strict && cut.is_some_and(|id| !deps.contains(&id)) {
         return Err("unknown callee".into());
     }
     let mut rows = vec![];
@@ -526,7 +547,7 @@ fn read(path: &Path, pin: String, root: Id, inputs: Vec<[i64; 2]>, cut: Option<I
             for event in trace.into_iter().filter(J::is_object) {
                 calls.push(json!([i, entry, callee, event]));
             }
-            let v = if let (2, Some((id, axis, m)), Some(u)) = (i, &post, v) {
+            let v = if let (true, Some((id, axis, m)), Some(u)) = (i + 1 == size, &post, v) {
                 let args = [point[*axis], u];
                 let (z, w) = if cut == Some(*id) {
                     (None, 0)
@@ -557,10 +578,15 @@ fn read(path: &Path, pin: String, root: Id, inputs: Vec<[i64; 2]>, cut: Option<I
         }
         rows.push(json!([answer, work, calls]));
     }
-    Ok(json!({"ok":true,"answers":rows,"content":hex(g.state()),"dependencies":deps}))
+    Ok(json!({"ok":true,"answers":rows,"content":content,"dependencies":deps}))
 }
 pub(super) fn process(path: &Path, q: Query) -> Result<J> {
     match q {
+        Query::Adaptive {
+            tasks,
+            strategy,
+            budget,
+        } => adaptive::fit(path, tasks, strategy, budget),
         Query::Offspring {
             pin,
             root,
