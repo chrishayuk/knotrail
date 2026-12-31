@@ -1,0 +1,308 @@
+{
+  "chosen": {
+    "decision": {
+      "assigned": false,
+      "cell": [
+        {
+          "complete": 1,
+          "credit": 20,
+          "n": 1
+        },
+        {
+          "complete": 1,
+          "credit": -50,
+          "n": 1
+        }
+      ],
+      "chosen": null,
+      "excluded_siblings": 1,
+      "from_feedback": true,
+      "offer": "case4",
+      "prior": {
+        "choice": "case4",
+        "disagreement": false,
+        "event": "case4",
+        "group_overlap": false,
+        "votes": [
+          {
+            "choice": "case4",
+            "keys": [
+              0
+            ],
+            "offers": [
+              {
+                "estimate": [
+                  1.0,
+                  3
+                ],
+                "offer": "case4"
+              }
+            ],
+            "reason": "positive"
+          }
+        ]
+      },
+      "query": {
+        "calls": [
+          {
+            "definition": 3,
+            "id": 1,
+            "input_nodes": [
+              10000039,
+              10000040
+            ],
+            "input_uses": [
+              160000609,
+              160000610
+            ],
+            "inputs": [
+              1,
+              4
+            ],
+            "producer_use": 160000608,
+            "result_node": 10000038,
+            "status": "value",
+            "value": 1,
+            "visits": 50
+          }
+        ],
+        "uses": [
+          {
+            "edge": 160000656,
+            "offer": "case4",
+            "port": 0,
+            "result": 1,
+            "result_node": 10000038,
+            "row": 0,
+            "status": "resolved"
+          }
+        ],
+        "visits": 50
+      },
+      "review": false,
+      "root": "r4",
+      "step": 4,
+      "suggested": false
+    },
+    "early": "0b8af338c0e654a1354c1d4095f3d4d2f9fe28e720861badbfe11e10ba5dbd06",
+    "latest": "dcf8fed1236e66210659d9d2fd87698ebbe5c482b35aa3752d2900ba2955d3c8",
+    "ledger": [
+      {
+        "active": true,
+        "alternate": null,
+        "assigned": false,
+        "credit": -50,
+        "decision": 20000009,
+        "decision_pin": "0b8af338c0e654a1354c1d4095f3d4d2f9fe28e720861badbfe11e10ba5dbd06",
+        "event": "case1",
+        "group": "case1",
+        "observed": {
+          "child": "actual",
+          "complete": true,
+          "spent": 150
+        },
+        "offer": "case1",
+        "review": true,
+        "root": "r1",
+        "step": 1
+      },
+      {
+        "active": true,
+        "alternate": null,
+        "assigned": true,
+        "credit": 20,
+        "decision": 20000017,
+        "decision_pin": "5072fd7443c2875befa5467d59d4f4cdbd01a88ba74946b548e3740a258c66c5",
+        "event": "case2",
+        "group": "case2",
+        "observed": {
+          "child": "actual",
+          "complete": true,
+          "spent": 80
+        },
+        "offer": "case2",
+        "review": false,
+        "root": "r2",
+        "step": 2
+      },
+      {
+        "active": true,
+        "alternate": null,
+        "assigned": false,
+        "credit": null,
+        "decision": 20000025,
+        "decision_pin": "a5e39eacf230012f1c7220c82a441847fe96855dbb03fdc13066b909bd6fb834",
+        "event": "case3",
+        "group": "case3",
+        "observed": {
+          "child": "actual",
+          "complete": false,
+          "spent": 140
+        },
+        "offer": "case3",
+        "review": false,
+        "root": "r3",
+        "step": 3
+      }
+    ]
+  },
+  "paired": {
+    "decision": {
+      "assigned": false,
+      "cell": [
+        {
+          "complete": 2,
+          "credit": 30,
+          "n": 2
+        },
+        {
+          "complete": 2,
+          "credit": -110,
+          "n": 2
+        }
+      ],
+      "chosen": null,
+      "excluded_siblings": 1,
+      "from_feedback": true,
+      "offer": "case4",
+      "prior": {
+        "choice": "case4",
+        "disagreement": false,
+        "event": "case4",
+        "group_overlap": false,
+        "votes": [
+          {
+            "choice": "case4",
+            "keys": [
+              0
+            ],
+            "offers": [
+              {
+                "estimate": [
+                  1.0,
+                  3
+                ],
+                "offer": "case4"
+              }
+            ],
+            "reason": "positive"
+          }
+        ]
+      },
+      "query": {
+        "calls": [
+          {
+            "definition": 3,
+            "id": 1,
+            "input_nodes": [
+              10000039,
+              10000040
+            ],
+            "input_uses": [
+              160000609,
+              160000610
+            ],
+            "inputs": [
+              1,
+              4
+            ],
+            "producer_use": 160000608,
+            "result_node": 10000038,
+            "status": "value",
+            "value": 1,
+            "visits": 50
+          }
+        ],
+        "uses": [
+          {
+            "edge": 160000656,
+            "offer": "case4",
+            "port": 0,
+            "result": 1,
+            "result_node": 10000038,
+            "row": 0,
+            "status": "resolved"
+          }
+        ],
+        "visits": 50
+      },
+      "review": false,
+      "root": "r4",
+      "step": 4,
+      "suggested": false
+    },
+    "early": "a8a593ab893ce6c1aa37502521b702f7ed12c100f1859ad7da7e1e2953ba1dff",
+    "latest": "ccb5f5edb7e1a67debaae4a08428488667dca51026588da116ebb4a5950bec5c",
+    "ledger": [
+      {
+        "active": true,
+        "alternate": {
+          "child": "paired",
+          "complete": true,
+          "spent": 90
+        },
+        "assigned": false,
+        "credit": -50,
+        "decision": 20000009,
+        "decision_pin": "a8a593ab893ce6c1aa37502521b702f7ed12c100f1859ad7da7e1e2953ba1dff",
+        "event": "case1",
+        "group": "case1",
+        "observed": {
+          "child": "actual",
+          "complete": true,
+          "spent": 150
+        },
+        "offer": "case1",
+        "review": true,
+        "root": "r1",
+        "step": 1
+      },
+      {
+        "active": true,
+        "alternate": {
+          "child": "paired",
+          "complete": true,
+          "spent": 160
+        },
+        "assigned": true,
+        "credit": 20,
+        "decision": 20000017,
+        "decision_pin": "b0ff928a7a25b183953e69531e77f78468a7dc258d335e639c99ab894f6b1b3a",
+        "event": "case2",
+        "group": "case2",
+        "observed": {
+          "child": "actual",
+          "complete": true,
+          "spent": 80
+        },
+        "offer": "case2",
+        "review": false,
+        "root": "r2",
+        "step": 2
+      },
+      {
+        "active": true,
+        "alternate": {
+          "child": "paired",
+          "complete": true,
+          "spent": 10
+        },
+        "assigned": false,
+        "credit": null,
+        "decision": 20000025,
+        "decision_pin": "d05d0c695a96f012aadb0c66017e7538271f22306fdf04a37b1b64c1d72b697b",
+        "event": "case3",
+        "group": "case3",
+        "observed": {
+          "child": "actual",
+          "complete": false,
+          "spent": 140
+        },
+        "offer": "case3",
+        "review": false,
+        "root": "r3",
+        "step": 3
+      }
+    ]
+  }
+}

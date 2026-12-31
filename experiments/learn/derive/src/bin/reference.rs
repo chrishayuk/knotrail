@@ -16,6 +16,9 @@ mod authority;
 #[allow(dead_code)]
 #[path = "invent/language.rs"]
 mod language;
+#[allow(dead_code)]
+#[path = "reference/online.rs"]
+pub mod online;
 const FIT: Id = 10_000_000;
 const QUERY: Id = FIT + 1;
 fn hex(p: Pin) -> String {
@@ -112,6 +115,17 @@ fn declare(
             }
         }
     };
+    declare_at(g, config, source, mode, calls, rows, start)
+}
+fn declare_at(
+    g: &Graph,
+    config: Id,
+    source: &str,
+    mode: &str,
+    calls: Vec<Call>,
+    rows: Vec<Row>,
+    start: Id,
+) -> Result<Vec<Edit>> {
     let base = start
         .checked_add(3 * calls.len() as u64)
         .ok_or("overflow")?;
