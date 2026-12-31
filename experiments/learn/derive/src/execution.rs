@@ -18,7 +18,7 @@ struct Evidence {
     number: Number,
 }
 #[derive(Default)]
-struct Arithmetic(Mutex<Vec<(Id, Vec<Evidence>)>>);
+pub(crate) struct Arithmetic(Mutex<Vec<(Id, Vec<Evidence>)>>);
 
 impl Operations for Arithmetic {
     type Value = Number;
