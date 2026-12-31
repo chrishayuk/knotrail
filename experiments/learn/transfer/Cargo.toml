@@ -1,0 +1,12 @@
+[package]
+name = "trust-transfer"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+knotrail = {version="=0.10.2",default-features=false,features=["sqlite"]}
+learn-trust = {path="../trust"}
+serde_json = {version="1",features=["float_roundtrip"]}
+
+[workspace]

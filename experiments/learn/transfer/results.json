@@ -1,0 +1,943 @@
+{
+  "broad": {
+    "shared": {
+      "always": {
+        "actions": "UUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUU",
+        "audits": 0,
+        "losses": 641.6338951654693,
+        "net": -641.6338951654693,
+        "uses": 32,
+        "wins": 0.0
+      },
+      "immediate": {
+        "actions": "UAAAAAAAAAAUAAAAAAAAAAAAAAAAAAAA",
+        "audits": 30,
+        "losses": 82.23821611701032,
+        "net": -112.23821611701032,
+        "uses": 2,
+        "wins": 0.0
+      },
+      "impute": {
+        "actions": "U-U-A-A-A-AU-U-A-A-A-A-A-A-A-A-A",
+        "audits": 13,
+        "losses": 82.23821611701032,
+        "net": -95.23821611701032,
+        "uses": 4,
+        "wins": 0.0
+      },
+      "last": {
+        "actions": "U-------------------------------",
+        "audits": 0,
+        "losses": 0.0,
+        "net": 0.0,
+        "uses": 1,
+        "wins": 0.0
+      },
+      "learn": {
+        "actions": "U-U-----------------------------",
+        "audits": 0,
+        "losses": 0.0,
+        "net": 0.0,
+        "uses": 2,
+        "wins": 0.0
+      },
+      "never": {
+        "actions": "--------------------------------",
+        "audits": 0,
+        "losses": 0.0,
+        "net": 0.0,
+        "uses": 0,
+        "wins": 0.0
+      },
+      "probe": {
+        "actions": "U-U-A-A-A-AU-U-A-A-A-A-A-A-A-A-A",
+        "audits": 13,
+        "losses": 82.23821611701032,
+        "net": -95.23821611701032,
+        "uses": 4,
+        "wins": 0.0
+      },
+      "strict": {
+        "actions": "U-A-A-A-A-A-A-A-A-A-A-A-A-A-A-A-",
+        "audits": 15,
+        "losses": 0.0,
+        "net": -15.0,
+        "uses": 1,
+        "wins": 0.0
+      }
+    },
+    "uniform": {
+      "always": {
+        "actions": "UUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUU",
+        "audits": 0,
+        "losses": 12.719596660181937,
+        "net": 6959.650199750058,
+        "uses": 32,
+        "wins": 6972.369796410241
+      },
+      "immediate": {
+        "actions": "UUUUAUUUUUUAUUUUUUUUUUUUUUUUUUUU",
+        "audits": 2,
+        "losses": 12.719596660181937,
+        "net": 6739.4257520811825,
+        "uses": 30,
+        "wins": 6754.145348741364
+      },
+      "impute": {
+        "actions": "UUUU-UUUUUU-UUUUUUUUUUUUUUUUUUUU",
+        "audits": 0,
+        "losses": 12.719596660181937,
+        "net": 6741.4257520811825,
+        "uses": 30,
+        "wins": 6754.145348741364
+      },
+      "last": {
+        "actions": "UUUU----------------------------",
+        "audits": 0,
+        "losses": 0.0,
+        "net": 651.0534899989727,
+        "uses": 4,
+        "wins": 651.0534899989727
+      },
+      "learn": {
+        "actions": "UUUU-UUUUUU-UUUUUUUUUUUUUUUUUUUU",
+        "audits": 0,
+        "losses": 12.719596660181937,
+        "net": 6741.4257520811825,
+        "uses": 30,
+        "wins": 6754.145348741364
+      },
+      "never": {
+        "actions": "--------------------------------",
+        "audits": 0,
+        "losses": 0.0,
+        "net": 0.0,
+        "uses": 0,
+        "wins": 0.0
+      },
+      "probe": {
+        "actions": "UUUU-UUUUUU-UUUUUUUUUUUUUUUUUUUU",
+        "audits": 0,
+        "losses": 12.719596660181937,
+        "net": 6741.4257520811825,
+        "uses": 30,
+        "wins": 6754.145348741364
+      },
+      "strict": {
+        "actions": "UUUU-A-AUUU-A-AUUUUUUUUUUUUUUUUU",
+        "audits": 4,
+        "losses": 12.719596660181937,
+        "net": 5192.966084422808,
+        "uses": 24,
+        "wins": 5209.68568108299
+      }
+    }
+  },
+  "harmonic": {
+    "shared": {
+      "always": {
+        "actions": "UUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUU",
+        "audits": 0,
+        "losses": 18.497133857418454,
+        "net": -4.839025992967537,
+        "uses": 32,
+        "wins": 13.65810786445092
+      },
+      "immediate": {
+        "actions": "UAAAAUAUUUAAAUUAAAAAAUAAAAUAUAUA",
+        "audits": 21,
+        "losses": 1.9730347281721732,
+        "net": -18.011470666757756,
+        "uses": 11,
+        "wins": 4.961564061414419
+      },
+      "impute": {
+        "actions": "U-U-AU-UUU-U-AU-U-A-AU-U-AU-U-A-",
+        "audits": 6,
+        "losses": 2.485143788572471,
+        "net": -4.349072457894945,
+        "uses": 13,
+        "wins": 4.136071330677526
+      },
+      "last": {
+        "actions": "U-------------------------------",
+        "audits": 0,
+        "losses": 0.8699215676727838,
+        "net": -0.8699215676727838,
+        "uses": 1,
+        "wins": 0.0
+      },
+      "learn": {
+        "actions": "U-U-----------------------------",
+        "audits": 0,
+        "losses": 0.8699215676727838,
+        "net": -0.2644881484878334,
+        "uses": 2,
+        "wins": 0.6054334191849504
+      },
+      "never": {
+        "actions": "--------------------------------",
+        "audits": 0,
+        "losses": 0.0,
+        "net": 0.0,
+        "uses": 0,
+        "wins": 0.0
+      },
+      "probe": {
+        "actions": "U-U-AU-UUU-U-AU-U-A-AU-U-AU-U-A-",
+        "audits": 6,
+        "losses": 2.485143788572471,
+        "net": -4.349072457894945,
+        "uses": 13,
+        "wins": 4.136071330677526
+      },
+      "strict": {
+        "actions": "U-A-A-AUUU-A-A-A-A-A-A-A-A-AU-A-",
+        "audits": 13,
+        "losses": 0.8699215676727838,
+        "net": -11.154895542618394,
+        "uses": 5,
+        "wins": 2.71502602505439
+      }
+    },
+    "uniform": {
+      "always": {
+        "actions": "UUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUU",
+        "audits": 0,
+        "losses": 11.59567971432724,
+        "net": 1.462241676365453,
+        "uses": 32,
+        "wins": 13.057921390692696
+      },
+      "immediate": {
+        "actions": "UAAAAUUUUUAAUUAAUAUAAUAUUAUUUAUU",
+        "audits": 14,
+        "losses": 4.177336278108422,
+        "net": -9.3542198400613,
+        "uses": 18,
+        "wins": 8.823116438047125
+      },
+      "impute": {
+        "actions": "U-U-AUUUUU-UUU-UU-U-AU-UU-UUU-UU",
+        "audits": 2,
+        "losses": 4.498242340541444,
+        "net": 3.015018352378123,
+        "uses": 21,
+        "wins": 9.513260692919564
+      },
+      "last": {
+        "actions": "U-------------------------------",
+        "audits": 0,
+        "losses": 0.8699215676727838,
+        "net": -0.8699215676727838,
+        "uses": 1,
+        "wins": 0.0
+      },
+      "learn": {
+        "actions": "U-U-----------------------------",
+        "audits": 0,
+        "losses": 0.8699215676727838,
+        "net": -0.17977731280034015,
+        "uses": 2,
+        "wins": 0.6901442548724437
+      },
+      "never": {
+        "actions": "--------------------------------",
+        "audits": 0,
+        "losses": 0.0,
+        "net": 0.0,
+        "uses": 0,
+        "wins": 0.0
+      },
+      "probe": {
+        "actions": "U-U-AUUUUU-UUU-UU-U-AU-UU-UUU-UU",
+        "audits": 2,
+        "losses": 4.498242340541444,
+        "net": 3.015018352378123,
+        "uses": 21,
+        "wins": 9.513260692919564
+      },
+      "strict": {
+        "actions": "U-A-A-AUUU-A-A-A-AU-A-AUU-A-A-A-",
+        "audits": 12,
+        "losses": 2.678464607184826,
+        "net": -11.254840655150412,
+        "uses": 7,
+        "wins": 3.423623952034414
+      }
+    }
+  },
+  "mixed": {
+    "shared": {
+      "always": {
+        "actions": "UUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUU",
+        "audits": 0,
+        "losses": 232.1209998510443,
+        "net": -199.53961394807453,
+        "uses": 32,
+        "wins": 32.58138590296976
+      },
+      "immediate": {
+        "actions": "UAUAAAAAAAUUUAAAAAAAAAUAAAAAAAAA",
+        "audits": 26,
+        "losses": 0.6262628724845829,
+        "net": -25.88166468368313,
+        "uses": 6,
+        "wins": 0.7445981888014535
+      },
+      "impute": {
+        "actions": "U-U-A-A-A-AUU-U-A-A-A-A-A-A-A-A-",
+        "audits": 12,
+        "losses": 0.0,
+        "net": -11.255401811198546,
+        "uses": 5,
+        "wins": 0.7445981888014535
+      },
+      "last": {
+        "actions": "U-------------------------------",
+        "audits": 0,
+        "losses": 0.0,
+        "net": 0.0,
+        "uses": 1,
+        "wins": 0.0
+      },
+      "learn": {
+        "actions": "U-U-----------------------------",
+        "audits": 0,
+        "losses": 0.0,
+        "net": 0.0,
+        "uses": 2,
+        "wins": 0.0
+      },
+      "never": {
+        "actions": "--------------------------------",
+        "audits": 0,
+        "losses": 0.0,
+        "net": 0.0,
+        "uses": 0,
+        "wins": 0.0
+      },
+      "probe": {
+        "actions": "U-U-A-A-A-AUU-U-A-A-A-A-A-A-A-A-",
+        "audits": 12,
+        "losses": 0.0,
+        "net": -11.255401811198546,
+        "uses": 5,
+        "wins": 0.7445981888014535
+      },
+      "strict": {
+        "actions": "U-A-A-A-A-A-A-A-A-A-A-A-A-A-A-A-",
+        "audits": 15,
+        "losses": 0.0,
+        "net": -15.0,
+        "uses": 1,
+        "wins": 0.0
+      }
+    },
+    "uniform": {
+      "always": {
+        "actions": "UUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUU",
+        "audits": 0,
+        "losses": 577.8648299198223,
+        "net": 2658.432038865274,
+        "uses": 32,
+        "wins": 3236.296868785097
+      },
+      "immediate": {
+        "actions": "UUAUAUAUAUUAAUAUAUAUAUAUAUAUAUAU",
+        "audits": 15,
+        "losses": 544.7081579481321,
+        "net": -248.83625366462456,
+        "uses": 17,
+        "wins": 310.87190428350755
+      },
+      "impute": {
+        "actions": "UU-U-A-A-AU-UU-U-A-A-A-A-A-A-A-A",
+        "audits": 11,
+        "losses": 179.20032997984418,
+        "net": 356.94542422855824,
+        "uses": 7,
+        "wins": 547.1457542084024
+      },
+      "last": {
+        "actions": "UU------------------------------",
+        "audits": 0,
+        "losses": 32.39107426220926,
+        "net": 278.4808300212983,
+        "uses": 2,
+        "wins": 310.87190428350755
+      },
+      "learn": {
+        "actions": "UU-U----------------------------",
+        "audits": 0,
+        "losses": 75.95356568895309,
+        "net": 234.91833859455446,
+        "uses": 3,
+        "wins": 310.87190428350755
+      },
+      "never": {
+        "actions": "--------------------------------",
+        "audits": 0,
+        "losses": 0.0,
+        "net": 0.0,
+        "uses": 0,
+        "wins": 0.0
+      },
+      "probe": {
+        "actions": "UU-U-A-A-AU-UU-U-A-A-A-A-A-A-A-A",
+        "audits": 11,
+        "losses": 179.20032997984418,
+        "net": 356.94542422855824,
+        "uses": 7,
+        "wins": 547.1457542084024
+      },
+      "strict": {
+        "actions": "UU-A-A-A-A-A-A-A-A-A-A-A-A-A-A-A",
+        "audits": 15,
+        "losses": 32.39107426220926,
+        "net": 263.4808300212983,
+        "uses": 2,
+        "wins": 310.87190428350755
+      }
+    }
+  },
+  "rare": {
+    "shared": {
+      "always": {
+        "actions": "UUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUU",
+        "audits": 0,
+        "losses": 208.99913596339906,
+        "net": -63.47324321980934,
+        "uses": 32,
+        "wins": 145.5258927435897
+      },
+      "immediate": {
+        "actions": "UUAAUUAAAUAAAAUUAAUAUAAAUAAUAAUA",
+        "audits": 20,
+        "losses": 83.92874821030783,
+        "net": -68.11874278762997,
+        "uses": 12,
+        "wins": 35.81000542267787
+      },
+      "impute": {
+        "actions": "UU-UUU-U-A-A-AUU-UU-U-A-A-AU-UU-",
+        "audits": 6,
+        "losses": 131.90708056226805,
+        "net": -64.13465327402592,
+        "uses": 14,
+        "wins": 73.77242728824211
+      },
+      "last": {
+        "actions": "UU------------------------------",
+        "audits": 0,
+        "losses": 0.0,
+        "net": 6.256488143704475,
+        "uses": 2,
+        "wins": 6.256488143704475
+      },
+      "learn": {
+        "actions": "UU-UUU-U------------------------",
+        "audits": 0,
+        "losses": 92.90896730013742,
+        "net": -62.740512269765425,
+        "uses": 6,
+        "wins": 30.168455030372
+      },
+      "never": {
+        "actions": "--------------------------------",
+        "audits": 0,
+        "losses": 0.0,
+        "net": 0.0,
+        "uses": 0,
+        "wins": 0.0
+      },
+      "probe": {
+        "actions": "UU-UUU-U-A-A-AUU-UU-U-A-A-AU-UU-",
+        "audits": 6,
+        "losses": 131.90708056226805,
+        "net": -64.13465327402592,
+        "uses": 14,
+        "wins": 73.77242728824211
+      },
+      "strict": {
+        "actions": "UU-A-A-A-A-A-A-A-A-AU-A-A-A-A-A-",
+        "audits": 14,
+        "losses": 38.998113262130616,
+        "net": -46.74162511842614,
+        "uses": 3,
+        "wins": 6.256488143704475
+      }
+    },
+    "uniform": {
+      "always": {
+        "actions": "UUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUU",
+        "audits": 0,
+        "losses": 78.53387288881986,
+        "net": 168.76413633244135,
+        "uses": 32,
+        "wins": 247.29800922126117
+      },
+      "immediate": {
+        "actions": "UAAAAUAUAAAAUAUUUUUAUAAUAUAUAUUA",
+        "audits": 17,
+        "losses": 43.760742909931864,
+        "net": 20.790583003242162,
+        "uses": 15,
+        "wins": 81.55132591317403
+      },
+      "impute": {
+        "actions": "U-U-AU-U-A-AU-UUUUU-U-AU-U-A-AU-",
+        "audits": 6,
+        "losses": 47.43363908065528,
+        "net": 28.11768683251875,
+        "uses": 14,
+        "wins": 81.55132591317403
+      },
+      "last": {
+        "actions": "U-------------------------------",
+        "audits": 0,
+        "losses": 5.742810546576557,
+        "net": -5.742810546576557,
+        "uses": 1,
+        "wins": 0.0
+      },
+      "learn": {
+        "actions": "U-U-----------------------------",
+        "audits": 0,
+        "losses": 9.866764232898248,
+        "net": -9.866764232898248,
+        "uses": 2,
+        "wins": 0.0
+      },
+      "never": {
+        "actions": "--------------------------------",
+        "audits": 0,
+        "losses": 0.0,
+        "net": 0.0,
+        "uses": 0,
+        "wins": 0.0
+      },
+      "probe": {
+        "actions": "U-U-AU-U-A-AU-UUUUU-U-AU-U-A-AU-",
+        "audits": 6,
+        "losses": 47.43363908065528,
+        "net": 28.11768683251875,
+        "uses": 14,
+        "wins": 81.55132591317403
+      },
+      "strict": {
+        "actions": "U-A-A-AU-A-A-AUUUUU-A-A-AU-A-A-A",
+        "audits": 12,
+        "losses": 20.54677647775992,
+        "net": 48.28187541536804,
+        "uses": 8,
+        "wins": 80.82865189312795
+      }
+    }
+  },
+  "receipt": "bf86b9ff3eadda08d1ef38fa0a63fc4b4be399029f6aed5961ee489792c302e9",
+  "requests": "3c9656542897bd3e9aa506fcccf334217b1a21e369187712cd00dd643827f6fa",
+  "return": {
+    "shared": {
+      "always": {
+        "actions": "UUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUU",
+        "audits": 0,
+        "losses": 376.5740702459964,
+        "net": -375.82947205719495,
+        "uses": 32,
+        "wins": 0.7445981888014535
+      },
+      "immediate": {
+        "actions": "UAAAAAAAAAAAUAAAAAAAAAAAAAAAAAAA",
+        "audits": 30,
+        "losses": 0.0,
+        "net": -30.0,
+        "uses": 2,
+        "wins": 0.0
+      },
+      "impute": {
+        "actions": "U-U-A-A-A-A-A-A-A-A-A-A-A-A-A-A-",
+        "audits": 14,
+        "losses": 0.0,
+        "net": -14.0,
+        "uses": 2,
+        "wins": 0.0
+      },
+      "last": {
+        "actions": "U-------------------------------",
+        "audits": 0,
+        "losses": 0.0,
+        "net": 0.0,
+        "uses": 1,
+        "wins": 0.0
+      },
+      "learn": {
+        "actions": "U-U-----------------------------",
+        "audits": 0,
+        "losses": 0.0,
+        "net": 0.0,
+        "uses": 2,
+        "wins": 0.0
+      },
+      "never": {
+        "actions": "--------------------------------",
+        "audits": 0,
+        "losses": 0.0,
+        "net": 0.0,
+        "uses": 0,
+        "wins": 0.0
+      },
+      "probe": {
+        "actions": "U-U-A-A-A-A-A-A-A-A-A-A-A-A-A-A-",
+        "audits": 14,
+        "losses": 0.0,
+        "net": -14.0,
+        "uses": 2,
+        "wins": 0.0
+      },
+      "strict": {
+        "actions": "U-A-A-A-A-A-A-A-A-A-A-A-A-A-A-A-",
+        "audits": 15,
+        "losses": 0.0,
+        "net": -15.0,
+        "uses": 1,
+        "wins": 0.0
+      }
+    },
+    "uniform": {
+      "always": {
+        "actions": "UUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUU",
+        "audits": 0,
+        "losses": 485.9818984700662,
+        "net": 4342.58828480447,
+        "uses": 32,
+        "wins": 4828.570183274537
+      },
+      "immediate": {
+        "actions": "UUUUAUUUUUUAAAAAAAAAAAUUUUUUUUUU",
+        "audits": 12,
+        "losses": 46.0848508821693,
+        "net": 4599.506995798576,
+        "uses": 20,
+        "wins": 4657.591846680746
+      },
+      "impute": {
+        "actions": "UUUU-UUUUUU-U-A-A-A-A-AUUUUUUUUU",
+        "audits": 5,
+        "losses": 93.4276171494871,
+        "net": 4257.777267653444,
+        "uses": 20,
+        "wins": 4356.204884802932
+      },
+      "last": {
+        "actions": "UUUU----------------------------",
+        "audits": 0,
+        "losses": 0.0,
+        "net": 651.0534899989727,
+        "uses": 4,
+        "wins": 651.0534899989727
+      },
+      "learn": {
+        "actions": "UUUU-UUUUUU-U-------------------",
+        "audits": 0,
+        "losses": 93.4276171494871,
+        "net": 1863.4964558808517,
+        "uses": 11,
+        "wins": 1956.9240730303388
+      },
+      "never": {
+        "actions": "--------------------------------",
+        "audits": 0,
+        "losses": 0.0,
+        "net": 0.0,
+        "uses": 0,
+        "wins": 0.0
+      },
+      "probe": {
+        "actions": "UUUU-UUUUUU-U-A-A-A-A-AUUUUUUUUU",
+        "audits": 5,
+        "losses": 93.4276171494871,
+        "net": 4257.777267653444,
+        "uses": 20,
+        "wins": 4356.204884802932
+      },
+      "strict": {
+        "actions": "UUUU-A-AUUU-A-A-A-A-A-A-AUUUUUUU",
+        "audits": 9,
+        "losses": 46.0848508821693,
+        "net": 2902.1445554419893,
+        "uses": 14,
+        "wins": 2957.229406324159
+      }
+    }
+  },
+  "shift": {
+    "shared": {
+      "always": {
+        "actions": "UUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUU",
+        "audits": 0,
+        "losses": 0.7904936062135732,
+        "net": 226.0097428988876,
+        "uses": 32,
+        "wins": 226.80023650510117
+      },
+      "immediate": {
+        "actions": "UAUAAAAAAAUAUAAAAAAAAAUAAAAAAAAU",
+        "audits": 26,
+        "losses": 0.6544690426877238,
+        "net": -26.397647805550665,
+        "uses": 6,
+        "wins": 0.2568212371370562
+      },
+      "impute": {
+        "actions": "U-U-A-A-A-A-A-A-A-A-A-A-A-A-A-AU",
+        "audits": 14,
+        "losses": 0.6544690426877238,
+        "net": -14.397647805550669,
+        "uses": 3,
+        "wins": 0.2568212371370562
+      },
+      "last": {
+        "actions": "U-------------------------------",
+        "audits": 0,
+        "losses": 0.6544690426877238,
+        "net": -0.6544690426877238,
+        "uses": 1,
+        "wins": 0.0
+      },
+      "learn": {
+        "actions": "U-U-----------------------------",
+        "audits": 0,
+        "losses": 0.6544690426877238,
+        "net": -0.6544690426877238,
+        "uses": 2,
+        "wins": 0.0
+      },
+      "never": {
+        "actions": "--------------------------------",
+        "audits": 0,
+        "losses": 0.0,
+        "net": 0.0,
+        "uses": 0,
+        "wins": 0.0
+      },
+      "probe": {
+        "actions": "U-U-A-A-A-A-A-A-A-A-A-A-A-A-A-AU",
+        "audits": 14,
+        "losses": 0.6544690426877238,
+        "net": -14.397647805550669,
+        "uses": 3,
+        "wins": 0.2568212371370562
+      },
+      "strict": {
+        "actions": "U-A-A-A-A-A-A-A-A-A-A-A-A-A-A-A-",
+        "audits": 15,
+        "losses": 0.6544690426877238,
+        "net": -15.654469042687724,
+        "uses": 1,
+        "wins": 0.0
+      }
+    },
+    "uniform": {
+      "always": {
+        "actions": "UUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUU",
+        "audits": 0,
+        "losses": 1148.1656901360502,
+        "net": -1001.1428842759907,
+        "uses": 32,
+        "wins": 147.02280586005952
+      },
+      "immediate": {
+        "actions": "UAAAAAAAAAUAAAAAAAAAAAAAAAAAAAAU",
+        "audits": 29,
+        "losses": 55.726778954589264,
+        "net": -84.72677895458926,
+        "uses": 3,
+        "wins": 0.0
+      },
+      "impute": {
+        "actions": "U-U-A-A-A-A-A-A-A-A-A-A-A-A-A-AU",
+        "audits": 14,
+        "losses": 29.43345674815067,
+        "net": -43.433456748150675,
+        "uses": 3,
+        "wins": 0.0
+      },
+      "last": {
+        "actions": "U-------------------------------",
+        "audits": 0,
+        "losses": 6.724915614445616,
+        "net": -6.724915614445616,
+        "uses": 1,
+        "wins": 0.0
+      },
+      "learn": {
+        "actions": "U-U-----------------------------",
+        "audits": 0,
+        "losses": 26.516444290176317,
+        "net": -26.516444290176317,
+        "uses": 2,
+        "wins": 0.0
+      },
+      "never": {
+        "actions": "--------------------------------",
+        "audits": 0,
+        "losses": 0.0,
+        "net": 0.0,
+        "uses": 0,
+        "wins": 0.0
+      },
+      "probe": {
+        "actions": "U-U-A-A-A-A-A-A-A-A-A-A-A-A-A-AU",
+        "audits": 14,
+        "losses": 29.43345674815067,
+        "net": -43.433456748150675,
+        "uses": 3,
+        "wins": 0.0
+      },
+      "strict": {
+        "actions": "U-A-A-A-A-A-A-A-A-A-A-A-A-A-A-A-",
+        "audits": 15,
+        "losses": 6.724915614445616,
+        "net": -21.724915614445617,
+        "uses": 1,
+        "wins": 0.0
+      }
+    }
+  },
+  "trust": "ed3a871abb13753f23dd0ecbdb12fd104011ea1b0a0b2e7708df61b23b699315",
+  "uniform": {
+    "shared": {
+      "always": {
+        "actions": "UUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUU",
+        "audits": 0,
+        "losses": 17.145043314944566,
+        "net": -10.214832717811257,
+        "uses": 32,
+        "wins": 6.930210597133311
+      },
+      "immediate": {
+        "actions": "UAAAAUAAAAAAUAAAUUUAAUAAAAAUUUAU",
+        "audits": 21,
+        "losses": 6.258013247329952,
+        "net": -25.403112059294152,
+        "uses": 11,
+        "wins": 1.8549011880358002
+      },
+      "impute": {
+        "actions": "U-U-AU-U-A-AU-U-AUU-UU-U-A-AUU-U",
+        "audits": 6,
+        "losses": 7.039220278933977,
+        "net": -12.818603202387257,
+        "uses": 14,
+        "wins": 0.22061707654672036
+      },
+      "last": {
+        "actions": "U-------------------------------",
+        "audits": 0,
+        "losses": 0.0,
+        "net": 0.0,
+        "uses": 1,
+        "wins": 0.0
+      },
+      "learn": {
+        "actions": "U-U-----------------------------",
+        "audits": 0,
+        "losses": 0.0,
+        "net": 0.0,
+        "uses": 2,
+        "wins": 0.0
+      },
+      "never": {
+        "actions": "--------------------------------",
+        "audits": 0,
+        "losses": 0.0,
+        "net": 0.0,
+        "uses": 0,
+        "wins": 0.0
+      },
+      "probe": {
+        "actions": "U-U-AU-U-A-AU-U-AUU-UU-U-A-AUU-U",
+        "audits": 6,
+        "losses": 7.039220278933977,
+        "net": -12.818603202387257,
+        "uses": 14,
+        "wins": 0.22061707654672036
+      },
+      "strict": {
+        "actions": "U-A-A-A-A-A-A-A-A-A-A-A-A-A-AU-A",
+        "audits": 15,
+        "losses": 1.4222363477858178,
+        "net": -16.42223634778582,
+        "uses": 2,
+        "wins": 0.0
+      }
+    },
+    "uniform": {
+      "always": {
+        "actions": "UUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUU",
+        "audits": 0,
+        "losses": 22.165152592292518,
+        "net": -17.589817639109718,
+        "uses": 32,
+        "wins": 4.575334953182803
+      },
+      "immediate": {
+        "actions": "UUAUAUUUUAAUAUAUUUUUUUAAUAAUAUAU",
+        "audits": 12,
+        "losses": 12.032472346721761,
+        "net": -21.014825835609578,
+        "uses": 20,
+        "wins": 3.0176465111121793
+      },
+      "impute": {
+        "actions": "UU-U-AUUU-UU-U-AUUUUUU-UU-UU-U-A",
+        "audits": 3,
+        "losses": 17.010527521959514,
+        "net": -17.28825980340791,
+        "uses": 20,
+        "wins": 2.7222677185516018
+      },
+      "last": {
+        "actions": "UU------------------------------",
+        "audits": 0,
+        "losses": 0.0,
+        "net": 0.2841736431445801,
+        "uses": 2,
+        "wins": 0.2841736431445801
+      },
+      "learn": {
+        "actions": "UU-U----------------------------",
+        "audits": 0,
+        "losses": 2.174156219214184,
+        "net": -1.889982576069604,
+        "uses": 3,
+        "wins": 0.2841736431445801
+      },
+      "never": {
+        "actions": "--------------------------------",
+        "audits": 0,
+        "losses": 0.0,
+        "net": 0.0,
+        "uses": 0,
+        "wins": 0.0
+      },
+      "probe": {
+        "actions": "UU-U-AUUU-UU-U-AUUUUUU-UU-UU-U-A",
+        "audits": 3,
+        "losses": 17.010527521959514,
+        "net": -17.28825980340791,
+        "uses": 20,
+        "wins": 2.7222677185516018
+      },
+      "strict": {
+        "actions": "UU-A-A-AU-A-AU-A-AUUUU-A-A-A-A-A",
+        "audits": 12,
+        "losses": 5.815899905321535,
+        "net": -17.531726262176953,
+        "uses": 8,
+        "wins": 0.2841736431445801
+      }
+    }
+  }
+}
