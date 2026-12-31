@@ -1,0 +1,683 @@
+{
+  "platform": "macOS-27.0.1-arm64-arm-64bit",
+  "scale": [
+    {
+      "n": 100,
+      "width": 2,
+      "mode": "normal",
+      "build_ms": 0.019666,
+      "lookup_us": 0.2283935546875,
+      "peak_bytes": 2228224
+    },
+    {
+      "n": 100,
+      "width": 2,
+      "mode": "normal",
+      "build_ms": 0.020041,
+      "lookup_us": 0.239217041015625,
+      "peak_bytes": 2228224
+    },
+    {
+      "n": 100,
+      "width": 2,
+      "mode": "normal",
+      "build_ms": 0.018792,
+      "lookup_us": 0.2161357421875,
+      "peak_bytes": 2228224
+    },
+    {
+      "n": 100,
+      "width": 4,
+      "mode": "normal",
+      "build_ms": 0.071458,
+      "lookup_us": 0.533284423828125,
+      "peak_bytes": 2473984
+    },
+    {
+      "n": 100,
+      "width": 4,
+      "mode": "normal",
+      "build_ms": 0.078459,
+      "lookup_us": 0.53271484375,
+      "peak_bytes": 2457600
+    },
+    {
+      "n": 100,
+      "width": 4,
+      "mode": "normal",
+      "build_ms": 0.076959,
+      "lookup_us": 0.537322998046875,
+      "peak_bytes": 2473984
+    },
+    {
+      "n": 100,
+      "width": 2,
+      "mode": "crowd",
+      "build_ms": 0.017333,
+      "lookup_us": 0.216196533203125,
+      "peak_bytes": 2195456
+    },
+    {
+      "n": 100,
+      "width": 2,
+      "mode": "crowd",
+      "build_ms": 0.018583,
+      "lookup_us": 0.204010009765625,
+      "peak_bytes": 2179072
+    },
+    {
+      "n": 100,
+      "width": 2,
+      "mode": "crowd",
+      "build_ms": 0.016375,
+      "lookup_us": 0.2179462890625,
+      "peak_bytes": 2195456
+    },
+    {
+      "n": 1000,
+      "width": 2,
+      "mode": "normal",
+      "build_ms": 0.155042,
+      "lookup_us": 0.357350830078125,
+      "peak_bytes": 2375680
+    },
+    {
+      "n": 1000,
+      "width": 2,
+      "mode": "normal",
+      "build_ms": 0.153667,
+      "lookup_us": 0.369476318359375,
+      "peak_bytes": 2392064
+    },
+    {
+      "n": 1000,
+      "width": 2,
+      "mode": "normal",
+      "build_ms": 0.154083,
+      "lookup_us": 0.36175537109375,
+      "peak_bytes": 2375680
+    },
+    {
+      "n": 1000,
+      "width": 4,
+      "mode": "normal",
+      "build_ms": 0.715542,
+      "lookup_us": 0.919189453125,
+      "peak_bytes": 3309568
+    },
+    {
+      "n": 1000,
+      "width": 4,
+      "mode": "normal",
+      "build_ms": 0.742291,
+      "lookup_us": 0.90118408203125,
+      "peak_bytes": 3293184
+    },
+    {
+      "n": 1000,
+      "width": 4,
+      "mode": "normal",
+      "build_ms": 0.744917,
+      "lookup_us": 0.900177001953125,
+      "peak_bytes": 3293184
+    },
+    {
+      "n": 1000,
+      "width": 2,
+      "mode": "crowd",
+      "build_ms": 0.111792,
+      "lookup_us": 0.21881103515625,
+      "peak_bytes": 2293760
+    },
+    {
+      "n": 1000,
+      "width": 2,
+      "mode": "crowd",
+      "build_ms": 0.121666,
+      "lookup_us": 0.2112529296875,
+      "peak_bytes": 2293760
+    },
+    {
+      "n": 1000,
+      "width": 2,
+      "mode": "crowd",
+      "build_ms": 0.1065,
+      "lookup_us": 0.213032958984375,
+      "peak_bytes": 2293760
+    },
+    {
+      "n": 10000,
+      "width": 2,
+      "mode": "normal",
+      "build_ms": 1.697375,
+      "lookup_us": 0.402241943359375,
+      "peak_bytes": 3178496
+    },
+    {
+      "n": 10000,
+      "width": 2,
+      "mode": "normal",
+      "build_ms": 1.685583,
+      "lookup_us": 0.393259765625,
+      "peak_bytes": 3178496
+    },
+    {
+      "n": 10000,
+      "width": 2,
+      "mode": "normal",
+      "build_ms": 1.712,
+      "lookup_us": 0.3916015625,
+      "peak_bytes": 3145728
+    },
+    {
+      "n": 10000,
+      "width": 4,
+      "mode": "normal",
+      "build_ms": 8.839625,
+      "lookup_us": 0.91558837890625,
+      "peak_bytes": 9732096
+    },
+    {
+      "n": 10000,
+      "width": 4,
+      "mode": "normal",
+      "build_ms": 9.181792,
+      "lookup_us": 0.920267578125,
+      "peak_bytes": 9732096
+    },
+    {
+      "n": 10000,
+      "width": 4,
+      "mode": "normal",
+      "build_ms": 9.795625,
+      "lookup_us": 0.94124365234375,
+      "peak_bytes": 9764864
+    },
+    {
+      "n": 10000,
+      "width": 2,
+      "mode": "crowd",
+      "build_ms": 1.121958,
+      "lookup_us": 0.202555419921875,
+      "peak_bytes": 2883584
+    },
+    {
+      "n": 10000,
+      "width": 2,
+      "mode": "crowd",
+      "build_ms": 1.083375,
+      "lookup_us": 0.208475830078125,
+      "peak_bytes": 2850816
+    },
+    {
+      "n": 10000,
+      "width": 2,
+      "mode": "crowd",
+      "build_ms": 1.00125,
+      "lookup_us": 0.211232421875,
+      "peak_bytes": 2867200
+    },
+    {
+      "n": 100000,
+      "width": 2,
+      "mode": "normal",
+      "build_ms": 18.863,
+      "lookup_us": 0.234659912109375,
+      "peak_bytes": 9781248
+    },
+    {
+      "n": 100000,
+      "width": 2,
+      "mode": "normal",
+      "build_ms": 19.16925,
+      "lookup_us": 0.2352802734375,
+      "peak_bytes": 9732096
+    },
+    {
+      "n": 100000,
+      "width": 2,
+      "mode": "normal",
+      "build_ms": 19.487792,
+      "lookup_us": 0.232553955078125,
+      "peak_bytes": 9732096
+    },
+    {
+      "n": 100000,
+      "width": 4,
+      "mode": "normal",
+      "build_ms": 178.497667,
+      "lookup_us": 1.182993408203125,
+      "peak_bytes": 55181312
+    },
+    {
+      "n": 100000,
+      "width": 4,
+      "mode": "normal",
+      "build_ms": 176.757,
+      "lookup_us": 1.18731689453125,
+      "peak_bytes": 55164928
+    },
+    {
+      "n": 100000,
+      "width": 4,
+      "mode": "normal",
+      "build_ms": 170.315958,
+      "lookup_us": 1.254313232421875,
+      "peak_bytes": 55099392
+    },
+    {
+      "n": 100000,
+      "width": 2,
+      "mode": "crowd",
+      "build_ms": 11.701917,
+      "lookup_us": 0.220326904296875,
+      "peak_bytes": 8650752
+    },
+    {
+      "n": 100000,
+      "width": 2,
+      "mode": "crowd",
+      "build_ms": 11.828417,
+      "lookup_us": 0.222127197265625,
+      "peak_bytes": 8683520
+    },
+    {
+      "n": 100000,
+      "width": 2,
+      "mode": "crowd",
+      "build_ms": 11.368042,
+      "lookup_us": 0.21142578125,
+      "peak_bytes": 8683520
+    }
+  ],
+  "economics": {
+    "summary": {
+      "fresh": {
+        "exact": 170,
+        "cpu_ms": 4.652,
+        "us_per_extension": 27.36470588235294,
+        "us_per_success_including_base": 2.6282485875706216
+      },
+      "uncapped": {
+        "exact": 14400,
+        "cpu_ms": 50.914,
+        "us_per_extension": 3.5356944444444443,
+        "us_per_success_including_base": 3.182125
+      },
+      "recent": {
+        "exact": 423,
+        "cpu_ms": 5.263,
+        "us_per_extension": 12.44208037825059,
+        "us_per_success_including_base": 2.6015818091942657
+      },
+      "context": {
+        "exact": 2689,
+        "cpu_ms": 35.2525,
+        "us_per_extension": 13.109892153216808,
+        "us_per_success_including_base": 8.219281883889018
+      },
+      "context-4": {
+        "exact": 14400,
+        "cpu_ms": 42.3405,
+        "us_per_extension": 2.9403125,
+        "us_per_success_including_base": 2.64628125
+      },
+      "all-4": {
+        "exact": 14400,
+        "cpu_ms": 49.054500000000004,
+        "us_per_extension": 3.4065625000000006,
+        "us_per_success_including_base": 3.0659062500000003
+      },
+      "order-4": {
+        "exact": 14400,
+        "cpu_ms": 42.0105,
+        "us_per_extension": 2.9173958333333334,
+        "us_per_success_including_base": 2.62565625
+      },
+      "join-4": {
+        "exact": 14400,
+        "cpu_ms": 4.419,
+        "us_per_extension": 0.306875,
+        "us_per_success_including_base": 0.2761875
+      }
+    },
+    "samples": [
+      [
+        {
+          "name": "fresh",
+          "cpu_ms": 4.019,
+          "peak_bytes": 2408448
+        },
+        {
+          "name": "uncapped",
+          "cpu_ms": 48.538,
+          "peak_bytes": 2424832
+        },
+        {
+          "name": "join-4",
+          "cpu_ms": 4.484,
+          "peak_bytes": 2555904
+        },
+        {
+          "name": "recent",
+          "cpu_ms": 5.023,
+          "peak_bytes": 2424832
+        },
+        {
+          "name": "order-4",
+          "cpu_ms": 40.791,
+          "peak_bytes": 2801664
+        },
+        {
+          "name": "context",
+          "cpu_ms": 34.406,
+          "peak_bytes": 2670592
+        },
+        {
+          "name": "all-4",
+          "cpu_ms": 43.802,
+          "peak_bytes": 3063808
+        },
+        {
+          "name": "context-4",
+          "cpu_ms": 40.642,
+          "peak_bytes": 2801664
+        }
+      ],
+      [
+        {
+          "name": "uncapped",
+          "cpu_ms": 48.918,
+          "peak_bytes": 2424832
+        },
+        {
+          "name": "recent",
+          "cpu_ms": 5.209,
+          "peak_bytes": 2424832
+        },
+        {
+          "name": "fresh",
+          "cpu_ms": 3.993,
+          "peak_bytes": 2408448
+        },
+        {
+          "name": "context",
+          "cpu_ms": 34.105,
+          "peak_bytes": 2703360
+        },
+        {
+          "name": "join-4",
+          "cpu_ms": 4.435,
+          "peak_bytes": 2555904
+        },
+        {
+          "name": "context-4",
+          "cpu_ms": 41.037,
+          "peak_bytes": 2801664
+        },
+        {
+          "name": "order-4",
+          "cpu_ms": 41.323,
+          "peak_bytes": 2818048
+        },
+        {
+          "name": "all-4",
+          "cpu_ms": 45.164,
+          "peak_bytes": 3047424
+        }
+      ],
+      [
+        {
+          "name": "recent",
+          "cpu_ms": 5.317,
+          "peak_bytes": 2424832
+        },
+        {
+          "name": "context",
+          "cpu_ms": 35.182,
+          "peak_bytes": 2670592
+        },
+        {
+          "name": "uncapped",
+          "cpu_ms": 50.974,
+          "peak_bytes": 2457600
+        },
+        {
+          "name": "context-4",
+          "cpu_ms": 41.872,
+          "peak_bytes": 2899968
+        },
+        {
+          "name": "fresh",
+          "cpu_ms": 4.553,
+          "peak_bytes": 2408448
+        },
+        {
+          "name": "all-4",
+          "cpu_ms": 49.531,
+          "peak_bytes": 3424256
+        },
+        {
+          "name": "join-4",
+          "cpu_ms": 5.208,
+          "peak_bytes": 2572288
+        },
+        {
+          "name": "order-4",
+          "cpu_ms": 42.576,
+          "peak_bytes": 2785280
+        }
+      ],
+      [
+        {
+          "name": "context",
+          "cpu_ms": 38.161,
+          "peak_bytes": 2654208
+        },
+        {
+          "name": "context-4",
+          "cpu_ms": 42.809,
+          "peak_bytes": 2818048
+        },
+        {
+          "name": "recent",
+          "cpu_ms": 5.114,
+          "peak_bytes": 2441216
+        },
+        {
+          "name": "all-4",
+          "cpu_ms": 48.578,
+          "peak_bytes": 3063808
+        },
+        {
+          "name": "uncapped",
+          "cpu_ms": 55.174,
+          "peak_bytes": 2424832
+        },
+        {
+          "name": "order-4",
+          "cpu_ms": 40.906,
+          "peak_bytes": 2932736
+        },
+        {
+          "name": "fresh",
+          "cpu_ms": 4.392,
+          "peak_bytes": 2424832
+        },
+        {
+          "name": "join-4",
+          "cpu_ms": 4.403,
+          "peak_bytes": 2555904
+        }
+      ],
+      [
+        {
+          "name": "context-4",
+          "cpu_ms": 49.705,
+          "peak_bytes": 2768896
+        },
+        {
+          "name": "all-4",
+          "cpu_ms": 53.453,
+          "peak_bytes": 3031040
+        },
+        {
+          "name": "context",
+          "cpu_ms": 34.98,
+          "peak_bytes": 2670592
+        },
+        {
+          "name": "order-4",
+          "cpu_ms": 46.944,
+          "peak_bytes": 2801664
+        },
+        {
+          "name": "recent",
+          "cpu_ms": 5.176,
+          "peak_bytes": 2424832
+        },
+        {
+          "name": "join-4",
+          "cpu_ms": 4.166,
+          "peak_bytes": 2588672
+        },
+        {
+          "name": "uncapped",
+          "cpu_ms": 50.854,
+          "peak_bytes": 2392064
+        },
+        {
+          "name": "fresh",
+          "cpu_ms": 5.464,
+          "peak_bytes": 2408448
+        }
+      ],
+      [
+        {
+          "name": "all-4",
+          "cpu_ms": 51.467,
+          "peak_bytes": 3063808
+        },
+        {
+          "name": "order-4",
+          "cpu_ms": 46.201,
+          "peak_bytes": 2785280
+        },
+        {
+          "name": "context-4",
+          "cpu_ms": 44.41,
+          "peak_bytes": 2949120
+        },
+        {
+          "name": "join-4",
+          "cpu_ms": 4.361,
+          "peak_bytes": 2572288
+        },
+        {
+          "name": "context",
+          "cpu_ms": 36.946,
+          "peak_bytes": 2670592
+        },
+        {
+          "name": "fresh",
+          "cpu_ms": 4.751,
+          "peak_bytes": 2424832
+        },
+        {
+          "name": "recent",
+          "cpu_ms": 5.369,
+          "peak_bytes": 2424832
+        },
+        {
+          "name": "uncapped",
+          "cpu_ms": 54.617,
+          "peak_bytes": 2424832
+        }
+      ],
+      [
+        {
+          "name": "order-4",
+          "cpu_ms": 41.445,
+          "peak_bytes": 2801664
+        },
+        {
+          "name": "join-4",
+          "cpu_ms": 4.355,
+          "peak_bytes": 2555904
+        },
+        {
+          "name": "all-4",
+          "cpu_ms": 50.104,
+          "peak_bytes": 3047424
+        },
+        {
+          "name": "fresh",
+          "cpu_ms": 4.946,
+          "peak_bytes": 2408448
+        },
+        {
+          "name": "context-4",
+          "cpu_ms": 43.684,
+          "peak_bytes": 2801664
+        },
+        {
+          "name": "uncapped",
+          "cpu_ms": 50.007,
+          "peak_bytes": 2424832
+        },
+        {
+          "name": "context",
+          "cpu_ms": 39.847,
+          "peak_bytes": 2670592
+        },
+        {
+          "name": "recent",
+          "cpu_ms": 5.513,
+          "peak_bytes": 2408448
+        }
+      ],
+      [
+        {
+          "name": "join-4",
+          "cpu_ms": 5.331,
+          "peak_bytes": 2588672
+        },
+        {
+          "name": "fresh",
+          "cpu_ms": 4.751,
+          "peak_bytes": 2424832
+        },
+        {
+          "name": "order-4",
+          "cpu_ms": 45.247,
+          "peak_bytes": 2801664
+        },
+        {
+          "name": "uncapped",
+          "cpu_ms": 51.899,
+          "peak_bytes": 2424832
+        },
+        {
+          "name": "all-4",
+          "cpu_ms": 47.883,
+          "peak_bytes": 3047424
+        },
+        {
+          "name": "recent",
+          "cpu_ms": 5.668,
+          "peak_bytes": 2424832
+        },
+        {
+          "name": "context-4",
+          "cpu_ms": 41.419,
+          "peak_bytes": 2785280
+        },
+        {
+          "name": "context",
+          "cpu_ms": 35.323,
+          "peak_bytes": 2654208
+        }
+      ]
+    ]
+  }
+}

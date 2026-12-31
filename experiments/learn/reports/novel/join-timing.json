@@ -1,0 +1,269 @@
+{
+  "platform": "macOS-27.0.1-arm64-arm-64bit",
+  "cells": [
+    {
+      "missing": 0,
+      "reps": 8,
+      "median_ms": {
+        "learned": 4.4810625,
+        "complete": 3.31975
+      },
+      "ratio": 1.3597547763149413,
+      "wins": 0,
+      "samples": [
+        {
+          "learned": 4.334125,
+          "complete": 3.13875
+        },
+        {
+          "complete": 3.1655,
+          "learned": 4.332625
+        },
+        {
+          "learned": 4.43775,
+          "complete": 3.31725
+        },
+        {
+          "complete": 3.222,
+          "learned": 4.7125
+        },
+        {
+          "learned": 5.05275,
+          "complete": 3.394
+        },
+        {
+          "complete": 3.41925,
+          "learned": 4.61875
+        },
+        {
+          "learned": 4.38075,
+          "complete": 3.32225
+        },
+        {
+          "complete": 3.386375,
+          "learned": 4.524375
+        }
+      ]
+    },
+    {
+      "missing": 1,
+      "reps": 8,
+      "median_ms": {
+        "learned": 4.4330625,
+        "complete": 2.91825
+      },
+      "ratio": 1.5200266998195104,
+      "wins": 0,
+      "samples": [
+        {
+          "learned": 4.662875,
+          "complete": 2.98325
+        },
+        {
+          "complete": 2.981625,
+          "learned": 4.42025
+        },
+        {
+          "learned": 4.43475,
+          "complete": 2.918
+        },
+        {
+          "complete": 2.9185,
+          "learned": 4.407125
+        },
+        {
+          "learned": 4.431375,
+          "complete": 2.914875
+        },
+        {
+          "complete": 2.89925,
+          "learned": 4.3955
+        },
+        {
+          "learned": 4.64825,
+          "complete": 2.870875
+        },
+        {
+          "complete": 2.931125,
+          "learned": 4.90475
+        }
+      ]
+    },
+    {
+      "missing": 5,
+      "reps": 8,
+      "median_ms": {
+        "learned": 7.490562499999999,
+        "complete": 3.3315625
+      },
+      "ratio": 2.292500382437945,
+      "wins": 0,
+      "samples": [
+        {
+          "learned": 7.237875,
+          "complete": 3.3585
+        },
+        {
+          "complete": 3.34575,
+          "learned": 7.73075
+        },
+        {
+          "learned": 7.515875,
+          "complete": 3.2855
+        },
+        {
+          "complete": 3.40175,
+          "learned": 7.50625
+        },
+        {
+          "learned": 7.473125,
+          "complete": 3.057625
+        },
+        {
+          "complete": 3.395,
+          "learned": 7.13
+        },
+        {
+          "learned": 7.621375,
+          "complete": 3.317375
+        },
+        {
+          "complete": 3.2365,
+          "learned": 7.474875
+        }
+      ]
+    },
+    {
+      "missing": 10,
+      "reps": 8,
+      "median_ms": {
+        "learned": 10.062875,
+        "complete": 3.3641875
+      },
+      "ratio": 3.0249907846334203,
+      "wins": 0,
+      "samples": [
+        {
+          "learned": 9.786125,
+          "complete": 3.343875
+        },
+        {
+          "complete": 3.4795,
+          "learned": 10.058875
+        },
+        {
+          "learned": 10.372125,
+          "complete": 3.3845
+        },
+        {
+          "complete": 3.493,
+          "learned": 10.066875
+        },
+        {
+          "learned": 10.316,
+          "complete": 3.4555
+        },
+        {
+          "complete": 3.306125,
+          "learned": 10.308125
+        },
+        {
+          "learned": 8.860875,
+          "complete": 2.869125
+        },
+        {
+          "complete": 2.87675,
+          "learned": 8.86825
+        }
+      ]
+    },
+    {
+      "missing": 50,
+      "reps": 2,
+      "median_ms": {
+        "learned": 33.1745,
+        "complete": 4.07075
+      },
+      "ratio": 7.654757790728974,
+      "wins": 0,
+      "samples": [
+        {
+          "learned": 28.635,
+          "complete": 3.9815
+        },
+        {
+          "complete": 3.742,
+          "learned": 28.842
+        },
+        {
+          "learned": 28.8225,
+          "complete": 3.7915
+        },
+        {
+          "complete": 3.6795,
+          "learned": 32.4025
+        },
+        {
+          "learned": 34.158,
+          "complete": 4.524
+        },
+        {
+          "complete": 4.4955,
+          "learned": 33.9465
+        },
+        {
+          "learned": 34.542,
+          "complete": 4.409
+        },
+        {
+          "complete": 4.16,
+          "learned": 34.0395
+        }
+      ]
+    },
+    {
+      "missing": 100,
+      "reps": 2,
+      "median_ms": {
+        "learned": 61.316,
+        "complete": 4.401
+      },
+      "ratio": 13.926029712470303,
+      "wins": 0,
+      "samples": [
+        {
+          "learned": 59.6185,
+          "complete": 4.4575
+        },
+        {
+          "complete": 4.2915,
+          "learned": 62.5265
+        },
+        {
+          "learned": 61.7855,
+          "complete": 4.3005
+        },
+        {
+          "complete": 4.389,
+          "learned": 61.656
+        },
+        {
+          "learned": 60.495,
+          "complete": 4.4035
+        },
+        {
+          "complete": 4.4075,
+          "learned": 61.0765
+        },
+        {
+          "learned": 61.5555,
+          "complete": 4.3985
+        },
+        {
+          "complete": 4.4775,
+          "learned": 59.4915
+        }
+      ]
+    }
+  ]
+}

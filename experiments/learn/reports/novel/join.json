@@ -1,0 +1,254 @@
+[
+  {
+    "missing": 0,
+    "arm": "learned",
+    "totals": {
+      "startup_trials": 208288,
+      "startup_reads": 238695,
+      "index_entries": 1600,
+      "index_reads": 12800,
+      "inverse_build": 8192,
+      "inverse_reads": 490464,
+      "postings": 14409,
+      "offers": 0,
+      "trials": 14409,
+      "teacher_reads": 230446,
+      "primitives": 691338,
+      "certificates": 14400,
+      "parent_winners": 14400,
+      "prior_calls": 230446,
+      "held_exact": 14400
+    }
+  },
+  {
+    "missing": 0,
+    "arm": "complete",
+    "totals": {
+      "startup_trials": 208288,
+      "startup_reads": 238695,
+      "index_entries": 4096,
+      "index_reads": 32768,
+      "inverse_build": 8192,
+      "inverse_reads": 490464,
+      "postings": 14431,
+      "offers": 0,
+      "trials": 14431,
+      "teacher_reads": 230557,
+      "primitives": 691671,
+      "certificates": 14400,
+      "parent_winners": 0,
+      "prior_calls": 0,
+      "held_exact": 14400
+    }
+  },
+  {
+    "missing": 1,
+    "arm": "learned",
+    "totals": {
+      "startup_trials": 208288,
+      "startup_reads": 238695,
+      "index_entries": 1600,
+      "index_reads": 12800,
+      "inverse_build": 8192,
+      "inverse_reads": 494508,
+      "postings": 14265,
+      "offers": 0,
+      "trials": 315090,
+      "teacher_reads": 540904,
+      "primitives": 1622712,
+      "certificates": 14400,
+      "parent_winners": 14256,
+      "prior_calls": 228142,
+      "held_exact": 14400
+    }
+  },
+  {
+    "missing": 1,
+    "arm": "complete",
+    "totals": {
+      "startup_trials": 208288,
+      "startup_reads": 238695,
+      "index_entries": 4096,
+      "index_reads": 32768,
+      "inverse_build": 8192,
+      "inverse_reads": 490464,
+      "postings": 14431,
+      "offers": 0,
+      "trials": 14431,
+      "teacher_reads": 230557,
+      "primitives": 691671,
+      "certificates": 14400,
+      "parent_winners": 0,
+      "prior_calls": 0,
+      "held_exact": 14400
+    }
+  },
+  {
+    "missing": 5,
+    "arm": "learned",
+    "totals": {
+      "startup_trials": 208288,
+      "startup_reads": 238695,
+      "index_entries": 1600,
+      "index_reads": 12800,
+      "inverse_build": 8192,
+      "inverse_reads": 511736,
+      "postings": 13690,
+      "offers": 0,
+      "trials": 1482972,
+      "teacher_reads": 1746517,
+      "primitives": 5239551,
+      "certificates": 14400,
+      "parent_winners": 13680,
+      "prior_calls": 218931,
+      "held_exact": 14400
+    }
+  },
+  {
+    "missing": 5,
+    "arm": "complete",
+    "totals": {
+      "startup_trials": 208288,
+      "startup_reads": 238695,
+      "index_entries": 4096,
+      "index_reads": 32768,
+      "inverse_build": 8192,
+      "inverse_reads": 490464,
+      "postings": 14431,
+      "offers": 0,
+      "trials": 14431,
+      "teacher_reads": 230557,
+      "primitives": 691671,
+      "certificates": 14400,
+      "parent_winners": 0,
+      "prior_calls": 0,
+      "held_exact": 14400
+    }
+  },
+  {
+    "missing": 10,
+    "arm": "learned",
+    "totals": {
+      "startup_trials": 208288,
+      "startup_reads": 238695,
+      "index_entries": 1600,
+      "index_reads": 12800,
+      "inverse_build": 8192,
+      "inverse_reads": 532832,
+      "postings": 12970,
+      "offers": 0,
+      "trials": 2949459,
+      "teacher_reads": 3260495,
+      "primitives": 9781485,
+      "certificates": 14400,
+      "parent_winners": 12960,
+      "prior_calls": 207411,
+      "held_exact": 14400
+    }
+  },
+  {
+    "missing": 10,
+    "arm": "complete",
+    "totals": {
+      "startup_trials": 208288,
+      "startup_reads": 238695,
+      "index_entries": 4096,
+      "index_reads": 32768,
+      "inverse_build": 8192,
+      "inverse_reads": 490464,
+      "postings": 14430,
+      "offers": 0,
+      "trials": 14430,
+      "teacher_reads": 230552,
+      "primitives": 691656,
+      "certificates": 14400,
+      "parent_winners": 0,
+      "prior_calls": 0,
+      "held_exact": 14400
+    }
+  },
+  {
+    "missing": 50,
+    "arm": "learned",
+    "totals": {
+      "startup_trials": 208288,
+      "startup_reads": 238695,
+      "index_entries": 1600,
+      "index_reads": 12800,
+      "inverse_build": 8192,
+      "inverse_reads": 705248,
+      "postings": 7214,
+      "offers": 0,
+      "trials": 14598481,
+      "teacher_reads": 15285243,
+      "primitives": 45855729,
+      "certificates": 14400,
+      "parent_winners": 7200,
+      "prior_calls": 115272,
+      "held_exact": 14400
+    }
+  },
+  {
+    "missing": 50,
+    "arm": "complete",
+    "totals": {
+      "startup_trials": 208288,
+      "startup_reads": 238695,
+      "index_entries": 4096,
+      "index_reads": 32768,
+      "inverse_build": 8192,
+      "inverse_reads": 490464,
+      "postings": 14436,
+      "offers": 0,
+      "trials": 14436,
+      "teacher_reads": 230584,
+      "primitives": 691752,
+      "certificates": 14400,
+      "parent_winners": 0,
+      "prior_calls": 0,
+      "held_exact": 14400
+    }
+  },
+  {
+    "missing": 100,
+    "arm": "learned",
+    "totals": {
+      "startup_trials": 208288,
+      "startup_reads": 238695,
+      "index_entries": 1600,
+      "index_reads": 12800,
+      "inverse_build": 8192,
+      "inverse_reads": 921600,
+      "postings": 22,
+      "offers": 0,
+      "trials": 29354756,
+      "teacher_reads": 30518139,
+      "primitives": 91554417,
+      "certificates": 14400,
+      "parent_winners": 0,
+      "prior_calls": 111,
+      "held_exact": 14400
+    }
+  },
+  {
+    "missing": 100,
+    "arm": "complete",
+    "totals": {
+      "startup_trials": 208288,
+      "startup_reads": 238695,
+      "index_entries": 4096,
+      "index_reads": 32768,
+      "inverse_build": 8192,
+      "inverse_reads": 490464,
+      "postings": 14444,
+      "offers": 0,
+      "trials": 14444,
+      "teacher_reads": 230623,
+      "primitives": 691869,
+      "certificates": 14400,
+      "parent_winners": 0,
+      "prior_calls": 0,
+      "held_exact": 14400
+    }
+  }
+]

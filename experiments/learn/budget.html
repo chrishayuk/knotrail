@@ -1,0 +1,61 @@
+<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Knotrail Learn · A fixed budget</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1020px;background:#f5f4ef;color:#173234;font:16px/1.5 system-ui,sans-serif;padding:4vw}
+header,section,.controls,.stats{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+header{font:600 13px ui-monospace,monospace;letter-spacing:.07em;border-bottom:1px solid #a5bab5;padding-bottom:14px}
+h1{font-size:clamp(34px,5vw,54px);line-height:1.05;letter-spacing:-.045em;margin:36px 0 16px}
+p{max-width:76ch}article{border:1px solid #c9d4cf;background:white;border-radius:16px;padding:22px;margin:26px 0}
+section{margin:14px 0}button,select{font:inherit;padding:8px 12px;border-radius:6px;border:1px solid #a6b5af;background:white;color:inherit;cursor:pointer}
+button[aria-pressed=true]{background:#164c46;color:white}.stats{padding:22px 0}.stats div{min-width:110px;flex:1}.stats b{display:block;font-size:30px;letter-spacing:-.04em}
+small,footer{color:#425b5a;font-size:14px}#matrix{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.col{text-align:center}.col b{display:block;margin:0 0 10px}.col button{margin:3px 0;width:100%;background:linear-gradient(to right,#b9e2d3 var(--pc),#f5f7f6 var(--pc));text-align:left;font-variant-numeric:tabular-nums;display:flex;justify-content:space-between;gap:4px}
+.col button:focus-visible{outline:3px solid #007568}.col button[aria-pressed=true]{outline:2px solid #173234;color:#173234}
+.col span{font-weight:600}h2{font-size:20px}aside{padding:4px 16px;border-left:4px solid #bd573b}
+@media(max-width:560px){article{padding:14px}#matrix{gap:6px}.col button{padding:8px 4px;font-size:13px;display:block;text-align:center}.col span{display:block}.col b{font-size:14px}.stats b{font-size:24px}}
+</style>
+<header><span>KNOTRAIL / LEARN</span><span>BENCH 030 · 033</span></header>
+<main><h1>How far can 48 trials go?</h1>
+<p>Each learner first acquires 100 programs that combine two operations. It then faces 900 new programs that add a third. Every target has a different input–output table.</p>
+<article><section><label>Panel <select id="panel"><option value="confirmation">Confirmation</option><option value="development">Development</option></select></label>
+<div class="controls"><button id="base">Original setting</button><button id="pick">Selected on development</button></div></section>
+<div class="stats" aria-live="polite"><div>Acquired<b id="ok"></b></div><div>Success rate<b id="rate"></b></div><div>Trials used<b id="trials"></b></div><div>Prior calls<b id="calls"></b></div></div>
+<p id="note"></p><h2>Choose a promotion limit and probe count</h2>
+<p><small>Each cell shows the parent limit and success rate across 16 histories. Probes are examples from the teaching set. No probes come from the held test.</small></p>
+<div id="matrix"></div></article>
+<aside><b>What explains the perfect result?</b><p>Four probes and two parents give each parent enough trials to test all 16 final operations. The same search order works when each primitive is executed directly. Indexing all possible prefixes also solves the complete panel without relying on previous acquisitions.</p></aside>
+<p>Only programs with a previously acquired prefix enter this main panel. On a separate confirmation panel with an absent prefix, the selected contextual policy solved 4 of 1,600. The complete-prefix index solved 1,600.</p>
+<footer>Generated from deterministic Rust receipts. The task supplies the grammar, invertible primitive operations and access to their inverses. Counts exclude initial acquisition. The index and inverse lookups cost extra work.</footer></main>
+<script>
+const data=__EVIDENCE__;
+const get=id=>document.getElementById(id), fmt=x=>x.toLocaleString('en-US');
+let width=2,limit=16;
+function render(){
+ const cells=data[get('panel').value];
+ const row=cells[width+'/'+limit];
+ get('ok').textContent=fmt(row[0])+' / 14,400';
+ get('trials').textContent=fmt(row[1]);get('calls').textContent=fmt(row[2]);
+ get('rate').textContent=(row[0]/144).toFixed(2)+'%';
+ const turns=limit?Math.min(16,Math.floor(48/limit)):0;
+ get('note').textContent=limit?width+' teaching probes, up to '+limit+' parents. Before the trial cap, each promoted parent can get '+turns+' complete rounds'+(turns<16 && 48%limit?', with a partial round for some parents.':'.'):'No prior programs are eligible. The learner can use all 48 trials for fresh search.';
+ const grid=get('matrix');grid.replaceChildren();
+ for(const w of [1,2,4]){
+  const col=document.createElement('div');col.className='col';col.innerHTML='<b>'+w+(w===1?' probe':' probes')+'</b>';
+  for(const k of [0,1,2,4,8,16,32,64,100]){
+   const pc=cells[w+'/'+k][0]/144;
+   const b=document.createElement('button');b.style.setProperty('--pc',pc+'%');
+   b.innerHTML=k+' <span>'+pc.toFixed(1)+'%</span>';
+   b.setAttribute('aria-label',w+' probes, limit '+k+', '+pc.toFixed(1)+' percent');
+   b.setAttribute('aria-pressed',String(width===w&&limit===k));
+   b.onclick=()=>{width=w;limit=k;render();grid.querySelector('[aria-pressed=true]').focus({preventScroll:true})};
+   col.append(b);
+  }
+  grid.append(col);
+ }
+}
+get('panel').onchange=render;
+get('base').onclick=()=>{width=2;limit=16;render()};
+get('pick').onclick=()=>{width=4;limit=2;render()};
+render();
+</script></html>

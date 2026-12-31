@@ -72,3 +72,5 @@ See REPRODUCE.md in that clone for all seven programmes. The bundled `reuse.json
 The [BENCH-013 through 020 follow-up](EXTENDED.md) covers computational cost, long histories, selective references and an offline interactive replay.
 
 [Indexed discovery and promotion](DISCOVERY-RESULTS.md) covers BENCH-021 through 028, cold reference replay and the paired thousand-stage follow-up.
+
+[Unseen compositions and scaling](NOVEL-RESULTS.md) covers BENCH-029 through 036, including the matched direct-join control and consumer replay.
