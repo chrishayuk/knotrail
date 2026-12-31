@@ -1,0 +1,6 @@
+981c948f4d31b1cd0c0284bf0e7565d754a8f8eb286a89381110d2e4f1adb6c0  ../strategy/endgames.rs
+7ca883f86d37aadadf97879220c7831a95499e89b7f7bf997ea525ea7d7b456c  ../strategy/consumers.py
+5d32f8c91035eb31b0e1fb4b96be43e63a16dd260587d638f478688c122e25ae  ../strategy/results/game.json
+905a01888a52fa919c26bc1d220e39ac2d6cbe4b2f2194299a7ac7ded9907cd9  ../strategy/results/arithmetic.json
+eb8dbb0ccdc5b6938ae0f49b212a4dee30eab78bf7ebc023b81ac4e63de2309f  ../../preserve/check.py
+b03ec490f387d56e6e99b7a1b318895161594902a68a3d7acfac8c7090d846e5  ../../preserve/search.py
