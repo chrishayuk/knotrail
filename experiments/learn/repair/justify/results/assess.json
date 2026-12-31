@@ -1,0 +1,4429 @@
+{
+  "cert": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12
+  ],
+  "historical": "2bcc754bf74c769296f43528983c7b1749226d4df249eb4902e3c8136dacb1d8",
+  "incumbent": "623c024e9c6d89f5e2ba40dad50969ac5b18fe412aa8f18f6ff8fafef3a4139b",
+  "review": {
+    "decisions": "9f6835f490c1e112b8e86a37e5ee08d7d019bfab4a2d75e31526ac7a3586bb0e",
+    "literal_upper": 107796,
+    "obligations": {
+      "all": {
+        "first": {
+          "gains": 68,
+          "losses": 0,
+          "wins": 835
+        },
+        "original": {
+          "gains": 117,
+          "losses": 0,
+          "wins": 835
+        },
+        "pair": {
+          "gains": 53,
+          "losses": 0,
+          "wins": 835
+        }
+      },
+      "damaged": {
+        "all": {
+          "gains": 0,
+          "losses": 52,
+          "wins": 783
+        },
+        "first": {
+          "gains": 57,
+          "losses": 41,
+          "wins": 783
+        },
+        "original": {
+          "gains": 65,
+          "losses": 0,
+          "wins": 783
+        },
+        "pair": {
+          "gains": 53,
+          "losses": 52,
+          "wins": 783
+        }
+      },
+      "damaged_again": {
+        "all": {
+          "gains": 0,
+          "losses": 39,
+          "wins": 796
+        },
+        "damaged": {
+          "gains": 13,
+          "losses": 0,
+          "wins": 796
+        },
+        "first": {
+          "gains": 68,
+          "losses": 39,
+          "wins": 796
+        },
+        "original": {
+          "gains": 78,
+          "losses": 0,
+          "wins": 796
+        },
+        "pair": {
+          "gains": 53,
+          "losses": 39,
+          "wins": 796
+        }
+      },
+      "first": {
+        "original": {
+          "gains": 49,
+          "losses": 0,
+          "wins": 767
+        }
+      },
+      "original": {},
+      "pair": {
+        "first": {
+          "gains": 15,
+          "losses": 0,
+          "wins": 782
+        },
+        "original": {
+          "gains": 64,
+          "losses": 0,
+          "wins": 782
+        }
+      },
+      "restored": {
+        "all": {
+          "gains": 0,
+          "losses": 0,
+          "wins": 835
+        },
+        "damaged": {
+          "gains": 52,
+          "losses": 0,
+          "wins": 835
+        },
+        "damaged_again": {
+          "gains": 39,
+          "losses": 0,
+          "wins": 835
+        },
+        "first": {
+          "gains": 68,
+          "losses": 0,
+          "wins": 835
+        },
+        "original": {
+          "gains": 117,
+          "losses": 0,
+          "wins": 835
+        },
+        "pair": {
+          "gains": 53,
+          "losses": 0,
+          "wins": 835
+        }
+      }
+    },
+    "offers": 2764,
+    "scores": {
+      "all": {
+        "changed": 207,
+        "gains": 117,
+        "losses": 0,
+        "wins": 835
+      },
+      "centre": {
+        "changed": 282,
+        "gains": 35,
+        "losses": 97,
+        "wins": 656
+      },
+      "challenge_only": {
+        "changed": 208,
+        "gains": 117,
+        "losses": 0,
+        "wins": 835
+      },
+      "cut0": {
+        "changed": 172,
+        "gains": 78,
+        "losses": 0,
+        "wins": 796
+      },
+      "cut1": {
+        "changed": 193,
+        "gains": 106,
+        "losses": 0,
+        "wins": 824
+      },
+      "cut10": {
+        "changed": 207,
+        "gains": 116,
+        "losses": 0,
+        "wins": 834
+      },
+      "cut11": {
+        "changed": 208,
+        "gains": 115,
+        "losses": 0,
+        "wins": 833
+      },
+      "cut12": {
+        "changed": 209,
+        "gains": 117,
+        "losses": 0,
+        "wins": 835
+      },
+      "cut2": {
+        "changed": 189,
+        "gains": 106,
+        "losses": 0,
+        "wins": 824
+      },
+      "cut3": {
+        "changed": 205,
+        "gains": 113,
+        "losses": 0,
+        "wins": 831
+      },
+      "cut4": {
+        "changed": 199,
+        "gains": 111,
+        "losses": 0,
+        "wins": 829
+      },
+      "cut5": {
+        "changed": 202,
+        "gains": 110,
+        "losses": 0,
+        "wins": 828
+      },
+      "cut6": {
+        "changed": 211,
+        "gains": 116,
+        "losses": 0,
+        "wins": 834
+      },
+      "cut7": {
+        "changed": 208,
+        "gains": 112,
+        "losses": 0,
+        "wins": 830
+      },
+      "cut8": {
+        "changed": 213,
+        "gains": 116,
+        "losses": 0,
+        "wins": 834
+      },
+      "cut9": {
+        "changed": 203,
+        "gains": 113,
+        "losses": 0,
+        "wins": 831
+      },
+      "damaged": {
+        "changed": 149,
+        "gains": 65,
+        "losses": 0,
+        "wins": 783
+      },
+      "damaged_again": {
+        "changed": 172,
+        "gains": 78,
+        "losses": 0,
+        "wins": 796
+      },
+      "first": {
+        "changed": 145,
+        "gains": 49,
+        "losses": 0,
+        "wins": 767
+      },
+      "original": {
+        "changed": 0,
+        "gains": 0,
+        "losses": 0,
+        "wins": 718
+      },
+      "pair": {
+        "changed": 173,
+        "gains": 64,
+        "losses": 0,
+        "wins": 782
+      },
+      "raw": {
+        "changed": 210,
+        "gains": 117,
+        "losses": 0,
+        "wins": 835
+      },
+      "restored": {
+        "changed": 207,
+        "gains": 117,
+        "losses": 0,
+        "wins": 835
+      },
+      "support13": {
+        "changed": 207,
+        "gains": 117,
+        "losses": 0,
+        "wins": 835
+      },
+      "tactical": {
+        "changed": 207,
+        "gains": 117,
+        "losses": 0,
+        "wins": 835
+      }
+    },
+    "versions": "80d98222ed694df89bd68fa7d47e8706f22798714f699e6a12f3ca98c8f36a18",
+    "withdrawal_witness": [
+      [
+        "240030005102226661556132165112565434",
+        4,
+        3,
+        [
+          -2,
+          -2,
+          -2,
+          1,
+          0,
+          -2,
+          -2
+        ]
+      ]
+    ]
+  },
+  "rules": [
+    {
+      "atoms": [
+        31,
+        110,
+        173
+      ],
+      "certified": true,
+      "counterexample": null,
+      "deletions": [
+        {
+          "index": 0,
+          "still_proved": false,
+          "witness": [
+            "562502545650466466441522410202100311",
+            1,
+            -1
+          ]
+        },
+        {
+          "index": 1,
+          "still_proved": false,
+          "witness": [
+            "205114243303220545164230206501544635",
+            3,
+            -1
+          ]
+        },
+        {
+          "index": 2,
+          "still_proved": false,
+          "witness": [
+            "335515531154120206120361653340404660",
+            6,
+            -1
+          ]
+        }
+      ],
+      "probe": 482888,
+      "support": 1732,
+      "tests": [
+        [
+          0,
+          -1,
+          1
+        ],
+        [
+          0,
+          -3,
+          1
+        ],
+        [
+          0,
+          -2,
+          1
+        ]
+      ],
+      "witness": [
+        "211641622031361363414320663225000505",
+        4
+      ]
+    },
+    {
+      "atoms": [
+        18,
+        71,
+        115
+      ],
+      "certified": true,
+      "counterexample": null,
+      "deletions": [
+        {
+          "index": 0,
+          "still_proved": false,
+          "witness": [
+            "331631212006255464145652322010366105",
+            0,
+            -1
+          ]
+        },
+        {
+          "index": 1,
+          "still_proved": false,
+          "witness": [
+            "335515531154120206120361653340404660",
+            2,
+            -1
+          ]
+        },
+        {
+          "index": 2,
+          "still_proved": false,
+          "witness": [
+            "121643222016066622635530300155533510",
+            1,
+            -1
+          ]
+        }
+      ],
+      "probe": 277726,
+      "support": 908,
+      "tests": [
+        [
+          2,
+          -2,
+          1
+        ],
+        [
+          1,
+          -1,
+          1
+        ],
+        [
+          3,
+          -3,
+          1
+        ]
+      ],
+      "witness": [
+        "243225666635625111503311004363521025",
+        0
+      ]
+    },
+    {
+      "atoms": [
+        106,
+        176,
+        268
+      ],
+      "certified": true,
+      "counterexample": null,
+      "deletions": [
+        {
+          "index": 0,
+          "still_proved": false,
+          "witness": [
+            "331631212006255464145652322010366105",
+            5,
+            -1
+          ]
+        },
+        {
+          "index": 1,
+          "still_proved": false,
+          "witness": [
+            "335515531154120206120361653340404660",
+            6,
+            -1
+          ]
+        },
+        {
+          "index": 2,
+          "still_proved": false,
+          "witness": [
+            "466113660210455203416624010055421252",
+            5,
+            -1
+          ]
+        }
+      ],
+      "probe": 1230743,
+      "support": 891,
+      "tests": [
+        [
+          -1,
+          -1,
+          1
+        ],
+        [
+          -3,
+          -3,
+          1
+        ],
+        [
+          -2,
+          -2,
+          1
+        ]
+      ],
+      "witness": [
+        "211641622031361363414320663225000505",
+        5
+      ]
+    },
+    {
+      "atoms": [
+        106,
+        268,
+        270
+      ],
+      "certified": true,
+      "counterexample": null,
+      "deletions": [
+        {
+          "index": 0,
+          "still_proved": false,
+          "witness": [
+            "335515531154120206120361653340404660",
+            2,
+            -1
+          ]
+        },
+        {
+          "index": 1,
+          "still_proved": false,
+          "witness": [
+            "012532662261462621034500365443534503",
+            1,
+            -1
+          ]
+        },
+        {
+          "index": 2,
+          "still_proved": false,
+          "witness": [
+            "335515531154120206120361653340404660",
+            6,
+            -1
+          ]
+        }
+      ],
+      "probe": 1235272,
+      "support": 888,
+      "tests": [
+        [
+          -1,
+          -1,
+          1
+        ],
+        [
+          -2,
+          -2,
+          1
+        ],
+        [
+          1,
+          1,
+          1
+        ]
+      ],
+      "witness": [
+        "211641622031361363414320663225000505",
+        5
+      ]
+    },
+    {
+      "atoms": [
+        18,
+        71,
+        212
+      ],
+      "certified": true,
+      "counterexample": null,
+      "deletions": [
+        {
+          "index": 0,
+          "still_proved": false,
+          "witness": [
+            "013554206546250266656011534022134403",
+            1,
+            -1
+          ]
+        },
+        {
+          "index": 1,
+          "still_proved": false,
+          "witness": [
+            "335515531154120206120361653340404660",
+            2,
+            -1
+          ]
+        },
+        {
+          "index": 2,
+          "still_proved": false,
+          "witness": [
+            "121643222016066622635530300155533510",
+            1,
+            -1
+          ]
+        }
+      ],
+      "probe": 277823,
+      "support": 875,
+      "tests": [
+        [
+          2,
+          -2,
+          1
+        ],
+        [
+          1,
+          -1,
+          1
+        ],
+        [
+          -1,
+          1,
+          1
+        ]
+      ],
+      "witness": [
+        "560034323056416563063050451116123415",
+        4
+      ]
+    },
+    {
+      "atoms": [
+        52,
+        128,
+        202
+      ],
+      "certified": true,
+      "counterexample": null,
+      "deletions": [
+        {
+          "index": 0,
+          "still_proved": false,
+          "witness": [
+            "205114243303220545164230206501544635",
+            3,
+            -1
+          ]
+        },
+        {
+          "index": 1,
+          "still_proved": false,
+          "witness": [
+            "243644454001215321333550055004163612",
+            6,
+            -1
+          ]
+        },
+        {
+          "index": 2,
+          "still_proved": false,
+          "witness": [
+            "344645132622621513223653354065640400",
+            5,
+            -1
+          ]
+        }
+      ],
+      "probe": 760948,
+      "support": 830,
+      "tests": [
+        [
+          -2,
+          0,
+          1
+        ],
+        [
+          1,
+          0,
+          1
+        ],
+        [
+          -1,
+          0,
+          1
+        ]
+      ],
+      "witness": [
+        "243225666635625111503311004363521025",
+        4
+      ]
+    },
+    {
+      "atoms": [
+        3,
+        128,
+        202
+      ],
+      "certified": true,
+      "counterexample": null,
+      "deletions": [
+        {
+          "index": 0,
+          "still_proved": false,
+          "witness": [
+            "205114243303220545164230206501544635",
+            3,
+            -1
+          ]
+        },
+        {
+          "index": 1,
+          "still_proved": false,
+          "witness": [
+            "335515531154120206120361653340404660",
+            2,
+            -1
+          ]
+        },
+        {
+          "index": 2,
+          "still_proved": false,
+          "witness": [
+            "013554206546250266656011534022134403",
+            4,
+            -1
+          ]
+        }
+      ],
+      "probe": 73402,
+      "support": 824,
+      "tests": [
+        [
+          2,
+          0,
+          1
+        ],
+        [
+          1,
+          0,
+          1
+        ],
+        [
+          -1,
+          0,
+          1
+        ]
+      ],
+      "witness": [
+        "243225666635625111503311004363521025",
+        4
+      ]
+    },
+    {
+      "atoms": [
+        3,
+        5,
+        128
+      ],
+      "certified": true,
+      "counterexample": null,
+      "deletions": [
+        {
+          "index": 0,
+          "still_proved": false,
+          "witness": [
+            "010010213652211103366423355066355652",
+            2,
+            -1
+          ]
+        },
+        {
+          "index": 1,
+          "still_proved": false,
+          "witness": [
+            "013554206546250266656011534022134403",
+            4,
+            -1
+          ]
+        },
+        {
+          "index": 2,
+          "still_proved": false,
+          "witness": [
+            "335515531154120206120361653340404660",
+            2,
+            -1
+          ]
+        }
+      ],
+      "probe": 54678,
+      "support": 651,
+      "tests": [
+        [
+          2,
+          0,
+          1
+        ],
+        [
+          3,
+          0,
+          1
+        ],
+        [
+          1,
+          0,
+          1
+        ]
+      ],
+      "witness": [
+        "026000400313664344325324653545565226",
+        2
+      ]
+    },
+    {
+      "atoms": [
+        62,
+        106,
+        270
+      ],
+      "certified": true,
+      "counterexample": null,
+      "deletions": [
+        {
+          "index": 0,
+          "still_proved": false,
+          "witness": [
+            "012532662261462621034500365443534503",
+            1,
+            -1
+          ]
+        },
+        {
+          "index": 1,
+          "still_proved": false,
+          "witness": [
+            "536110211412444552146505533432662266",
+            0,
+            -1
+          ]
+        },
+        {
+          "index": 2,
+          "still_proved": false,
+          "witness": [
+            "623022656330144503460503342224401166",
+            1,
+            -1
+          ]
+        }
+      ],
+      "probe": 842769,
+      "support": 626,
+      "tests": [
+        [
+          2,
+          2,
+          1
+        ],
+        [
+          -1,
+          -1,
+          1
+        ],
+        [
+          1,
+          1,
+          1
+        ]
+      ],
+      "witness": [
+        "026000400313664344325324653545565226",
+        1
+      ]
+    },
+    {
+      "atoms": [
+        32,
+        52,
+        202
+      ],
+      "certified": true,
+      "counterexample": null,
+      "deletions": [
+        {
+          "index": 0,
+          "still_proved": false,
+          "witness": [
+            "243644454001215321333550055004163612",
+            6,
+            -1
+          ]
+        },
+        {
+          "index": 1,
+          "still_proved": false,
+          "witness": [
+            "205114243303220545164230206501544635",
+            3,
+            -1
+          ]
+        },
+        {
+          "index": 2,
+          "still_proved": false,
+          "witness": [
+            "566451404316101540511463345503226003",
+            3,
+            -1
+          ]
+        }
+      ],
+      "probe": 498842,
+      "support": 617,
+      "tests": [
+        [
+          -3,
+          0,
+          1
+        ],
+        [
+          -2,
+          0,
+          1
+        ],
+        [
+          -1,
+          0,
+          1
+        ]
+      ],
+      "witness": [
+        "106455031264211205031563515022024444",
+        3
+      ]
+    },
+    {
+      "atoms": [
+        42,
+        71,
+        212
+      ],
+      "certified": true,
+      "counterexample": null,
+      "deletions": [
+        {
+          "index": 0,
+          "still_proved": false,
+          "witness": [
+            "013554206546250266656011534022134403",
+            1,
+            -1
+          ]
+        },
+        {
+          "index": 1,
+          "still_proved": false,
+          "witness": [
+            "205114243303220545164230206501544635",
+            6,
+            -1
+          ]
+        },
+        {
+          "index": 2,
+          "still_proved": false,
+          "witness": [
+            "623022656330144503460503342224401166",
+            5,
+            -1
+          ]
+        }
+      ],
+      "probe": 618207,
+      "support": 572,
+      "tests": [
+        [
+          -2,
+          2,
+          1
+        ],
+        [
+          1,
+          -1,
+          1
+        ],
+        [
+          -1,
+          1,
+          1
+        ]
+      ],
+      "witness": [
+        "336650321406040143111454615545605603",
+        2
+      ]
+    },
+    {
+      "atoms": [
+        62,
+        127,
+        270
+      ],
+      "certified": true,
+      "counterexample": null,
+      "deletions": [
+        {
+          "index": 0,
+          "still_proved": false,
+          "witness": [
+            "160242006441414222205556111536040565",
+            3,
+            -1
+          ]
+        },
+        {
+          "index": 1,
+          "still_proved": false,
+          "witness": [
+            "536110211412444552146505533432662266",
+            0,
+            -1
+          ]
+        },
+        {
+          "index": 2,
+          "still_proved": false,
+          "witness": [
+            "452526032103353244663423404652056601",
+            1,
+            0
+          ]
+        }
+      ],
+      "probe": 845432,
+      "support": 158,
+      "tests": [
+        [
+          2,
+          2,
+          1
+        ],
+        [
+          3,
+          3,
+          1
+        ],
+        [
+          1,
+          1,
+          1
+        ]
+      ],
+      "witness": [
+        "423300443466322546553620520140630625",
+        1
+      ]
+    },
+    {
+      "atoms": [
+        42,
+        96,
+        212
+      ],
+      "certified": true,
+      "counterexample": null,
+      "deletions": [
+        {
+          "index": 0,
+          "still_proved": false,
+          "witness": [
+            "560015403416026665126552445001312122",
+            3,
+            -1
+          ]
+        },
+        {
+          "index": 1,
+          "still_proved": false,
+          "witness": [
+            "205114243303220545164230206501544635",
+            6,
+            -1
+          ]
+        },
+        {
+          "index": 2,
+          "still_proved": false,
+          "witness": [
+            "160242006441414222205556111536040565",
+            3,
+            -1
+          ]
+        }
+      ],
+      "probe": 620851,
+      "support": 155,
+      "tests": [
+        [
+          -2,
+          2,
+          1
+        ],
+        [
+          -3,
+          3,
+          1
+        ],
+        [
+          -1,
+          1,
+          1
+        ]
+      ],
+      "witness": [
+        "415224544406566146050535612612200201",
+        3
+      ]
+    },
+    {
+      "atoms": [
+        62,
+        169,
+        270
+      ],
+      "certified": false,
+      "counterexample": [
+        "014105620422554230102251154544016666",
+        3,
+        -1
+      ],
+      "deletions": [],
+      "probe": 848060,
+      "support": 81,
+      "tests": [
+        [
+          2,
+          2,
+          1
+        ],
+        [
+          -2,
+          4,
+          2
+        ],
+        [
+          1,
+          1,
+          1
+        ]
+      ],
+      "witness": [
+        "260530011211013622520263146656533535",
+        4
+      ]
+    },
+    {
+      "atoms": [
+        42,
+        50,
+        212
+      ],
+      "certified": false,
+      "counterexample": null,
+      "deletions": [],
+      "probe": 615509,
+      "support": 69,
+      "tests": [
+        [
+          -2,
+          2,
+          1
+        ],
+        [
+          -3,
+          4,
+          2
+        ],
+        [
+          -1,
+          1,
+          1
+        ]
+      ],
+      "witness": [
+        "625034521131034422211100523535500344",
+        6
+      ]
+    },
+    {
+      "atoms": [
+        62,
+        121,
+        270
+      ],
+      "certified": false,
+      "counterexample": [
+        "014105620422554230102251154544016666",
+        3,
+        -1
+      ],
+      "deletions": [],
+      "probe": 844634,
+      "support": 68,
+      "tests": [
+        [
+          2,
+          2,
+          1
+        ],
+        [
+          -3,
+          4,
+          1
+        ],
+        [
+          1,
+          1,
+          1
+        ]
+      ],
+      "witness": [
+        "322165104626626302255105511513600033",
+        4
+      ]
+    },
+    {
+      "atoms": [
+        31,
+        121,
+        128
+      ],
+      "certified": false,
+      "counterexample": null,
+      "deletions": [],
+      "probe": 484519,
+      "support": 53,
+      "tests": [
+        [
+          0,
+          -1,
+          1
+        ],
+        [
+          -3,
+          4,
+          1
+        ],
+        [
+          1,
+          0,
+          1
+        ]
+      ],
+      "witness": [
+        "654161225110663250410420100662524445",
+        3
+      ]
+    },
+    {
+      "atoms": [
+        52,
+        116,
+        128
+      ],
+      "certified": false,
+      "counterexample": null,
+      "deletions": [],
+      "probe": 758936,
+      "support": 51,
+      "tests": [
+        [
+          -2,
+          0,
+          1
+        ],
+        [
+          1,
+          4,
+          2
+        ],
+        [
+          1,
+          0,
+          1
+        ]
+      ],
+      "witness": [
+        "161415005240244055543562660114102266",
+        3
+      ]
+    },
+    {
+      "atoms": [
+        59,
+        85,
+        108
+      ],
+      "certified": false,
+      "counterexample": [
+        "441052654446626540165102006511250332",
+        3,
+        0
+      ],
+      "deletions": [],
+      "probe": 821129,
+      "support": 48,
+      "tests": [
+        [
+          2,
+          3,
+          2
+        ],
+        [
+          3,
+          -1,
+          2
+        ],
+        [
+          -3,
+          -2,
+          2
+        ]
+      ],
+      "witness": [
+        "522532512466306124025505064660414014",
+        3
+      ]
+    },
+    {
+      "atoms": [
+        35,
+        201,
+        270
+      ],
+      "certified": false,
+      "counterexample": [
+        "645510516063354004344526156116104033",
+        2,
+        0
+      ],
+      "deletions": [],
+      "probe": 547004,
+      "support": 47,
+      "tests": [
+        [
+          3,
+          4,
+          2
+        ],
+        [
+          3,
+          2,
+          2
+        ],
+        [
+          1,
+          1,
+          1
+        ]
+      ],
+      "witness": [
+        "221110525410455366502546210002166644",
+        3
+      ]
+    },
+    {
+      "atoms": [
+        22,
+        42,
+        96
+      ],
+      "certified": false,
+      "counterexample": [
+        "160242006441414222205556111536040565",
+        3,
+        -1
+      ],
+      "deletions": [],
+      "probe": 350422,
+      "support": 46,
+      "tests": [
+        [
+          2,
+          4,
+          2
+        ],
+        [
+          -2,
+          2,
+          1
+        ],
+        [
+          -3,
+          3,
+          1
+        ]
+      ],
+      "witness": [
+        "415224544406566146050535612612200201",
+        3
+      ]
+    },
+    {
+      "atoms": [
+        42,
+        181,
+        276
+      ],
+      "certified": false,
+      "counterexample": null,
+      "deletions": [],
+      "probe": 628686,
+      "support": 43,
+      "tests": [
+        [
+          -2,
+          2,
+          1
+        ],
+        [
+          3,
+          4,
+          1
+        ],
+        [
+          -3,
+          2,
+          1
+        ]
+      ],
+      "witness": [
+        "662013556511456456044564102102240221",
+        3
+      ]
+    },
+    {
+      "atoms": [
+        91,
+        181,
+        270
+      ],
+      "certified": false,
+      "counterexample": null,
+      "deletions": [],
+      "probe": 1123082,
+      "support": 42,
+      "tests": [
+        [
+          -3,
+          -1,
+          2
+        ],
+        [
+          3,
+          4,
+          1
+        ],
+        [
+          1,
+          1,
+          1
+        ]
+      ],
+      "witness": [
+        "322122465025120446501551500601666144",
+        3
+      ]
+    },
+    {
+      "atoms": [
+        121,
+        128,
+        201
+      ],
+      "certified": false,
+      "counterexample": null,
+      "deletions": [],
+      "probe": 1331736,
+      "support": 42,
+      "tests": [
+        [
+          -3,
+          4,
+          1
+        ],
+        [
+          1,
+          0,
+          1
+        ],
+        [
+          3,
+          2,
+          2
+        ]
+      ],
+      "witness": [
+        "654161225110663250410420100662524445",
+        3
+      ]
+    },
+    {
+      "atoms": [
+        181,
+        237,
+        276
+      ],
+      "certified": false,
+      "counterexample": null,
+      "deletions": [],
+      "probe": 1550148,
+      "support": 41,
+      "tests": [
+        [
+          3,
+          4,
+          1
+        ],
+        [
+          -2,
+          -1,
+          2
+        ],
+        [
+          -3,
+          2,
+          1
+        ]
+      ],
+      "witness": [
+        "415565602606461260212511412400404253",
+        3
+      ]
+    },
+    {
+      "atoms": [
+        22,
+        52,
+        59
+      ],
+      "certified": false,
+      "counterexample": null,
+      "deletions": [],
+      "probe": 351564,
+      "support": 40,
+      "tests": [
+        [
+          2,
+          4,
+          2
+        ],
+        [
+          -2,
+          0,
+          1
+        ],
+        [
+          2,
+          3,
+          2
+        ]
+      ],
+      "witness": [
+        "652254455016623000021645451114241266",
+        3
+      ]
+    },
+    {
+      "atoms": [
+        61,
+        181,
+        237
+      ],
+      "certified": false,
+      "counterexample": [
+        "520642064664656255514422214511001103",
+        3,
+        0
+      ],
+      "deletions": [],
+      "probe": 836343,
+      "support": 40,
+      "tests": [
+        [
+          1,
+          4,
+          1
+        ],
+        [
+          3,
+          4,
+          1
+        ],
+        [
+          -2,
+          -1,
+          2
+        ]
+      ],
+      "witness": [
+        "654161225110663250410420100662524445",
+        3
+      ]
+    },
+    {
+      "atoms": [
+        63,
+        98,
+        180
+      ],
+      "certified": false,
+      "counterexample": [
+        "321056030211461522166200420613655355",
+        4,
+        -1
+      ],
+      "deletions": [],
+      "probe": 855321,
+      "support": 40,
+      "tests": [
+        [
+          -4,
+          1,
+          1
+        ],
+        [
+          2,
+          -1,
+          2
+        ],
+        [
+          -2,
+          3,
+          2
+        ]
+      ],
+      "witness": [
+        "260530011211013622520263146656533535",
+        4
+      ]
+    },
+    {
+      "atoms": [
+        5,
+        50,
+        244
+      ],
+      "certified": false,
+      "counterexample": null,
+      "deletions": [],
+      "probe": 114144,
+      "support": 38,
+      "tests": [
+        [
+          3,
+          0,
+          1
+        ],
+        [
+          -3,
+          4,
+          2
+        ],
+        [
+          3,
+          1,
+          2
+        ]
+      ],
+      "witness": [
+        "415565602606461260212511412400404253",
+        3
+      ]
+    },
+    {
+      "atoms": [
+        116,
+        128,
+        241
+      ],
+      "certified": false,
+      "counterexample": [
+        "206215505556665061061204304124242144",
+        3,
+        -1
+      ],
+      "deletions": [],
+      "probe": 1297609,
+      "support": 38,
+      "tests": [
+        [
+          1,
+          4,
+          2
+        ],
+        [
+          1,
+          0,
+          1
+        ],
+        [
+          -3,
+          1,
+          2
+        ]
+      ],
+      "witness": [
+        "161415005240244055543562660114102266",
+        3
+      ]
+    },
+    {
+      "atoms": [
+        2,
+        91,
+        181
+      ],
+      "certified": false,
+      "counterexample": null,
+      "deletions": [],
+      "probe": 42044,
+      "support": 37,
+      "tests": [
+        [
+          2,
+          1,
+          1
+        ],
+        [
+          -3,
+          -1,
+          2
+        ],
+        [
+          3,
+          4,
+          1
+        ]
+      ],
+      "witness": [
+        "654161225110663250410420100662524445",
+        3
+      ]
+    },
+    {
+      "atoms": [
+        3,
+        22,
+        112
+      ],
+      "certified": false,
+      "counterexample": [
+        "302662536312515624020005165536031231",
+        4,
+        -1
+      ],
+      "deletions": [],
+      "probe": 57620,
+      "support": 36,
+      "tests": [
+        [
+          2,
+          0,
+          1
+        ],
+        [
+          2,
+          4,
+          2
+        ],
+        [
+          -3,
+          0,
+          2
+        ]
+      ],
+      "witness": [
+        "161415005240244055543562660114102266",
+        3
+      ]
+    },
+    {
+      "atoms": [
+        50,
+        66,
+        244
+      ],
+      "certified": false,
+      "counterexample": null,
+      "deletions": [],
+      "probe": 733279,
+      "support": 36,
+      "tests": [
+        [
+          -3,
+          4,
+          2
+        ],
+        [
+          -3,
+          3,
+          2
+        ],
+        [
+          3,
+          1,
+          2
+        ]
+      ],
+      "witness": [
+        "415565602606461260212511412400404253",
+        3
+      ]
+    },
+    {
+      "atoms": [
+        29,
+        50,
+        244
+      ],
+      "certified": false,
+      "counterexample": null,
+      "deletions": [],
+      "probe": 443879,
+      "support": 35,
+      "tests": [
+        [
+          -1,
+          3,
+          1
+        ],
+        [
+          -3,
+          4,
+          2
+        ],
+        [
+          3,
+          1,
+          2
+        ]
+      ],
+      "witness": [
+        "415565602606461260212511412400404253",
+        3
+      ]
+    },
+    {
+      "atoms": [
+        35,
+        202,
+        241
+      ],
+      "certified": false,
+      "counterexample": null,
+      "deletions": [],
+      "probe": 547057,
+      "support": 34,
+      "tests": [
+        [
+          3,
+          4,
+          2
+        ],
+        [
+          -1,
+          0,
+          1
+        ],
+        [
+          -3,
+          1,
+          2
+        ]
+      ],
+      "witness": [
+        "161415005240244055543562660114102266",
+        3
+      ]
+    },
+    {
+      "atoms": [
+        5,
+        50,
+        212
+      ],
+      "certified": false,
+      "counterexample": null,
+      "deletions": [],
+      "probe": 114112,
+      "support": 33,
+      "tests": [
+        [
+          3,
+          0,
+          1
+        ],
+        [
+          -3,
+          4,
+          2
+        ],
+        [
+          -1,
+          1,
+          1
+        ]
+      ],
+      "witness": [
+        "415565602606461260212511412400404253",
+        3
+      ]
+    },
+    {
+      "atoms": [
+        59,
+        66,
+        190
+      ],
+      "certified": false,
+      "counterexample": null,
+      "deletions": [],
+      "probe": 819744,
+      "support": 33,
+      "tests": [
+        [
+          2,
+          3,
+          2
+        ],
+        [
+          -3,
+          3,
+          2
+        ],
+        [
+          -4,
+          0,
+          2
+        ]
+      ],
+      "witness": [
+        "260530011211013622520263146656533535",
+        4
+      ]
+    },
+    {
+      "atoms": [
+        24,
+        91,
+        181
+      ],
+      "certified": false,
+      "counterexample": null,
+      "deletions": [],
+      "probe": 384140,
+      "support": 32,
+      "tests": [
+        [
+          1,
+          -1,
+          2
+        ],
+        [
+          -3,
+          -1,
+          2
+        ],
+        [
+          3,
+          4,
+          1
+        ]
+      ],
+      "witness": [
+        "602636540622501411514414255051640062",
+        3
+      ]
+    },
+    {
+      "atoms": [
+        42,
+        53,
+        212
+      ],
+      "certified": false,
+      "counterexample": null,
+      "deletions": [],
+      "probe": 616205,
+      "support": 32,
+      "tests": [
+        [
+          -2,
+          2,
+          1
+        ],
+        [
+          -4,
+          4,
+          2
+        ],
+        [
+          -1,
+          1,
+          1
+        ]
+      ],
+      "witness": [
+        "625034521131034422211100523535500344",
+        6
+      ]
+    },
+    {
+      "atoms": [
+        42,
+        62,
+        149
+      ],
+      "certified": false,
+      "counterexample": null,
+      "deletions": [],
+      "probe": 617270,
+      "support": 32,
+      "tests": [
+        [
+          -2,
+          2,
+          1
+        ],
+        [
+          2,
+          2,
+          1
+        ],
+        [
+          -4,
+          3,
+          2
+        ]
+      ],
+      "witness": [
+        "300151600515201430134136566562532223",
+        4
+      ]
+    },
+    {
+      "atoms": [
+        91,
+        181,
+        201
+      ],
+      "certified": false,
+      "counterexample": null,
+      "deletions": [],
+      "probe": 1123013,
+      "support": 32,
+      "tests": [
+        [
+          -3,
+          -1,
+          2
+        ],
+        [
+          3,
+          4,
+          1
+        ],
+        [
+          3,
+          2,
+          2
+        ]
+      ],
+      "witness": [
+        "654161225110663250410420100662524445",
+        3
+      ]
+    },
+    {
+      "atoms": [
+        3,
+        5,
+        66,
+        201
+      ],
+      "certified": false,
+      "counterexample": null,
+      "deletions": [],
+      "probe": 1894336,
+      "support": 67,
+      "tests": [
+        [
+          2,
+          0,
+          1
+        ],
+        [
+          3,
+          0,
+          1
+        ],
+        [
+          -3,
+          3,
+          2
+        ],
+        [
+          3,
+          2,
+          2
+        ]
+      ],
+      "witness": [
+        "654161225110663250410420100662524445",
+        3
+      ]
+    },
+    {
+      "atoms": [
+        2,
+        32,
+        52,
+        127
+      ],
+      "certified": false,
+      "counterexample": null,
+      "deletions": [],
+      "probe": 1158501,
+      "support": 51,
+      "tests": [
+        [
+          2,
+          1,
+          1
+        ],
+        [
+          -3,
+          0,
+          1
+        ],
+        [
+          -2,
+          0,
+          1
+        ],
+        [
+          3,
+          3,
+          1
+        ]
+      ],
+      "witness": [
+        "425121114604043201254523566556642061",
+        3
+      ]
+    },
+    {
+      "atoms": [
+        2,
+        96,
+        113,
+        270
+      ],
+      "certified": false,
+      "counterexample": [
+        "160242006441414222205556111536040565",
+        3,
+        -1
+      ],
+      "deletions": [],
+      "probe": 1554836,
+      "support": 51,
+      "tests": [
+        [
+          2,
+          1,
+          1
+        ],
+        [
+          -3,
+          3,
+          1
+        ],
+        [
+          -2,
+          1,
+          2
+        ],
+        [
+          1,
+          1,
+          1
+        ]
+      ],
+      "witness": [
+        "421554165141534264231100222006466005",
+        3
+      ]
+    },
+    {
+      "atoms": [
+        3,
+        11,
+        116,
+        128
+      ],
+      "certified": false,
+      "counterexample": [
+        "302662536312515624020005165536031231",
+        4,
+        -1
+      ],
+      "deletions": [],
+      "probe": 1929946,
+      "support": 49,
+      "tests": [
+        [
+          2,
+          0,
+          1
+        ],
+        [
+          1,
+          3,
+          1
+        ],
+        [
+          1,
+          4,
+          2
+        ],
+        [
+          1,
+          0,
+          1
+        ]
+      ],
+      "witness": [
+        "456110261346351501553461406056044333",
+        2
+      ]
+    },
+    {
+      "atoms": [
+        2,
+        32,
+        59,
+        127
+      ],
+      "certified": false,
+      "counterexample": [
+        "160242006441414222205556111536040565",
+        3,
+        -1
+      ],
+      "deletions": [],
+      "probe": 1159184,
+      "support": 47,
+      "tests": [
+        [
+          2,
+          1,
+          1
+        ],
+        [
+          -3,
+          0,
+          1
+        ],
+        [
+          2,
+          3,
+          2
+        ],
+        [
+          3,
+          3,
+          1
+        ]
+      ],
+      "witness": [
+        "415224544406566146050535612612200201",
+        3
+      ]
+    },
+    {
+      "atoms": [
+        2,
+        32,
+        113,
+        127
+      ],
+      "certified": false,
+      "counterexample": [
+        "160242006441414222205556111536040565",
+        3,
+        -1
+      ],
+      "deletions": [],
+      "probe": 1164384,
+      "support": 45,
+      "tests": [
+        [
+          2,
+          1,
+          1
+        ],
+        [
+          -3,
+          0,
+          1
+        ],
+        [
+          -2,
+          1,
+          2
+        ],
+        [
+          3,
+          3,
+          1
+        ]
+      ],
+      "witness": [
+        "415224544406566146050535612612200201",
+        3
+      ]
+    },
+    {
+      "atoms": [
+        3,
+        5,
+        116,
+        153
+      ],
+      "certified": false,
+      "counterexample": [
+        "534030334022000515665452564222344663",
+        1,
+        0
+      ],
+      "deletions": [],
+      "probe": 1899802,
+      "support": 43,
+      "tests": [
+        [
+          2,
+          0,
+          1
+        ],
+        [
+          3,
+          0,
+          1
+        ],
+        [
+          1,
+          4,
+          2
+        ],
+        [
+          -1,
+          0,
+          2
+        ]
+      ],
+      "witness": [
+        "545643345401433106246555611033110006",
+        2
+      ]
+    },
+    {
+      "atoms": [
+        3,
+        11,
+        66,
+        201
+      ],
+      "certified": false,
+      "counterexample": [
+        "061626401461130612540144064232255025",
+        3,
+        -1
+      ],
+      "deletions": [],
+      "probe": 1926194,
+      "support": 43,
+      "tests": [
+        [
+          2,
+          0,
+          1
+        ],
+        [
+          1,
+          3,
+          1
+        ],
+        [
+          -3,
+          3,
+          2
+        ],
+        [
+          3,
+          2,
+          2
+        ]
+      ],
+      "witness": [
+        "421522514352615666400500125626141044",
+        3
+      ]
+    },
+    {
+      "atoms": [
+        2,
+        32,
+        127,
+        178
+      ],
+      "certified": false,
+      "counterexample": [
+        "441052654446626540165102006511250332",
+        3,
+        0
+      ],
+      "deletions": [],
+      "probe": 1166076,
+      "support": 42,
+      "tests": [
+        [
+          2,
+          1,
+          1
+        ],
+        [
+          -3,
+          0,
+          1
+        ],
+        [
+          3,
+          3,
+          1
+        ],
+        [
+          -1,
+          2,
+          2
+        ]
+      ],
+      "witness": [
+        "415224544406566146050535612612200201",
+        3
+      ]
+    },
+    {
+      "atoms": [
+        2,
+        32,
+        127,
+        237
+      ],
+      "certified": false,
+      "counterexample": [
+        "520642064664656255514422214511001103",
+        3,
+        0
+      ],
+      "deletions": [],
+      "probe": 1166135,
+      "support": 42,
+      "tests": [
+        [
+          2,
+          1,
+          1
+        ],
+        [
+          -3,
+          0,
+          1
+        ],
+        [
+          3,
+          3,
+          1
+        ],
+        [
+          -2,
+          -1,
+          2
+        ]
+      ],
+      "witness": [
+        "415224544406566146050535612612200201",
+        3
+      ]
+    },
+    {
+      "atoms": [
+        2,
+        56,
+        58,
+        212
+      ],
+      "certified": false,
+      "counterexample": [
+        "213315636230263525301141665206420005",
+        4,
+        -1
+      ],
+      "deletions": [],
+      "probe": 1320133,
+      "support": 42,
+      "tests": [
+        [
+          2,
+          1,
+          1
+        ],
+        [
+          1,
+          2,
+          2
+        ],
+        [
+          -4,
+          2,
+          2
+        ],
+        [
+          -1,
+          1,
+          1
+        ]
+      ],
+      "witness": [
+        "203364506006643101502265325624211535",
+        4
+      ]
+    },
+    {
+      "atoms": [
+        2,
+        31,
+        62,
+        176
+      ],
+      "certified": false,
+      "counterexample": [
+        "632656361431210061000016452551545224",
+        3,
+        -1
+      ],
+      "deletions": [],
+      "probe": 1141447,
+      "support": 41,
+      "tests": [
+        [
+          2,
+          1,
+          1
+        ],
+        [
+          0,
+          -1,
+          1
+        ],
+        [
+          2,
+          2,
+          1
+        ],
+        [
+          -3,
+          -3,
+          1
+        ]
+      ],
+      "witness": [
+        "420040010115150235365136125456666444",
+        3
+      ]
+    },
+    {
+      "atoms": [
+        3,
+        5,
+        96,
+        275
+      ],
+      "certified": false,
+      "counterexample": null,
+      "deletions": [],
+      "probe": 1897442,
+      "support": 40,
+      "tests": [
+        [
+          2,
+          0,
+          1
+        ],
+        [
+          3,
+          0,
+          1
+        ],
+        [
+          -3,
+          3,
+          1
+        ],
+        [
+          3,
+          -1,
+          1
+        ]
+      ],
+      "witness": [
+        "456142451001306052605612155413044622",
+        3
+      ]
+    },
+    {
+      "atoms": [
+        2,
+        66,
+        202,
+        244
+      ],
+      "certified": false,
+      "counterexample": [
+        "622500052112412504013624105461553644",
+        3,
+        -1
+      ],
+      "deletions": [],
+      "probe": 1396985,
+      "support": 39,
+      "tests": [
+        [
+          2,
+          1,
+          1
+        ],
+        [
+          -3,
+          3,
+          2
+        ],
+        [
+          -1,
+          0,
+          1
+        ],
+        [
+          3,
+          1,
+          2
+        ]
+      ],
+      "witness": [
+        "466666202652225155141404501123405004",
+        3
+      ]
+    },
+    {
+      "atoms": [
+        3,
+        11,
+        128,
+        210
+      ],
+      "certified": false,
+      "counterexample": [
+        "206215505556665061061204304124242144",
+        3,
+        -1
+      ],
+      "deletions": [],
+      "probe": 1931314,
+      "support": 39,
+      "tests": [
+        [
+          2,
+          0,
+          1
+        ],
+        [
+          1,
+          3,
+          1
+        ],
+        [
+          1,
+          0,
+          1
+        ],
+        [
+          2,
+          4,
+          1
+        ]
+      ],
+      "witness": [
+        "456110261346351501553461406056044333",
+        2
+      ]
+    },
+    {
+      "atoms": [
+        2,
+        3,
+        32,
+        127
+      ],
+      "certified": false,
+      "counterexample": null,
+      "deletions": [],
+      "probe": 890118,
+      "support": 38,
+      "tests": [
+        [
+          2,
+          1,
+          1
+        ],
+        [
+          2,
+          0,
+          1
+        ],
+        [
+          -3,
+          0,
+          1
+        ],
+        [
+          3,
+          3,
+          1
+        ]
+      ],
+      "witness": [
+        "415224544406566146050535612612200201",
+        3
+      ]
+    },
+    {
+      "atoms": [
+        2,
+        42,
+        116,
+        212
+      ],
+      "certified": false,
+      "counterexample": null,
+      "deletions": [],
+      "probe": 1239914,
+      "support": 38,
+      "tests": [
+        [
+          2,
+          1,
+          1
+        ],
+        [
+          -2,
+          2,
+          1
+        ],
+        [
+          1,
+          4,
+          2
+        ],
+        [
+          -1,
+          1,
+          1
+        ]
+      ],
+      "witness": [
+        "354343505356416204464105065011063163",
+        2
+      ]
+    },
+    {
+      "atoms": [
+        2,
+        22,
+        42,
+        276
+      ],
+      "certified": false,
+      "counterexample": [
+        "302662536312515624020005165536031231",
+        4,
+        -1
+      ],
+      "deletions": [],
+      "probe": 1078158,
+      "support": 37,
+      "tests": [
+        [
+          2,
+          1,
+          1
+        ],
+        [
+          2,
+          4,
+          2
+        ],
+        [
+          -2,
+          2,
+          1
+        ],
+        [
+          -3,
+          2,
+          1
+        ]
+      ],
+      "witness": [
+        "123243316661206522535266111555330000",
+        4
+      ]
+    },
+    {
+      "atoms": [
+        3,
+        5,
+        35,
+        206
+      ],
+      "certified": false,
+      "counterexample": [
+        "102046156611540104225466125642455003",
+        3,
+        -1
+      ],
+      "deletions": [],
+      "probe": 1890348,
+      "support": 37,
+      "tests": [
+        [
+          2,
+          0,
+          1
+        ],
+        [
+          3,
+          0,
+          1
+        ],
+        [
+          3,
+          4,
+          2
+        ],
+        [
+          -2,
+          -1,
+          1
+        ]
+      ],
+      "witness": [
+        "161415005240244055543562660114102266",
+        3
+      ]
+    },
+    {
+      "atoms": [
+        2,
+        3,
+        22,
+        128
+      ],
+      "certified": false,
+      "counterexample": [
+        "302662536312515624020005165536031231",
+        4,
+        -1
+      ],
+      "deletions": [],
+      "probe": 888835,
+      "support": 36,
+      "tests": [
+        [
+          2,
+          1,
+          1
+        ],
+        [
+          2,
+          0,
+          1
+        ],
+        [
+          2,
+          4,
+          2
+        ],
+        [
+          1,
+          0,
+          1
+        ]
+      ],
+      "witness": [
+        "161415005240244055543562660114102266",
+        3
+      ]
+    },
+    {
+      "atoms": [
+        2,
+        66,
+        127,
+        212
+      ],
+      "certified": false,
+      "counterexample": null,
+      "deletions": [],
+      "probe": 1393733,
+      "support": 36,
+      "tests": [
+        [
+          2,
+          1,
+          1
+        ],
+        [
+          -3,
+          3,
+          2
+        ],
+        [
+          3,
+          3,
+          1
+        ],
+        [
+          -1,
+          1,
+          1
+        ]
+      ],
+      "witness": [
+        "522532512466306124025505064660414014",
+        3
+      ]
+    },
+    {
+      "atoms": [
+        2,
+        78,
+        176,
+        178
+      ],
+      "certified": false,
+      "counterexample": null,
+      "deletions": [],
+      "probe": 1459505,
+      "support": 36,
+      "tests": [
+        [
+          2,
+          1,
+          1
+        ],
+        [
+          -4,
+          -3,
+          2
+        ],
+        [
+          -3,
+          -3,
+          1
+        ],
+        [
+          -1,
+          2,
+          2
+        ]
+      ],
+      "witness": [
+        "536645322036100512626625140043335205",
+        4
+      ]
+    },
+    {
+      "atoms": [
+        2,
+        96,
+        268,
+        270
+      ],
+      "certified": false,
+      "counterexample": [
+        "451006562365105240644611206204143225",
+        3,
+        -1
+      ],
+      "deletions": [],
+      "probe": 1559468,
+      "support": 36,
+      "tests": [
+        [
+          2,
+          1,
+          1
+        ],
+        [
+          -3,
+          3,
+          1
+        ],
+        [
+          -2,
+          -2,
+          1
+        ],
+        [
+          1,
+          1,
+          1
+        ]
+      ],
+      "witness": [
+        "421554165141534264231100222006466005",
+        3
+      ]
+    },
+    {
+      "atoms": [
+        3,
+        5,
+        67,
+        116
+      ],
+      "certified": false,
+      "counterexample": null,
+      "deletions": [],
+      "probe": 1894468,
+      "support": 36,
+      "tests": [
+        [
+          2,
+          0,
+          1
+        ],
+        [
+          3,
+          0,
+          1
+        ],
+        [
+          3,
+          1,
+          1
+        ],
+        [
+          1,
+          4,
+          2
+        ]
+      ],
+      "witness": [
+        "161415005240244055543562660114102266",
+        3
+      ]
+    },
+    {
+      "atoms": [
+        3,
+        11,
+        201,
+        257
+      ],
+      "certified": false,
+      "counterexample": null,
+      "deletions": [],
+      "probe": 1934360,
+      "support": 36,
+      "tests": [
+        [
+          2,
+          0,
+          1
+        ],
+        [
+          1,
+          3,
+          1
+        ],
+        [
+          3,
+          2,
+          2
+        ],
+        [
+          -2,
+          3,
+          1
+        ]
+      ],
+      "witness": [
+        "456142451001306052605612155413044622",
+        3
+      ]
+    },
+    {
+      "atoms": [
+        2,
+        31,
+        32,
+        127
+      ],
+      "certified": false,
+      "counterexample": [
+        "160242006441414222205556111536040565",
+        3,
+        -1
+      ],
+      "deletions": [],
+      "probe": 1137147,
+      "support": 35,
+      "tests": [
+        [
+          2,
+          1,
+          1
+        ],
+        [
+          0,
+          -1,
+          1
+        ],
+        [
+          -3,
+          0,
+          1
+        ],
+        [
+          3,
+          3,
+          1
+        ]
+      ],
+      "witness": [
+        "415224544406566146050535612612200201",
+        3
+      ]
+    },
+    {
+      "atoms": [
+        2,
+        110,
+        112,
+        201
+      ],
+      "certified": false,
+      "counterexample": null,
+      "deletions": [],
+      "probe": 1618567,
+      "support": 35,
+      "tests": [
+        [
+          2,
+          1,
+          1
+        ],
+        [
+          0,
+          -3,
+          1
+        ],
+        [
+          -3,
+          0,
+          2
+        ],
+        [
+          3,
+          2,
+          2
+        ]
+      ],
+      "witness": [
+        "526612661210356631311455004050540444",
+        3
+      ]
+    },
+    {
+      "atoms": [
+        3,
+        5,
+        59,
+        169
+      ],
+      "certified": false,
+      "counterexample": [
+        "014105620422554230102251154544016666",
+        3,
+        -1
+      ],
+      "deletions": [],
+      "probe": 1893637,
+      "support": 35,
+      "tests": [
+        [
+          2,
+          0,
+          1
+        ],
+        [
+          3,
+          0,
+          1
+        ],
+        [
+          2,
+          3,
+          2
+        ],
+        [
+          -2,
+          4,
+          2
+        ]
+      ],
+      "witness": [
+        "430025634614364361555456315341100600",
+        2
+      ]
+    },
+    {
+      "atoms": [
+        3,
+        5,
+        85,
+        169
+      ],
+      "certified": false,
+      "counterexample": null,
+      "deletions": [],
+      "probe": 1895983,
+      "support": 35,
+      "tests": [
+        [
+          2,
+          0,
+          1
+        ],
+        [
+          3,
+          0,
+          1
+        ],
+        [
+          3,
+          -1,
+          2
+        ],
+        [
+          -2,
+          4,
+          2
+        ]
+      ],
+      "witness": [
+        "514152066044254645015534620006112122",
+        3
+      ]
+    },
+    {
+      "atoms": [
+        3,
+        5,
+        160,
+        199
+      ],
+      "certified": false,
+      "counterexample": [
+        "014105620422554230102251154544016666",
+        3,
+        -1
+      ],
+      "deletions": [],
+      "probe": 1903572,
+      "support": 35,
+      "tests": [
+        [
+          2,
+          0,
+          1
+        ],
+        [
+          3,
+          0,
+          1
+        ],
+        [
+          -1,
+          1,
+          2
+        ],
+        [
+          -1,
+          4,
+          2
+        ]
+      ],
+      "witness": [
+        "654161225110663250410420100662524445",
+        3
+      ]
+    },
+    {
+      "atoms": [
+        3,
+        11,
+        128,
+        283
+      ],
+      "certified": false,
+      "counterexample": [
+        "302662536312515624020005165536031231",
+        4,
+        -1
+      ],
+      "deletions": [],
+      "probe": 1931387,
+      "support": 35,
+      "tests": [
+        [
+          2,
+          0,
+          1
+        ],
+        [
+          1,
+          3,
+          1
+        ],
+        [
+          1,
+          0,
+          1
+        ],
+        [
+          -1,
+          4,
+          1
+        ]
+      ],
+      "witness": [
+        "042326103056430440250554453532666322",
+        1
+      ]
+    },
+    {
+      "atoms": [
+        2,
+        32,
+        90,
+        157
+      ],
+      "certified": false,
+      "counterexample": [
+        "220606550662624326155144554340121110",
+        3,
+        -1
+      ],
+      "deletions": [],
+      "probe": 1162586,
+      "support": 34,
+      "tests": [
+        [
+          2,
+          1,
+          1
+        ],
+        [
+          -3,
+          0,
+          1
+        ],
+        [
+          0,
+          -2,
+          2
+        ],
+        [
+          -1,
+          3,
+          2
+        ]
+      ],
+      "witness": [
+        "501446561602031031054220546224421551",
+        3
+      ]
+    },
+    {
+      "atoms": [
+        2,
+        58,
+        147,
+        202
+      ],
+      "certified": false,
+      "counterexample": null,
+      "deletions": [],
+      "probe": 1349229,
+      "support": 34,
+      "tests": [
+        [
+          2,
+          1,
+          1
+        ],
+        [
+          -4,
+          2,
+          2
+        ],
+        [
+          1,
+          -2,
+          2
+        ],
+        [
+          -1,
+          0,
+          1
+        ]
+      ],
+      "witness": [
+        "656246212601356450330611113000253534",
+        4
+      ]
+    },
+    {
+      "atoms": [
+        2,
+        62,
+        270,
+        283
+      ],
+      "certified": false,
+      "counterexample": null,
+      "deletions": [],
+      "probe": 1381501,
+      "support": 34,
+      "tests": [
+        [
+          2,
+          1,
+          1
+        ],
+        [
+          2,
+          2,
+          1
+        ],
+        [
+          1,
+          1,
+          1
+        ],
+        [
+          -1,
+          4,
+          1
+        ]
+      ],
+      "witness": [
+        "423300443466322546553620520140630625",
+        1
+      ]
+    },
+    {
+      "atoms": [
+        3,
+        5,
+        31,
+        121
+      ],
+      "certified": false,
+      "counterexample": [
+        "014105620422554230102251154544016666",
+        3,
+        -1
+      ],
+      "deletions": [],
+      "probe": 1889760,
+      "support": 34,
+      "tests": [
+        [
+          2,
+          0,
+          1
+        ],
+        [
+          3,
+          0,
+          1
+        ],
+        [
+          0,
+          -1,
+          1
+        ],
+        [
+          -3,
+          4,
+          1
+        ]
+      ],
+      "witness": [
+        "654161225110663250410420100662524445",
+        3
+      ]
+    },
+    {
+      "atoms": [
+        3,
+        5,
+        169,
+        217
+      ],
+      "certified": false,
+      "counterexample": [
+        "014105620422554230102251154544016666",
+        3,
+        -1
+      ],
+      "deletions": [],
+      "probe": 1904301,
+      "support": 34,
+      "tests": [
+        [
+          2,
+          0,
+          1
+        ],
+        [
+          3,
+          0,
+          1
+        ],
+        [
+          -2,
+          4,
+          2
+        ],
+        [
+          3,
+          3,
+          2
+        ]
+      ],
+      "witness": [
+        "514152066044254645015534620006112122",
+        3
+      ]
+    },
+    {
+      "atoms": [
+        3,
+        5,
+        206,
+        210
+      ],
+      "certified": false,
+      "counterexample": [
+        "102046156611540104225466125642455003",
+        3,
+        -1
+      ],
+      "deletions": [],
+      "probe": 1906800,
+      "support": 34,
+      "tests": [
+        [
+          2,
+          0,
+          1
+        ],
+        [
+          3,
+          0,
+          1
+        ],
+        [
+          -2,
+          -1,
+          1
+        ],
+        [
+          2,
+          4,
+          1
+        ]
+      ],
+      "witness": [
+        "334546115651045565160060603113444302",
+        2
+      ]
+    },
+    {
+      "atoms": [
+        2,
+        3,
+        59,
+        181
+      ],
+      "certified": false,
+      "counterexample": null,
+      "deletions": [],
+      "probe": 893743,
+      "support": 33,
+      "tests": [
+        [
+          2,
+          1,
+          1
+        ],
+        [
+          2,
+          0,
+          1
+        ],
+        [
+          2,
+          3,
+          2
+        ],
+        [
+          3,
+          4,
+          1
+        ]
+      ],
+      "witness": [
+        "654161225110663250410420100662524445",
+        3
+      ]
+    },
+    {
+      "atoms": [
+        2,
+        3,
+        128,
+        181
+      ],
+      "certified": false,
+      "counterexample": null,
+      "deletions": [],
+      "probe": 902197,
+      "support": 33,
+      "tests": [
+        [
+          2,
+          1,
+          1
+        ],
+        [
+          2,
+          0,
+          1
+        ],
+        [
+          1,
+          0,
+          1
+        ],
+        [
+          3,
+          4,
+          1
+        ]
+      ],
+      "witness": [
+        "654161225110663250410420100662524445",
+        3
+      ]
+    },
+    {
+      "atoms": [
+        2,
+        66,
+        197,
+        212
+      ],
+      "certified": false,
+      "counterexample": null,
+      "deletions": [],
+      "probe": 1396701,
+      "support": 33,
+      "tests": [
+        [
+          2,
+          1,
+          1
+        ],
+        [
+          -3,
+          3,
+          2
+        ],
+        [
+          -2,
+          4,
+          1
+        ],
+        [
+          -1,
+          1,
+          1
+        ]
+      ],
+      "witness": [
+        "253224215200612660044150561604611554",
+        3
+      ]
+    },
+    {
+      "atoms": [
+        3,
+        5,
+        22,
+        97
+      ],
+      "certified": false,
+      "counterexample": null,
+      "deletions": [],
+      "probe": 1888704,
+      "support": 33,
+      "tests": [
+        [
+          2,
+          0,
+          1
+        ],
+        [
+          3,
+          0,
+          1
+        ],
+        [
+          2,
+          4,
+          2
+        ],
+        [
+          2,
+          -1,
+          1
+        ]
+      ],
+      "witness": [
+        "522610556444155460250246200436260111",
+        3
+      ]
+    },
+    {
+      "atoms": [
+        3,
+        5,
+        116,
+        206
+      ],
+      "certified": false,
+      "counterexample": null,
+      "deletions": [],
+      "probe": 1899855,
+      "support": 33,
+      "tests": [
+        [
+          2,
+          0,
+          1
+        ],
+        [
+          3,
+          0,
+          1
+        ],
+        [
+          1,
+          4,
+          2
+        ],
+        [
+          -2,
+          -1,
+          1
+        ]
+      ],
+      "witness": [
+        "161415005240244055543562660114102266",
+        3
+      ]
+    },
+    {
+      "atoms": [
+        3,
+        14,
+        37,
+        56
+      ],
+      "certified": false,
+      "counterexample": null,
+      "deletions": [],
+      "probe": 1967938,
+      "support": 33,
+      "tests": [
+        [
+          2,
+          0,
+          1
+        ],
+        [
+          -4,
+          -1,
+          2
+        ],
+        [
+          2,
+          -3,
+          2
+        ],
+        [
+          1,
+          2,
+          2
+        ]
+      ],
+      "witness": [
+        "265615342662166332354350254125113100",
+        4
+      ]
+    },
+    {
+      "atoms": [
+        2,
+        3,
+        59,
+        116
+      ],
+      "certified": false,
+      "counterexample": [
+        "302662536312515624020005165536031231",
+        4,
+        -1
+      ],
+      "deletions": [],
+      "probe": 893678,
+      "support": 32,
+      "tests": [
+        [
+          2,
+          1,
+          1
+        ],
+        [
+          2,
+          0,
+          1
+        ],
+        [
+          2,
+          3,
+          2
+        ],
+        [
+          1,
+          4,
+          2
+        ]
+      ],
+      "witness": [
+        "640225215221420416615401365610460405",
+        3
+      ]
+    },
+    {
+      "atoms": [
+        2,
+        3,
+        67,
+        181
+      ],
+      "certified": false,
+      "counterexample": null,
+      "deletions": [],
+      "probe": 894847,
+      "support": 32,
+      "tests": [
+        [
+          2,
+          1,
+          1
+        ],
+        [
+          2,
+          0,
+          1
+        ],
+        [
+          3,
+          1,
+          1
+        ],
+        [
+          3,
+          4,
+          1
+        ]
+      ],
+      "witness": [
+        "654161225110663250410420100662524445",
+        3
+      ]
+    },
+    {
+      "atoms": [
+        2,
+        14,
+        149,
+        212
+      ],
+      "certified": false,
+      "counterexample": null,
+      "deletions": [],
+      "probe": 1013479,
+      "support": 32,
+      "tests": [
+        [
+          2,
+          1,
+          1
+        ],
+        [
+          -4,
+          -1,
+          2
+        ],
+        [
+          -4,
+          3,
+          2
+        ],
+        [
+          -1,
+          1,
+          1
+        ]
+      ],
+      "witness": [
+        "000111633256626153060565423553104122",
+        4
+      ]
+    },
+    {
+      "atoms": [
+        2,
+        20,
+        32,
+        127
+      ],
+      "certified": false,
+      "counterexample": [
+        "160242006441414222205556111536040565",
+        3,
+        -1
+      ],
+      "deletions": [],
+      "probe": 1058089,
+      "support": 32,
+      "tests": [
+        [
+          2,
+          1,
+          1
+        ],
+        [
+          -1,
+          -1,
+          2
+        ],
+        [
+          -3,
+          0,
+          1
+        ],
+        [
+          3,
+          3,
+          1
+        ]
+      ],
+      "witness": [
+        "415224544406566146050535612612200201",
+        3
+      ]
+    },
+    {
+      "atoms": [
+        2,
+        22,
+        42,
+        85
+      ],
+      "certified": false,
+      "counterexample": [
+        "160242006441414222205556111536040565",
+        3,
+        -1
+      ],
+      "deletions": [],
+      "probe": 1077967,
+      "support": 32,
+      "tests": [
+        [
+          2,
+          1,
+          1
+        ],
+        [
+          2,
+          4,
+          2
+        ],
+        [
+          -2,
+          2,
+          1
+        ],
+        [
+          3,
+          -1,
+          2
+        ]
+      ],
+      "witness": [
+        "415224544406566146050535612612200201",
+        3
+      ]
+    },
+    {
+      "atoms": [
+        2,
+        29,
+        32,
+        127
+      ],
+      "certified": false,
+      "counterexample": null,
+      "deletions": [],
+      "probe": 1121562,
+      "support": 32,
+      "tests": [
+        [
+          2,
+          1,
+          1
+        ],
+        [
+          -1,
+          3,
+          1
+        ],
+        [
+          -3,
+          0,
+          1
+        ],
+        [
+          3,
+          3,
+          1
+        ]
+      ],
+      "witness": [
+        "415224544406566146050535612612200201",
+        3
+      ]
+    },
+    {
+      "atoms": [
+        2,
+        32,
+        129,
+        157
+      ],
+      "certified": false,
+      "counterexample": [
+        "220606550662624326155144554340121110",
+        3,
+        -1
+      ],
+      "deletions": [],
+      "probe": 1166366,
+      "support": 32,
+      "tests": [
+        [
+          2,
+          1,
+          1
+        ],
+        [
+          -3,
+          0,
+          1
+        ],
+        [
+          -1,
+          -2,
+          1
+        ],
+        [
+          -1,
+          3,
+          2
+        ]
+      ],
+      "witness": [
+        "300151600515201430134136566562532223",
+        4
+      ]
+    },
+    {
+      "atoms": [
+        2,
+        50,
+        212,
+        276
+      ],
+      "certified": false,
+      "counterexample": [
+        "062656104164020513211606144422425550",
+        3,
+        0
+      ],
+      "deletions": [],
+      "probe": 1305533,
+      "support": 32,
+      "tests": [
+        [
+          2,
+          1,
+          1
+        ],
+        [
+          -3,
+          4,
+          2
+        ],
+        [
+          -1,
+          1,
+          1
+        ],
+        [
+          -3,
+          2,
+          1
+        ]
+      ],
+      "witness": [
+        "645620201025535154461444621226006015",
+        3
+      ]
+    },
+    {
+      "atoms": [
+        2,
+        58,
+        173,
+        268
+      ],
+      "certified": false,
+      "counterexample": [
+        "213315636230263525301141665206420005",
+        4,
+        -1
+      ],
+      "deletions": [],
+      "probe": 1350297,
+      "support": 32,
+      "tests": [
+        [
+          2,
+          1,
+          1
+        ],
+        [
+          -4,
+          2,
+          2
+        ],
+        [
+          0,
+          -2,
+          1
+        ],
+        [
+          -2,
+          -2,
+          1
+        ]
+      ],
+      "witness": [
+        "465312166305356122053162432630214000",
+        4
+      ]
+    },
+    {
+      "atoms": [
+        3,
+        5,
+        20,
+        181
+      ],
+      "certified": false,
+      "counterexample": [
+        "534030334022000515665452564222344663",
+        1,
+        0
+      ],
+      "deletions": [],
+      "probe": 1888263,
+      "support": 32,
+      "tests": [
+        [
+          2,
+          0,
+          1
+        ],
+        [
+          3,
+          0,
+          1
+        ],
+        [
+          -1,
+          -1,
+          2
+        ],
+        [
+          3,
+          4,
+          1
+        ]
+      ],
+      "witness": [
+        "354343505356416204464105065011063163",
+        2
+      ]
+    },
+    {
+      "atoms": [
+        3,
+        5,
+        35,
+        85
+      ],
+      "certified": false,
+      "counterexample": [
+        "102046156611540104225466125642455003",
+        3,
+        -1
+      ],
+      "deletions": [],
+      "probe": 1890227,
+      "support": 32,
+      "tests": [
+        [
+          2,
+          0,
+          1
+        ],
+        [
+          3,
+          0,
+          1
+        ],
+        [
+          3,
+          4,
+          2
+        ],
+        [
+          3,
+          -1,
+          2
+        ]
+      ],
+      "witness": [
+        "161415005240244055543562660114102266",
+        3
+      ]
+    },
+    {
+      "atoms": [
+        3,
+        5,
+        35,
+        91
+      ],
+      "certified": false,
+      "counterexample": [
+        "102046156611540104225466125642455003",
+        3,
+        -1
+      ],
+      "deletions": [],
+      "probe": 1890233,
+      "support": 32,
+      "tests": [
+        [
+          2,
+          0,
+          1
+        ],
+        [
+          3,
+          0,
+          1
+        ],
+        [
+          3,
+          4,
+          2
+        ],
+        [
+          -3,
+          -1,
+          2
+        ]
+      ],
+      "witness": [
+        "466666202652225155141404501123405004",
+        3
+      ]
+    },
+    {
+      "atoms": [
+        3,
+        5,
+        169,
+        206
+      ],
+      "certified": false,
+      "counterexample": null,
+      "deletions": [],
+      "probe": 1904290,
+      "support": 32,
+      "tests": [
+        [
+          2,
+          0,
+          1
+        ],
+        [
+          3,
+          0,
+          1
+        ],
+        [
+          -2,
+          4,
+          2
+        ],
+        [
+          -2,
+          -1,
+          1
+        ]
+      ],
+      "witness": [
+        "430025634614364361555456315341100600",
+        2
+      ]
+    },
+    {
+      "atoms": [
+        3,
+        6,
+        78,
+        123
+      ],
+      "certified": false,
+      "counterexample": [
+        "300165115066516614153333360425020524",
+        4,
+        -1
+      ],
+      "deletions": [],
+      "probe": 1913766,
+      "support": 32,
+      "tests": [
+        [
+          2,
+          0,
+          1
+        ],
+        [
+          -4,
+          2,
+          1
+        ],
+        [
+          -4,
+          -3,
+          2
+        ],
+        [
+          0,
+          -1,
+          2
+        ]
+      ],
+      "witness": [
+        "554361533001602664600524033522263215",
+        4
+      ]
+    }
+  ],
+  "source": "7f3262fb013b668525d721df101b35073c3e2da69744f75225806465696a885d",
+  "verifier": "981b5e04eac971d9445004ee11fd41c25242ba4677cec1ebe878def41e1536c6"
+}

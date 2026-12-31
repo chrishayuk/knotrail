@@ -1,0 +1,238 @@
+{
+  "game_to_maths": {
+    "expected_random": 6.153846153846154,
+    "learned": {
+      "passed": 9,
+      "selection": [
+        2,
+        3,
+        4,
+        0,
+        1,
+        5,
+        6,
+        7,
+        8,
+        9
+      ]
+    },
+    "model": {
+      "disk": 57344,
+      "name": "priority_game",
+      "nodes": 12,
+      "origin_digest": "d0bca111f8628137adc4c16f123496dcdd1d590d06cb5d9acd68b39fe656fb97",
+      "pin": "d38aeed8e12642e3b0c9985c7c1840743ffbd30a95bd24930b46250cfe11359e",
+      "receipt": "7987a9281b2d137dfd8a1d0beddc5229865a912f3250a3fa8057df5c7a400eb2",
+      "scope": "c1995998c39b195ac419cb6de7f51c397426d17386cae6772c4f9b14b765f8cb",
+      "tree": {
+        "Test": [
+          1,
+          10,
+          {
+            "Plan": [
+              1
+            ]
+          },
+          {
+            "Test": [
+              1,
+              8,
+              {
+                "Plan": [
+                  1
+                ]
+              },
+              {
+                "Test": [
+                  1,
+                  11,
+                  {
+                    "Plan": [
+                      1
+                    ]
+                  },
+                  {
+                    "Plan": []
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "work": {
+        "cells": 2960,
+        "leaves": 4,
+        "splits": 36
+      }
+    },
+    "reads": 114,
+    "recommended": 3,
+    "review": 10,
+    "shortest": {
+      "passed": 9,
+      "selection": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9
+      ]
+    },
+    "support": {
+      "passed": 9,
+      "selection": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9
+      ]
+    },
+    "targets": 39
+  },
+  "maths_to_game": {
+    "expected_random": 3.316326530612245,
+    "learned": {
+      "passed": 13,
+      "selection": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        41,
+        16,
+        17,
+        42,
+        43,
+        44,
+        18,
+        19,
+        45
+      ]
+    },
+    "model": {
+      "disk": 49152,
+      "name": "priority_maths",
+      "nodes": 10,
+      "origin_digest": "d0bca111f8628137adc4c16f123496dcdd1d590d06cb5d9acd68b39fe656fb97",
+      "pin": "6e1008f0d7a62c482effac97ac90071bcc1e82ef11142d850a9fbbe1c9d7ee7f",
+      "receipt": "b410052cd29fc22d07c5dbcd9ef4d7c4552d41e775810d65dd64dc822fbf5ae8",
+      "scope": "341f8e540868fd9d7e9f8e2922e8798e31a235ff629b8083ea602a62863ba2a7",
+      "tree": {
+        "Test": [
+          0,
+          4,
+          {
+            "Plan": []
+          },
+          {
+            "Test": [
+              0,
+              3,
+              {
+                "Plan": []
+              },
+              {
+                "Plan": [
+                  1
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "work": {
+        "cells": 848,
+        "leaves": 3,
+        "splits": 47
+      }
+    },
+    "reads": 139,
+    "recommended": 0,
+    "review": 25,
+    "shortest": {
+      "passed": 13,
+      "selection": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24
+      ]
+    },
+    "support": {
+      "passed": 13,
+      "selection": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        41,
+        16,
+        17,
+        42,
+        43,
+        44,
+        18,
+        19,
+        45
+      ]
+    },
+    "targets": 98
+  }
+}

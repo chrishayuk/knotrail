@@ -1,0 +1,58 @@
+{
+  "always": 10488,
+  "always_gains": 161,
+  "always_losses": 161,
+  "candidate_input_checks": 1277952,
+  "certified": 24,
+  "checked": {
+    "covered": 6578,
+    "failed": 0,
+    "gains": 159,
+    "invalid_at_seven_bits": 8,
+    "invalid_uses": 884,
+    "losses": 0
+  },
+  "layers": [
+    {
+      "attempts": 24,
+      "blocks": 290,
+      "capped": false,
+      "pure": 2,
+      "subsumed": 0
+    },
+    {
+      "attempts": 299,
+      "blocks": 17499,
+      "capped": false,
+      "pure": 46,
+      "subsumed": 25
+    },
+    {
+      "attempts": 1683,
+      "blocks": 145304,
+      "capped": false,
+      "pure": 216,
+      "subsumed": 211
+    },
+    {
+      "attempts": 4942,
+      "blocks": 515778,
+      "capped": false,
+      "pure": 358,
+      "subsumed": 347
+    }
+  ],
+  "original": 10488,
+  "pin": "341f8e540868fd9d7e9f8e2922e8798e31a235ff629b8083ea602a62863ba2a7",
+  "raw": {
+    "covered": 7866,
+    "failed": 43,
+    "gains": 159,
+    "invalid_at_seven_bits": 23,
+    "invalid_uses": 1524,
+    "losses": 0
+  },
+  "rules": 39,
+  "size": 32768,
+  "source": "084391a11f0eae37fb0e6383a70baf1656e85a9aca6b999553ef86faf9ad3773"
+}

@@ -1,0 +1,120 @@
+{
+  "absolute": {
+    "absolute_scope": {
+      "gained": 67,
+      "hits": 663,
+      "lost": 0,
+      "possible": 2253
+    },
+    "distinct_patterns": 13,
+    "explicit_placement_certificates": 28,
+    "layers": [
+      {
+        "attempts": 126,
+        "blocks": 2056,
+        "capped": false,
+        "pure": 0,
+        "subsumed": 0
+      },
+      {
+        "attempts": 7375,
+        "blocks": 359963,
+        "capped": false,
+        "pure": 0,
+        "subsumed": 0
+      },
+      {
+        "attempts": 241432,
+        "blocks": 15851729,
+        "capped": false,
+        "pure": 5,
+        "subsumed": 0
+      },
+      {
+        "attempts": 2000000,
+        "blocks": 159681729,
+        "capped": true,
+        "pure": 497,
+        "subsumed": 0
+      }
+    ],
+    "manually_translated": {
+      "gained": 242,
+      "hits": 2253,
+      "lost": 0,
+      "possible": 2253
+    },
+    "rules": 133,
+    "source": "81a2651009feaaece7621577d1633b8a617f8d2f1ae743c6a1132cf78cb53b28"
+  },
+  "renumber": {
+    "layers": [
+      {
+        "attempts": 284,
+        "blocks": 9392,
+        "capped": false,
+        "pure": 0,
+        "subsumed": 0
+      },
+      {
+        "attempts": 34940,
+        "blocks": 4538061,
+        "capped": false,
+        "pure": 0,
+        "subsumed": 0
+      },
+      {
+        "attempts": 1646872,
+        "blocks": 266256397,
+        "capped": false,
+        "pure": 41,
+        "subsumed": 0
+      },
+      {
+        "attempts": 2000000,
+        "blocks": 343206768,
+        "capped": true,
+        "pure": 21,
+        "subsumed": 21
+      }
+    ],
+    "rules": 41,
+    "source": "7b89f25001407f1dd288de27a5f2b71cb077570c88be7d7db389586c0d65cb8c",
+    "structural_matches": 13
+  },
+  "within_root": {
+    "layers": [
+      {
+        "attempts": 284,
+        "blocks": 9383,
+        "capped": false,
+        "pure": 0,
+        "subsumed": 0
+      },
+      {
+        "attempts": 34425,
+        "blocks": 4409175,
+        "capped": false,
+        "pure": 0,
+        "subsumed": 0
+      },
+      {
+        "attempts": 1625113,
+        "blocks": 259490311,
+        "capped": false,
+        "pure": 0,
+        "subsumed": 0
+      },
+      {
+        "attempts": 2000000,
+        "blocks": 350188839,
+        "capped": true,
+        "pure": 0,
+        "subsumed": 0
+      }
+    ],
+    "rules": 0,
+    "source": "fffe8aac842e629ee7a5e40de4ae54a4830d57e019bcd0f05d62217df0c9a283",
+    "structural_matches": 0
+  }
+}
