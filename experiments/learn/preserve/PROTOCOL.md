@@ -1,0 +1,9 @@
+# INVENT-PRESERVE-001–016 | Before measurement
+
+Local synthetic extension of e89a8296. No production changes or grants. Retain the original population contract (both recovery and child acquisition on both protected banks without loss, positive late acquisition effect, forecast utility over 100,000 rounds exceeding 554,247.426). Separately ask about individual losses on identical histories, unchanged dependencies and acquired child state for subsequent lessons. Report counterexamples even on population winners.
+
+Use all legal one- and two-address changes of the original tree. For each allowed onset, compile the finite observable computation to a reduced decision graph by backwards evaluation. Compare structural identity with paid times retained and with clock names erased under an explicitly independent and identically distributed available-bit law. Investigate learned selection of structural comparisons on single changes with double changes held for evaluation. A prediction has no authority. Check claims by independent deterministic methods, replay individual counterexamples through the prior Rust simulator, and use the prior rational law only for external scoring. Change a supporting assumption. No inference of safety from a search timeout.
+
+Separately search for algebraic explanations using only local commutativity, associativity and distribution in the integer ring. Reuse a successful proof on unfamiliar substitutions under cold replay. Include an incompatible target and resource-sensitive controls. Keep proof discovery separate from checking. Report search costs, exclusions and the supplied assumptions. Zero, Maths and QLM replication requires independent customer-owned tests. INVENT-CONTROL-032 stays open.
+
+Review the frozen alpha independently. Preserve real consumer boundaries. No power loss simulation masquerades as physical evidence.
