@@ -1,0 +1,1498 @@
+[
+  {
+    "seed": 500000,
+    "witnesses": 2,
+    "choice": [
+      28,
+      32,
+      40,
+      36,
+      48,
+      44,
+      56
+    ],
+    "free": [
+      28,
+      32,
+      40,
+      52,
+      48,
+      44,
+      56
+    ],
+    "granted": true,
+    "pin": "b1110dac765d22c1680ad58ec9c247908b26481f5033d716d37494de4c12299c",
+    "checks": {
+      "cycles": {
+        "children": [
+          2,
+          0
+        ],
+        "recoveries": [
+          0,
+          0
+        ],
+        "net": 872
+      },
+      "inside": {
+        "children": [
+          0,
+          0
+        ],
+        "recoveries": [
+          0,
+          0
+        ],
+        "net": -372
+      },
+      "late": {
+        "children": [
+          0,
+          0
+        ],
+        "recoveries": [
+          0,
+          0
+        ],
+        "net": 0
+      }
+    },
+    "choice_preserves": false,
+    "free_preserves": true
+  },
+  {
+    "seed": 510000,
+    "witnesses": 4,
+    "choice": [
+      28,
+      36,
+      40,
+      48,
+      48,
+      44,
+      52
+    ],
+    "free": [
+      28,
+      36,
+      40,
+      56,
+      48,
+      44,
+      52
+    ],
+    "granted": false,
+    "pin": "01f09c1d5673eda67f0f818126220c0dd4eeb72e9444b483101b729149de802d",
+    "checks": {
+      "cycles": {
+        "children": [
+          0,
+          0
+        ],
+        "recoveries": [
+          0,
+          0
+        ],
+        "net": 0
+      },
+      "inside": {
+        "children": [
+          0,
+          0
+        ],
+        "recoveries": [
+          0,
+          0
+        ],
+        "net": 0
+      },
+      "late": {
+        "children": [
+          0,
+          0
+        ],
+        "recoveries": [
+          0,
+          0
+        ],
+        "net": 0
+      }
+    },
+    "choice_preserves": false,
+    "free_preserves": false
+  },
+  {
+    "seed": 520000,
+    "witnesses": 4,
+    "choice": [
+      28,
+      32,
+      40,
+      52,
+      48,
+      44,
+      56
+    ],
+    "free": [
+      28,
+      32,
+      40,
+      52,
+      48,
+      44,
+      56
+    ],
+    "granted": false,
+    "pin": "a2f68a37636f1c1d0660e993bba86ba2a48c92f243d3d7c61d3a52c2cceb3169",
+    "checks": {
+      "cycles": {
+        "children": [
+          0,
+          0
+        ],
+        "recoveries": [
+          0,
+          0
+        ],
+        "net": 0
+      },
+      "inside": {
+        "children": [
+          0,
+          0
+        ],
+        "recoveries": [
+          0,
+          0
+        ],
+        "net": 0
+      },
+      "late": {
+        "children": [
+          0,
+          0
+        ],
+        "recoveries": [
+          0,
+          0
+        ],
+        "net": 0
+      }
+    },
+    "choice_preserves": true,
+    "free_preserves": true
+  },
+  {
+    "seed": 530000,
+    "witnesses": 4,
+    "choice": [
+      28,
+      32,
+      40,
+      36,
+      48,
+      44,
+      56
+    ],
+    "free": [
+      28,
+      32,
+      40,
+      52,
+      48,
+      44,
+      56
+    ],
+    "granted": true,
+    "pin": "516574873dd0d828cf3dc47c5b65c0b46be37a418bb850853238d46a79ca8ecb",
+    "checks": {
+      "cycles": {
+        "children": [
+          3,
+          0
+        ],
+        "recoveries": [
+          1,
+          0
+        ],
+        "net": 956
+      },
+      "inside": {
+        "children": [
+          0,
+          0
+        ],
+        "recoveries": [
+          0,
+          0
+        ],
+        "net": 48
+      },
+      "late": {
+        "children": [
+          0,
+          0
+        ],
+        "recoveries": [
+          0,
+          0
+        ],
+        "net": 0
+      }
+    },
+    "choice_preserves": false,
+    "free_preserves": true
+  },
+  {
+    "seed": 540000,
+    "witnesses": 2,
+    "choice": [
+      28,
+      32,
+      40,
+      52,
+      48,
+      44,
+      56
+    ],
+    "free": [
+      28,
+      32,
+      40,
+      52,
+      48,
+      44,
+      56
+    ],
+    "granted": true,
+    "pin": "551377058ee13e998475666643b9cfcc720f70b9d7bb680e1cddfd7aa5d19990",
+    "checks": {
+      "cycles": {
+        "children": [
+          28,
+          11
+        ],
+        "recoveries": [
+          15,
+          5
+        ],
+        "net": 1200
+      },
+      "inside": {
+        "children": [
+          11,
+          5
+        ],
+        "recoveries": [
+          7,
+          5
+        ],
+        "net": -2480
+      },
+      "late": {
+        "children": [
+          256,
+          0
+        ],
+        "recoveries": [
+          266,
+          0
+        ],
+        "net": 8860
+      }
+    },
+    "choice_preserves": true,
+    "free_preserves": true
+  },
+  {
+    "seed": 550000,
+    "witnesses": 0
+  },
+  {
+    "seed": 560000,
+    "witnesses": 4,
+    "choice": [
+      28,
+      32,
+      40,
+      52,
+      48,
+      44,
+      56
+    ],
+    "free": [
+      28,
+      36,
+      40,
+      52,
+      48,
+      44,
+      52
+    ],
+    "granted": true,
+    "pin": "1947c2dd68afe79d031db83ae2fb29a7be4bca9b130b1c1922ac21b9c28ddab7",
+    "checks": {
+      "cycles": {
+        "children": [
+          19,
+          14
+        ],
+        "recoveries": [
+          16,
+          13
+        ],
+        "net": 996
+      },
+      "inside": {
+        "children": [
+          7,
+          11
+        ],
+        "recoveries": [
+          3,
+          8
+        ],
+        "net": -3080
+      },
+      "late": {
+        "children": [
+          264,
+          0
+        ],
+        "recoveries": [
+          274,
+          0
+        ],
+        "net": 9688
+      }
+    },
+    "choice_preserves": true,
+    "free_preserves": false
+  },
+  {
+    "seed": 570000,
+    "witnesses": 5,
+    "choice": [
+      28,
+      32,
+      40,
+      36,
+      48,
+      44,
+      56
+    ],
+    "free": [
+      28,
+      32,
+      40,
+      52,
+      48,
+      44,
+      56
+    ],
+    "granted": true,
+    "pin": "44e16690061fc58e3c05a04191d7a68952b02d8ad40f7fbffe44d7f25979c154",
+    "checks": {
+      "cycles": {
+        "children": [
+          0,
+          0
+        ],
+        "recoveries": [
+          0,
+          0
+        ],
+        "net": 900
+      },
+      "inside": {
+        "children": [
+          0,
+          0
+        ],
+        "recoveries": [
+          0,
+          0
+        ],
+        "net": -352
+      },
+      "late": {
+        "children": [
+          0,
+          0
+        ],
+        "recoveries": [
+          0,
+          0
+        ],
+        "net": 0
+      }
+    },
+    "choice_preserves": false,
+    "free_preserves": true
+  },
+  {
+    "seed": 580000,
+    "witnesses": 4,
+    "choice": [
+      28,
+      32,
+      40,
+      52,
+      48,
+      44,
+      48
+    ],
+    "free": [
+      28,
+      32,
+      40,
+      52,
+      48,
+      44,
+      48
+    ],
+    "granted": false,
+    "pin": "58ffc21cd80b75687b5a7e6e8e25ee05bea8ed3fb544807538313dee5a7e28aa",
+    "checks": {
+      "cycles": {
+        "children": [
+          0,
+          0
+        ],
+        "recoveries": [
+          0,
+          0
+        ],
+        "net": 0
+      },
+      "inside": {
+        "children": [
+          0,
+          0
+        ],
+        "recoveries": [
+          0,
+          0
+        ],
+        "net": 0
+      },
+      "late": {
+        "children": [
+          0,
+          0
+        ],
+        "recoveries": [
+          0,
+          0
+        ],
+        "net": 0
+      }
+    },
+    "choice_preserves": true,
+    "free_preserves": true
+  },
+  {
+    "seed": 590000,
+    "witnesses": 1
+  },
+  {
+    "seed": 600000,
+    "witnesses": 4,
+    "choice": [
+      28,
+      32,
+      40,
+      52,
+      48,
+      44,
+      56
+    ],
+    "free": [
+      28,
+      32,
+      40,
+      52,
+      48,
+      44,
+      56
+    ],
+    "granted": true,
+    "pin": "30803deeacbb8c414db12e39387342ee77c2dd06c99ad87051af6050c63baac6",
+    "checks": {
+      "cycles": {
+        "children": [
+          24,
+          24
+        ],
+        "recoveries": [
+          17,
+          21
+        ],
+        "net": 808
+      },
+      "inside": {
+        "children": [
+          6,
+          6
+        ],
+        "recoveries": [
+          4,
+          5
+        ],
+        "net": -3036
+      },
+      "late": {
+        "children": [
+          257,
+          0
+        ],
+        "recoveries": [
+          267,
+          0
+        ],
+        "net": 9252
+      }
+    },
+    "choice_preserves": true,
+    "free_preserves": true
+  },
+  {
+    "seed": 610000,
+    "witnesses": 1
+  },
+  {
+    "seed": 620000,
+    "witnesses": 1
+  },
+  {
+    "seed": 630000,
+    "witnesses": 5,
+    "choice": [
+      28,
+      32,
+      40,
+      36,
+      48,
+      44,
+      56
+    ],
+    "free": [
+      28,
+      36,
+      40,
+      56,
+      48,
+      44,
+      52
+    ],
+    "granted": true,
+    "pin": "d9a5b7c5fb6a2503e25f478afc1c96966b47656b40a6f031882467e408ca084d",
+    "checks": {
+      "cycles": {
+        "children": [
+          0,
+          0
+        ],
+        "recoveries": [
+          0,
+          0
+        ],
+        "net": 724
+      },
+      "inside": {
+        "children": [
+          0,
+          0
+        ],
+        "recoveries": [
+          0,
+          0
+        ],
+        "net": -96
+      },
+      "late": {
+        "children": [
+          0,
+          0
+        ],
+        "recoveries": [
+          0,
+          0
+        ],
+        "net": 0
+      }
+    },
+    "choice_preserves": false,
+    "free_preserves": false
+  },
+  {
+    "seed": 640000,
+    "witnesses": 2,
+    "choice": [
+      28,
+      36,
+      40,
+      48,
+      48,
+      44,
+      52
+    ],
+    "free": [
+      28,
+      32,
+      40,
+      52,
+      48,
+      44,
+      56
+    ],
+    "granted": true,
+    "pin": "d751cb5dcbd1e7b7a8740b43dc2f8b70fef54f1abe23253edcd241f6c4b8c478",
+    "checks": {
+      "cycles": {
+        "children": [
+          3,
+          12
+        ],
+        "recoveries": [
+          4,
+          4
+        ],
+        "net": -2052
+      },
+      "inside": {
+        "children": [
+          15,
+          1
+        ],
+        "recoveries": [
+          9,
+          0
+        ],
+        "net": 544
+      },
+      "late": {
+        "children": [
+          140,
+          0
+        ],
+        "recoveries": [
+          142,
+          0
+        ],
+        "net": 6028
+      }
+    },
+    "choice_preserves": false,
+    "free_preserves": true
+  },
+  {
+    "seed": 650000,
+    "witnesses": 4,
+    "choice": [
+      28,
+      32,
+      40,
+      36,
+      48,
+      44,
+      48
+    ],
+    "free": [
+      28,
+      36,
+      40,
+      52,
+      48,
+      44,
+      52
+    ],
+    "granted": false,
+    "pin": "38ce8d035ded90afcd3b7e517c798a79d9eda109d69847cda4aa47caf8cee087",
+    "checks": {
+      "cycles": {
+        "children": [
+          0,
+          0
+        ],
+        "recoveries": [
+          0,
+          0
+        ],
+        "net": 0
+      },
+      "inside": {
+        "children": [
+          0,
+          0
+        ],
+        "recoveries": [
+          0,
+          0
+        ],
+        "net": 0
+      },
+      "late": {
+        "children": [
+          0,
+          0
+        ],
+        "recoveries": [
+          0,
+          0
+        ],
+        "net": 0
+      }
+    },
+    "choice_preserves": false,
+    "free_preserves": false
+  },
+  {
+    "seed": 660000,
+    "witnesses": 2,
+    "choice": [
+      28,
+      32,
+      40,
+      36,
+      48,
+      60,
+      52
+    ],
+    "free": [
+      28,
+      32,
+      40,
+      52,
+      48,
+      44,
+      56
+    ],
+    "granted": false,
+    "pin": "c6f4fed7f8d68ac1a30dcae960946d9dc318107bef5b8905e871992c1943bb93",
+    "checks": {
+      "cycles": {
+        "children": [
+          0,
+          0
+        ],
+        "recoveries": [
+          0,
+          0
+        ],
+        "net": 0
+      },
+      "inside": {
+        "children": [
+          0,
+          0
+        ],
+        "recoveries": [
+          0,
+          0
+        ],
+        "net": 0
+      },
+      "late": {
+        "children": [
+          0,
+          0
+        ],
+        "recoveries": [
+          0,
+          0
+        ],
+        "net": 0
+      }
+    },
+    "choice_preserves": false,
+    "free_preserves": true
+  },
+  {
+    "seed": 670000,
+    "witnesses": 3,
+    "choice": [
+      28,
+      32,
+      40,
+      36,
+      48,
+      44,
+      56
+    ],
+    "free": [
+      28,
+      32,
+      40,
+      52,
+      48,
+      44,
+      56
+    ],
+    "granted": true,
+    "pin": "ff38df1c86e24f2ec4ec1e994910ef337b544308f0079ff262501e9cba3f1bc5",
+    "checks": {
+      "cycles": {
+        "children": [
+          3,
+          0
+        ],
+        "recoveries": [
+          1,
+          0
+        ],
+        "net": 904
+      },
+      "inside": {
+        "children": [
+          1,
+          0
+        ],
+        "recoveries": [
+          0,
+          0
+        ],
+        "net": -692
+      },
+      "late": {
+        "children": [
+          0,
+          0
+        ],
+        "recoveries": [
+          0,
+          0
+        ],
+        "net": 0
+      }
+    },
+    "choice_preserves": false,
+    "free_preserves": true
+  },
+  {
+    "seed": 680000,
+    "witnesses": 1
+  },
+  {
+    "seed": 690000,
+    "witnesses": 1
+  },
+  {
+    "seed": 700000,
+    "witnesses": 3,
+    "choice": [
+      28,
+      36,
+      40,
+      48,
+      48,
+      44,
+      52
+    ],
+    "free": [
+      24,
+      32,
+      40,
+      52,
+      48,
+      44,
+      52
+    ],
+    "granted": false,
+    "pin": "fe81e4c6ae5a1f33dcbb6e31e7339a4f1cafe725cdf42c5d99ac8f42c89a1f45",
+    "checks": {
+      "cycles": {
+        "children": [
+          0,
+          0
+        ],
+        "recoveries": [
+          0,
+          0
+        ],
+        "net": 0
+      },
+      "inside": {
+        "children": [
+          0,
+          0
+        ],
+        "recoveries": [
+          0,
+          0
+        ],
+        "net": 0
+      },
+      "late": {
+        "children": [
+          0,
+          0
+        ],
+        "recoveries": [
+          0,
+          0
+        ],
+        "net": 0
+      }
+    },
+    "choice_preserves": false,
+    "free_preserves": false
+  },
+  {
+    "seed": 710000,
+    "witnesses": 1
+  },
+  {
+    "seed": 720000,
+    "witnesses": 4,
+    "choice": [
+      28,
+      32,
+      40,
+      36,
+      48,
+      44,
+      56
+    ],
+    "free": [
+      28,
+      36,
+      40,
+      52,
+      48,
+      44,
+      52
+    ],
+    "granted": true,
+    "pin": "23c0fed81511371d339a02933e844054570ddf6d1bfbfa5684cb54cb35666359",
+    "checks": {
+      "cycles": {
+        "children": [
+          2,
+          0
+        ],
+        "recoveries": [
+          0,
+          0
+        ],
+        "net": 1020
+      },
+      "inside": {
+        "children": [
+          0,
+          0
+        ],
+        "recoveries": [
+          0,
+          0
+        ],
+        "net": -480
+      },
+      "late": {
+        "children": [
+          0,
+          0
+        ],
+        "recoveries": [
+          0,
+          0
+        ],
+        "net": 0
+      }
+    },
+    "choice_preserves": false,
+    "free_preserves": false
+  },
+  {
+    "seed": 730000,
+    "witnesses": 1
+  },
+  {
+    "seed": 740000,
+    "witnesses": 3,
+    "choice": [
+      28,
+      32,
+      40,
+      36,
+      48,
+      44,
+      56
+    ],
+    "free": [
+      28,
+      32,
+      40,
+      52,
+      48,
+      44,
+      56
+    ],
+    "granted": true,
+    "pin": "d9c210203849de9ca035281abc0244fe8fa718130f9460a41f025b4e51c04123",
+    "checks": {
+      "cycles": {
+        "children": [
+          5,
+          0
+        ],
+        "recoveries": [
+          1,
+          0
+        ],
+        "net": 888
+      },
+      "inside": {
+        "children": [
+          0,
+          0
+        ],
+        "recoveries": [
+          0,
+          0
+        ],
+        "net": -84
+      },
+      "late": {
+        "children": [
+          0,
+          0
+        ],
+        "recoveries": [
+          0,
+          0
+        ],
+        "net": 0
+      }
+    },
+    "choice_preserves": false,
+    "free_preserves": true
+  },
+  {
+    "seed": 750000,
+    "witnesses": 2,
+    "choice": [
+      28,
+      32,
+      40,
+      36,
+      48,
+      44,
+      56
+    ],
+    "free": [
+      28,
+      36,
+      40,
+      52,
+      48,
+      44,
+      52
+    ],
+    "granted": false,
+    "pin": "87c05861051b3842f48325435dd94c4d77bfe88f9de2f76b30f091d1bb924d46",
+    "checks": {
+      "cycles": {
+        "children": [
+          0,
+          0
+        ],
+        "recoveries": [
+          0,
+          0
+        ],
+        "net": 0
+      },
+      "inside": {
+        "children": [
+          0,
+          0
+        ],
+        "recoveries": [
+          0,
+          0
+        ],
+        "net": 0
+      },
+      "late": {
+        "children": [
+          0,
+          0
+        ],
+        "recoveries": [
+          0,
+          0
+        ],
+        "net": 0
+      }
+    },
+    "choice_preserves": false,
+    "free_preserves": false
+  },
+  {
+    "seed": 760000,
+    "witnesses": 3,
+    "choice": [
+      28,
+      36,
+      40,
+      56,
+      48,
+      44,
+      52
+    ],
+    "free": [
+      28,
+      32,
+      40,
+      52,
+      48,
+      44,
+      56
+    ],
+    "granted": false,
+    "pin": "0e8f06e9b4ed10a87ee3cbe2e132936ad4b149460d3f73a8e81e6721af4d0bd1",
+    "checks": {
+      "cycles": {
+        "children": [
+          0,
+          0
+        ],
+        "recoveries": [
+          0,
+          0
+        ],
+        "net": 0
+      },
+      "inside": {
+        "children": [
+          0,
+          0
+        ],
+        "recoveries": [
+          0,
+          0
+        ],
+        "net": 0
+      },
+      "late": {
+        "children": [
+          0,
+          0
+        ],
+        "recoveries": [
+          0,
+          0
+        ],
+        "net": 0
+      }
+    },
+    "choice_preserves": false,
+    "free_preserves": true
+  },
+  {
+    "seed": 770000,
+    "witnesses": 2,
+    "choice": [
+      28,
+      32,
+      40,
+      36,
+      48,
+      44,
+      60
+    ],
+    "free": [
+      28,
+      32,
+      40,
+      52,
+      48,
+      44,
+      56
+    ],
+    "granted": false,
+    "pin": "e50a3039558cd37665901eb0426ecb757af2b0efafa76733df6af7cb8a26688f",
+    "checks": {
+      "cycles": {
+        "children": [
+          0,
+          0
+        ],
+        "recoveries": [
+          0,
+          0
+        ],
+        "net": 0
+      },
+      "inside": {
+        "children": [
+          0,
+          0
+        ],
+        "recoveries": [
+          0,
+          0
+        ],
+        "net": 0
+      },
+      "late": {
+        "children": [
+          0,
+          0
+        ],
+        "recoveries": [
+          0,
+          0
+        ],
+        "net": 0
+      }
+    },
+    "choice_preserves": false,
+    "free_preserves": true
+  },
+  {
+    "seed": 780000,
+    "witnesses": 4,
+    "choice": [
+      28,
+      32,
+      40,
+      52,
+      48,
+      44,
+      52
+    ],
+    "free": [
+      28,
+      32,
+      40,
+      52,
+      48,
+      44,
+      52
+    ],
+    "granted": false,
+    "pin": "9c6f997918aafaffba17125b63f8ebb2f869994095e4afe900d0fa75d1ed6d56",
+    "checks": {
+      "cycles": {
+        "children": [
+          0,
+          0
+        ],
+        "recoveries": [
+          0,
+          0
+        ],
+        "net": 0
+      },
+      "inside": {
+        "children": [
+          0,
+          0
+        ],
+        "recoveries": [
+          0,
+          0
+        ],
+        "net": 0
+      },
+      "late": {
+        "children": [
+          0,
+          0
+        ],
+        "recoveries": [
+          0,
+          0
+        ],
+        "net": 0
+      }
+    },
+    "choice_preserves": true,
+    "free_preserves": true
+  },
+  {
+    "seed": 790000,
+    "witnesses": 5,
+    "choice": [
+      28,
+      32,
+      40,
+      36,
+      48,
+      44,
+      56
+    ],
+    "free": [
+      28,
+      32,
+      40,
+      52,
+      48,
+      44,
+      56
+    ],
+    "granted": true,
+    "pin": "9113454ddce60d9bf0a71652bae3d67698ec7facc580fb9ef213baaaea56f4d9",
+    "checks": {
+      "cycles": {
+        "children": [
+          3,
+          0
+        ],
+        "recoveries": [
+          0,
+          0
+        ],
+        "net": 808
+      },
+      "inside": {
+        "children": [
+          0,
+          0
+        ],
+        "recoveries": [
+          0,
+          0
+        ],
+        "net": -584
+      },
+      "late": {
+        "children": [
+          0,
+          0
+        ],
+        "recoveries": [
+          0,
+          0
+        ],
+        "net": 0
+      }
+    },
+    "choice_preserves": false,
+    "free_preserves": true
+  },
+  {
+    "seed": 800000,
+    "witnesses": 2,
+    "choice": [
+      28,
+      32,
+      40,
+      36,
+      48,
+      44,
+      56
+    ],
+    "free": [
+      28,
+      32,
+      40,
+      52,
+      48,
+      44,
+      56
+    ],
+    "granted": false,
+    "pin": "33dd77efba78aee903666765f31049aeb282783c0ed91c770921b9e38e348c14",
+    "checks": {
+      "cycles": {
+        "children": [
+          0,
+          0
+        ],
+        "recoveries": [
+          0,
+          0
+        ],
+        "net": 0
+      },
+      "inside": {
+        "children": [
+          0,
+          0
+        ],
+        "recoveries": [
+          0,
+          0
+        ],
+        "net": 0
+      },
+      "late": {
+        "children": [
+          0,
+          0
+        ],
+        "recoveries": [
+          0,
+          0
+        ],
+        "net": 0
+      }
+    },
+    "choice_preserves": false,
+    "free_preserves": true
+  },
+  {
+    "seed": 810000,
+    "witnesses": 3,
+    "choice": [
+      28,
+      36,
+      40,
+      52,
+      48,
+      44,
+      52
+    ],
+    "free": [
+      28,
+      32,
+      40,
+      52,
+      48,
+      44,
+      56
+    ],
+    "granted": false,
+    "pin": "4f6a262f4148068e59cc6a970aef15402fdbc2fb92db89d518d765196aaf6a30",
+    "checks": {
+      "cycles": {
+        "children": [
+          0,
+          0
+        ],
+        "recoveries": [
+          0,
+          0
+        ],
+        "net": 0
+      },
+      "inside": {
+        "children": [
+          0,
+          0
+        ],
+        "recoveries": [
+          0,
+          0
+        ],
+        "net": 0
+      },
+      "late": {
+        "children": [
+          0,
+          0
+        ],
+        "recoveries": [
+          0,
+          0
+        ],
+        "net": 0
+      }
+    },
+    "choice_preserves": false,
+    "free_preserves": true
+  }
+]

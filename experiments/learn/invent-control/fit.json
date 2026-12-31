@@ -1,0 +1,1500 @@
+{
+  "arrival": {
+    "auto": {
+      "detection": {
+        "base": {
+          "acquired": 0,
+          "audits": 384,
+          "failures": 0,
+          "lessons": 0,
+          "net": -384,
+          "recovered": 0,
+          "uses": 0,
+          "verified": 0
+        },
+        "checks": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            4,
+            4,
+            0
+          ],
+          [
+            8,
+            8,
+            0
+          ],
+          [
+            12,
+            12,
+            0
+          ],
+          [
+            16,
+            16,
+            0
+          ],
+          [
+            20,
+            20,
+            0
+          ],
+          [
+            24,
+            24,
+            0
+          ],
+          [
+            28,
+            40,
+            0
+          ],
+          [
+            32,
+            44,
+            0
+          ],
+          [
+            36,
+            48,
+            0
+          ],
+          [
+            40,
+            52,
+            0
+          ],
+          [
+            44,
+            56,
+            0
+          ],
+          [
+            48,
+            60,
+            0
+          ],
+          [
+            52,
+            0,
+            0
+          ],
+          [
+            56,
+            4,
+            0
+          ],
+          [
+            60,
+            8,
+            0
+          ],
+          [
+            64,
+            12,
+            0
+          ],
+          [
+            68,
+            16,
+            0
+          ],
+          [
+            72,
+            20,
+            0
+          ],
+          [
+            76,
+            24,
+            0
+          ],
+          [
+            80,
+            40,
+            0
+          ],
+          [
+            84,
+            44,
+            1
+          ],
+          [
+            88,
+            48,
+            0
+          ],
+          [
+            92,
+            52,
+            1
+          ],
+          [
+            96,
+            56,
+            1
+          ],
+          [
+            100,
+            60,
+            0
+          ],
+          [
+            104,
+            0,
+            0
+          ],
+          [
+            108,
+            4,
+            0
+          ],
+          [
+            112,
+            8,
+            0
+          ],
+          [
+            116,
+            12,
+            0
+          ],
+          [
+            120,
+            16,
+            0
+          ],
+          [
+            124,
+            20,
+            0
+          ]
+        ],
+        "extra": 32,
+        "opened": true,
+        "positive": 3,
+        "steps": 8192
+      },
+      "entry": "9e4b9ed29bb902511f889c6586240508a81069c031e2664d9c6213113ec1050e",
+      "fixed": {
+        "free": {
+          "banks": [
+            {
+              "acquired": 128,
+              "audits": 384,
+              "failures": 114,
+              "lessons": 3162,
+              "net": 11352,
+              "recovered": 128,
+              "uses": 3276,
+              "verified": 256
+            },
+            {
+              "acquired": 80,
+              "audits": 384,
+              "failures": 203,
+              "lessons": 669,
+              "net": 668,
+              "recovered": 92,
+              "uses": 872,
+              "verified": 160
+            },
+            {
+              "acquired": 57,
+              "audits": 384,
+              "failures": 24,
+              "lessons": 545,
+              "net": 1604,
+              "recovered": 63,
+              "uses": 569,
+              "verified": 114
+            }
+          ],
+          "net": 13624,
+          "policy": [
+            24,
+            36,
+            36,
+            52,
+            52,
+            52,
+            52
+          ]
+        },
+        "protected": null,
+        "work": {
+          "histories": 215040,
+          "outcomes": {
+            "acquired": 133553,
+            "audits": 645120,
+            "failures": 112589,
+            "lessons": 1639471,
+            "net": 5012052,
+            "recovered": 140754,
+            "uses": 1752060,
+            "verified": 267106
+          },
+          "steps": 13762560,
+          "trials": 560
+        }
+      },
+      "head": "52b1d511206178856cfb08613deb8ed37aa3db25a9b0af87a80b077ef11e7fbb",
+      "qualification": {
+        "after": {
+          "banks": [
+            {
+              "acquired": 255,
+              "audits": 768,
+              "failures": 214,
+              "lessons": 6217,
+              "net": 22388,
+              "recovered": 256,
+              "uses": 6431,
+              "verified": 510
+            },
+            {
+              "acquired": 236,
+              "audits": 768,
+              "failures": 390,
+              "lessons": 1580,
+              "net": 2432,
+              "recovered": 242,
+              "uses": 1970,
+              "verified": 472
+            },
+            {
+              "acquired": 188,
+              "audits": 768,
+              "failures": 55,
+              "lessons": 1207,
+              "net": 3620,
+              "recovered": 197,
+              "uses": 1262,
+              "verified": 376
+            }
+          ],
+          "net": 28440,
+          "policy": [
+            28,
+            36,
+            40,
+            56,
+            48,
+            44,
+            52
+          ]
+        },
+        "before": {
+          "banks": [
+            {
+              "acquired": 254,
+              "audits": 768,
+              "failures": 218,
+              "lessons": 6215,
+              "net": 22348,
+              "recovered": 255,
+              "uses": 6433,
+              "verified": 508
+            },
+            {
+              "acquired": 244,
+              "audits": 768,
+              "failures": 403,
+              "lessons": 1901,
+              "net": 3612,
+              "recovered": 247,
+              "uses": 2304,
+              "verified": 488
+            },
+            {
+              "acquired": 0,
+              "audits": 768,
+              "failures": 0,
+              "lessons": 0,
+              "net": -768,
+              "recovered": 0,
+              "uses": 0,
+              "verified": 0
+            }
+          ],
+          "net": 25192,
+          "policy": [
+            28,
+            32,
+            40,
+            36,
+            48,
+            44,
+            52
+          ]
+        },
+        "granted": false,
+        "work": {
+          "histories": 1536,
+          "outcomes": {
+            "acquired": 1177,
+            "audits": 4608,
+            "failures": 1280,
+            "lessons": 17120,
+            "net": 53632,
+            "recovered": 1197,
+            "uses": 18400,
+            "verified": 2354
+          },
+          "steps": 98304,
+          "trials": 2
+        }
+      },
+      "search": {
+        "best_single": {
+          "banks": [
+            {
+              "acquired": 127,
+              "audits": 384,
+              "failures": 112,
+              "lessons": 3084,
+              "net": 11056,
+              "recovered": 127,
+              "uses": 3196,
+              "verified": 254
+            },
+            {
+              "acquired": 122,
+              "audits": 384,
+              "failures": 204,
+              "lessons": 976,
+              "net": 1888,
+              "recovered": 123,
+              "uses": 1180,
+              "verified": 244
+            },
+            {
+              "acquired": 57,
+              "audits": 384,
+              "failures": 24,
+              "lessons": 545,
+              "net": 1604,
+              "recovered": 63,
+              "uses": 569,
+              "verified": 114
+            }
+          ],
+          "net": 14548,
+          "policy": [
+            28,
+            32,
+            40,
+            52,
+            48,
+            44,
+            52
+          ]
+        },
+        "invalid": 4375,
+        "legal": 455,
+        "original": {
+          "banks": [
+            {
+              "acquired": 128,
+              "audits": 384,
+              "failures": 115,
+              "lessons": 3215,
+              "net": 11556,
+              "recovered": 128,
+              "uses": 3330,
+              "verified": 256
+            },
+            {
+              "acquired": 121,
+              "audits": 384,
+              "failures": 202,
+              "lessons": 967,
+              "net": 1868,
+              "recovered": 121,
+              "uses": 1169,
+              "verified": 242
+            },
+            {
+              "acquired": 0,
+              "audits": 384,
+              "failures": 0,
+              "lessons": 0,
+              "net": -384,
+              "recovered": 0,
+              "uses": 0,
+              "verified": 0
+            }
+          ],
+          "net": 13040,
+          "policy": [
+            28,
+            32,
+            40,
+            36,
+            48,
+            44,
+            52
+          ]
+        },
+        "preserving": 20,
+        "selected": {
+          "banks": [
+            {
+              "acquired": 128,
+              "audits": 384,
+              "failures": 112,
+              "lessons": 3155,
+              "net": 11340,
+              "recovered": 128,
+              "uses": 3267,
+              "verified": 256
+            },
+            {
+              "acquired": 121,
+              "audits": 384,
+              "failures": 203,
+              "lessons": 827,
+              "net": 1300,
+              "recovered": 122,
+              "uses": 1030,
+              "verified": 242
+            },
+            {
+              "acquired": 99,
+              "audits": 384,
+              "failures": 26,
+              "lessons": 635,
+              "net": 1948,
+              "recovered": 101,
+              "uses": 661,
+              "verified": 198
+            }
+          ],
+          "net": 14588,
+          "policy": [
+            28,
+            36,
+            40,
+            56,
+            48,
+            44,
+            52
+          ]
+        },
+        "unrestricted": {
+          "banks": [
+            {
+              "acquired": 127,
+              "audits": 384,
+              "failures": 112,
+              "lessons": 3083,
+              "net": 11052,
+              "recovered": 127,
+              "uses": 3195,
+              "verified": 254
+            },
+            {
+              "acquired": 122,
+              "audits": 384,
+              "failures": 212,
+              "lessons": 1031,
+              "net": 2044,
+              "recovered": 123,
+              "uses": 1243,
+              "verified": 244
+            },
+            {
+              "acquired": 57,
+              "audits": 384,
+              "failures": 24,
+              "lessons": 545,
+              "net": 1604,
+              "recovered": 63,
+              "uses": 569,
+              "verified": 114
+            }
+          ],
+          "net": 14700,
+          "policy": [
+            28,
+            32,
+            40,
+            52,
+            48,
+            44,
+            56
+          ]
+        },
+        "work": {
+          "histories": 175104,
+          "outcomes": {
+            "acquired": 111041,
+            "audits": 525312,
+            "failures": 127235,
+            "lessons": 1730244,
+            "net": 5377784,
+            "recovered": 114376,
+            "uses": 1857479,
+            "verified": 222082
+          },
+          "steps": 11206656,
+          "trials": 456
+        }
+      }
+    },
+    "none": {
+      "detection": {
+        "base": {
+          "acquired": 0,
+          "audits": 384,
+          "failures": 0,
+          "lessons": 0,
+          "net": -384,
+          "recovered": 0,
+          "uses": 0,
+          "verified": 0
+        },
+        "checks": [],
+        "extra": 0,
+        "opened": false,
+        "positive": 0,
+        "steps": 8192
+      },
+      "entry": "9e4b9ed29bb902511f889c6586240508a81069c031e2664d9c6213113ec1050e"
+    },
+    "spot": {
+      "detection": {
+        "base": {
+          "acquired": 0,
+          "audits": 384,
+          "failures": 0,
+          "lessons": 0,
+          "net": -384,
+          "recovered": 0,
+          "uses": 0,
+          "verified": 0
+        },
+        "checks": [
+          [
+            0,
+            49,
+            0
+          ],
+          [
+            4,
+            50,
+            0
+          ],
+          [
+            8,
+            63,
+            1
+          ],
+          [
+            12,
+            63,
+            0
+          ],
+          [
+            16,
+            2,
+            0
+          ],
+          [
+            20,
+            18,
+            0
+          ],
+          [
+            24,
+            8,
+            0
+          ],
+          [
+            28,
+            27,
+            0
+          ],
+          [
+            32,
+            27,
+            0
+          ],
+          [
+            36,
+            29,
+            0
+          ],
+          [
+            40,
+            10,
+            0
+          ],
+          [
+            44,
+            39,
+            0
+          ],
+          [
+            48,
+            55,
+            0
+          ],
+          [
+            52,
+            25,
+            0
+          ],
+          [
+            56,
+            16,
+            0
+          ],
+          [
+            60,
+            24,
+            0
+          ],
+          [
+            64,
+            5,
+            0
+          ],
+          [
+            68,
+            23,
+            0
+          ],
+          [
+            72,
+            62,
+            0
+          ],
+          [
+            76,
+            55,
+            1
+          ],
+          [
+            80,
+            55,
+            0
+          ],
+          [
+            84,
+            27,
+            0
+          ],
+          [
+            88,
+            15,
+            0
+          ],
+          [
+            92,
+            51,
+            1
+          ],
+          [
+            96,
+            48,
+            0
+          ],
+          [
+            100,
+            16,
+            0
+          ],
+          [
+            104,
+            37,
+            0
+          ],
+          [
+            108,
+            8,
+            0
+          ],
+          [
+            112,
+            29,
+            0
+          ],
+          [
+            116,
+            16,
+            0
+          ],
+          [
+            120,
+            10,
+            0
+          ],
+          [
+            124,
+            14,
+            0
+          ]
+        ],
+        "extra": 32,
+        "opened": true,
+        "positive": 3,
+        "steps": 8192
+      },
+      "entry": "9e4b9ed29bb902511f889c6586240508a81069c031e2664d9c6213113ec1050e",
+      "fixed": {
+        "free": {
+          "banks": [
+            {
+              "acquired": 128,
+              "audits": 384,
+              "failures": 114,
+              "lessons": 3162,
+              "net": 11352,
+              "recovered": 128,
+              "uses": 3276,
+              "verified": 256
+            },
+            {
+              "acquired": 80,
+              "audits": 384,
+              "failures": 203,
+              "lessons": 669,
+              "net": 668,
+              "recovered": 92,
+              "uses": 872,
+              "verified": 160
+            },
+            {
+              "acquired": 57,
+              "audits": 384,
+              "failures": 24,
+              "lessons": 545,
+              "net": 1604,
+              "recovered": 63,
+              "uses": 569,
+              "verified": 114
+            }
+          ],
+          "net": 13624,
+          "policy": [
+            24,
+            36,
+            36,
+            52,
+            52,
+            52,
+            52
+          ]
+        },
+        "protected": null,
+        "work": {
+          "histories": 215040,
+          "outcomes": {
+            "acquired": 133553,
+            "audits": 645120,
+            "failures": 112589,
+            "lessons": 1639471,
+            "net": 5012052,
+            "recovered": 140754,
+            "uses": 1752060,
+            "verified": 267106
+          },
+          "steps": 13762560,
+          "trials": 560
+        }
+      },
+      "head": "9b6fdccc2f17a5cceab88042eae0312d15fb40f006dd1ff338d766549ca58860",
+      "qualification": {
+        "after": {
+          "banks": [
+            {
+              "acquired": 255,
+              "audits": 768,
+              "failures": 214,
+              "lessons": 6217,
+              "net": 22388,
+              "recovered": 256,
+              "uses": 6431,
+              "verified": 510
+            },
+            {
+              "acquired": 236,
+              "audits": 768,
+              "failures": 390,
+              "lessons": 1580,
+              "net": 2432,
+              "recovered": 242,
+              "uses": 1970,
+              "verified": 472
+            },
+            {
+              "acquired": 188,
+              "audits": 768,
+              "failures": 55,
+              "lessons": 1207,
+              "net": 3620,
+              "recovered": 197,
+              "uses": 1262,
+              "verified": 376
+            }
+          ],
+          "net": 28440,
+          "policy": [
+            28,
+            36,
+            40,
+            56,
+            48,
+            44,
+            52
+          ]
+        },
+        "before": {
+          "banks": [
+            {
+              "acquired": 254,
+              "audits": 768,
+              "failures": 218,
+              "lessons": 6215,
+              "net": 22348,
+              "recovered": 255,
+              "uses": 6433,
+              "verified": 508
+            },
+            {
+              "acquired": 244,
+              "audits": 768,
+              "failures": 403,
+              "lessons": 1901,
+              "net": 3612,
+              "recovered": 247,
+              "uses": 2304,
+              "verified": 488
+            },
+            {
+              "acquired": 0,
+              "audits": 768,
+              "failures": 0,
+              "lessons": 0,
+              "net": -768,
+              "recovered": 0,
+              "uses": 0,
+              "verified": 0
+            }
+          ],
+          "net": 25192,
+          "policy": [
+            28,
+            32,
+            40,
+            36,
+            48,
+            44,
+            52
+          ]
+        },
+        "granted": false,
+        "work": {
+          "histories": 1536,
+          "outcomes": {
+            "acquired": 1177,
+            "audits": 4608,
+            "failures": 1280,
+            "lessons": 17120,
+            "net": 53632,
+            "recovered": 1197,
+            "uses": 18400,
+            "verified": 2354
+          },
+          "steps": 98304,
+          "trials": 2
+        }
+      },
+      "search": {
+        "best_single": {
+          "banks": [
+            {
+              "acquired": 127,
+              "audits": 384,
+              "failures": 112,
+              "lessons": 3084,
+              "net": 11056,
+              "recovered": 127,
+              "uses": 3196,
+              "verified": 254
+            },
+            {
+              "acquired": 122,
+              "audits": 384,
+              "failures": 204,
+              "lessons": 976,
+              "net": 1888,
+              "recovered": 123,
+              "uses": 1180,
+              "verified": 244
+            },
+            {
+              "acquired": 57,
+              "audits": 384,
+              "failures": 24,
+              "lessons": 545,
+              "net": 1604,
+              "recovered": 63,
+              "uses": 569,
+              "verified": 114
+            }
+          ],
+          "net": 14548,
+          "policy": [
+            28,
+            32,
+            40,
+            52,
+            48,
+            44,
+            52
+          ]
+        },
+        "invalid": 4375,
+        "legal": 455,
+        "original": {
+          "banks": [
+            {
+              "acquired": 128,
+              "audits": 384,
+              "failures": 115,
+              "lessons": 3215,
+              "net": 11556,
+              "recovered": 128,
+              "uses": 3330,
+              "verified": 256
+            },
+            {
+              "acquired": 121,
+              "audits": 384,
+              "failures": 202,
+              "lessons": 967,
+              "net": 1868,
+              "recovered": 121,
+              "uses": 1169,
+              "verified": 242
+            },
+            {
+              "acquired": 0,
+              "audits": 384,
+              "failures": 0,
+              "lessons": 0,
+              "net": -384,
+              "recovered": 0,
+              "uses": 0,
+              "verified": 0
+            }
+          ],
+          "net": 13040,
+          "policy": [
+            28,
+            32,
+            40,
+            36,
+            48,
+            44,
+            52
+          ]
+        },
+        "preserving": 20,
+        "selected": {
+          "banks": [
+            {
+              "acquired": 128,
+              "audits": 384,
+              "failures": 112,
+              "lessons": 3155,
+              "net": 11340,
+              "recovered": 128,
+              "uses": 3267,
+              "verified": 256
+            },
+            {
+              "acquired": 121,
+              "audits": 384,
+              "failures": 203,
+              "lessons": 827,
+              "net": 1300,
+              "recovered": 122,
+              "uses": 1030,
+              "verified": 242
+            },
+            {
+              "acquired": 99,
+              "audits": 384,
+              "failures": 26,
+              "lessons": 635,
+              "net": 1948,
+              "recovered": 101,
+              "uses": 661,
+              "verified": 198
+            }
+          ],
+          "net": 14588,
+          "policy": [
+            28,
+            36,
+            40,
+            56,
+            48,
+            44,
+            52
+          ]
+        },
+        "unrestricted": {
+          "banks": [
+            {
+              "acquired": 127,
+              "audits": 384,
+              "failures": 112,
+              "lessons": 3083,
+              "net": 11052,
+              "recovered": 127,
+              "uses": 3195,
+              "verified": 254
+            },
+            {
+              "acquired": 122,
+              "audits": 384,
+              "failures": 212,
+              "lessons": 1031,
+              "net": 2044,
+              "recovered": 123,
+              "uses": 1243,
+              "verified": 244
+            },
+            {
+              "acquired": 57,
+              "audits": 384,
+              "failures": 24,
+              "lessons": 545,
+              "net": 1604,
+              "recovered": 63,
+              "uses": 569,
+              "verified": 114
+            }
+          ],
+          "net": 14700,
+          "policy": [
+            28,
+            32,
+            40,
+            52,
+            48,
+            44,
+            56
+          ]
+        },
+        "work": {
+          "histories": 175104,
+          "outcomes": {
+            "acquired": 111041,
+            "audits": 525312,
+            "failures": 127235,
+            "lessons": 1730244,
+            "net": 5377784,
+            "recovered": 114376,
+            "uses": 1857479,
+            "verified": 222082
+          },
+          "steps": 11206656,
+          "trials": 456
+        }
+      }
+    }
+  },
+  "dark": {
+    "auto": {
+      "detection": {
+        "base": {
+          "acquired": 0,
+          "audits": 384,
+          "failures": 0,
+          "lessons": 0,
+          "net": -384,
+          "recovered": 0,
+          "uses": 0,
+          "verified": 0
+        },
+        "checks": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            4,
+            4,
+            0
+          ],
+          [
+            8,
+            8,
+            0
+          ],
+          [
+            12,
+            12,
+            0
+          ],
+          [
+            16,
+            16,
+            0
+          ],
+          [
+            20,
+            20,
+            0
+          ],
+          [
+            24,
+            24,
+            0
+          ],
+          [
+            28,
+            40,
+            0
+          ],
+          [
+            32,
+            44,
+            0
+          ],
+          [
+            36,
+            48,
+            0
+          ],
+          [
+            40,
+            52,
+            0
+          ],
+          [
+            44,
+            56,
+            0
+          ],
+          [
+            48,
+            60,
+            0
+          ],
+          [
+            52,
+            0,
+            0
+          ],
+          [
+            56,
+            4,
+            0
+          ],
+          [
+            60,
+            8,
+            0
+          ],
+          [
+            64,
+            12,
+            0
+          ],
+          [
+            68,
+            16,
+            0
+          ],
+          [
+            72,
+            20,
+            0
+          ],
+          [
+            76,
+            24,
+            0
+          ],
+          [
+            80,
+            40,
+            0
+          ],
+          [
+            84,
+            44,
+            0
+          ],
+          [
+            88,
+            48,
+            0
+          ],
+          [
+            92,
+            52,
+            0
+          ],
+          [
+            96,
+            56,
+            0
+          ],
+          [
+            100,
+            60,
+            0
+          ],
+          [
+            104,
+            0,
+            0
+          ],
+          [
+            108,
+            4,
+            0
+          ],
+          [
+            112,
+            8,
+            0
+          ],
+          [
+            116,
+            12,
+            0
+          ],
+          [
+            120,
+            16,
+            0
+          ],
+          [
+            124,
+            20,
+            0
+          ]
+        ],
+        "extra": 32,
+        "opened": false,
+        "positive": 0,
+        "steps": 8192
+      },
+      "entry": "9e4b9ed29bb902511f889c6586240508a81069c031e2664d9c6213113ec1050e"
+    },
+    "none": {
+      "detection": {
+        "base": {
+          "acquired": 0,
+          "audits": 384,
+          "failures": 0,
+          "lessons": 0,
+          "net": -384,
+          "recovered": 0,
+          "uses": 0,
+          "verified": 0
+        },
+        "checks": [],
+        "extra": 0,
+        "opened": false,
+        "positive": 0,
+        "steps": 8192
+      },
+      "entry": "9e4b9ed29bb902511f889c6586240508a81069c031e2664d9c6213113ec1050e"
+    },
+    "spot": {
+      "detection": {
+        "base": {
+          "acquired": 0,
+          "audits": 384,
+          "failures": 0,
+          "lessons": 0,
+          "net": -384,
+          "recovered": 0,
+          "uses": 0,
+          "verified": 0
+        },
+        "checks": [
+          [
+            0,
+            49,
+            0
+          ],
+          [
+            4,
+            50,
+            0
+          ],
+          [
+            8,
+            63,
+            0
+          ],
+          [
+            12,
+            63,
+            0
+          ],
+          [
+            16,
+            2,
+            0
+          ],
+          [
+            20,
+            18,
+            0
+          ],
+          [
+            24,
+            8,
+            0
+          ],
+          [
+            28,
+            27,
+            0
+          ],
+          [
+            32,
+            27,
+            0
+          ],
+          [
+            36,
+            29,
+            0
+          ],
+          [
+            40,
+            10,
+            0
+          ],
+          [
+            44,
+            39,
+            0
+          ],
+          [
+            48,
+            55,
+            0
+          ],
+          [
+            52,
+            25,
+            0
+          ],
+          [
+            56,
+            16,
+            0
+          ],
+          [
+            60,
+            24,
+            0
+          ],
+          [
+            64,
+            5,
+            0
+          ],
+          [
+            68,
+            23,
+            0
+          ],
+          [
+            72,
+            62,
+            0
+          ],
+          [
+            76,
+            55,
+            0
+          ],
+          [
+            80,
+            55,
+            0
+          ],
+          [
+            84,
+            27,
+            0
+          ],
+          [
+            88,
+            15,
+            0
+          ],
+          [
+            92,
+            51,
+            0
+          ],
+          [
+            96,
+            48,
+            0
+          ],
+          [
+            100,
+            16,
+            0
+          ],
+          [
+            104,
+            37,
+            0
+          ],
+          [
+            108,
+            8,
+            0
+          ],
+          [
+            112,
+            29,
+            0
+          ],
+          [
+            116,
+            16,
+            0
+          ],
+          [
+            120,
+            10,
+            0
+          ],
+          [
+            124,
+            14,
+            0
+          ]
+        ],
+        "extra": 32,
+        "opened": false,
+        "positive": 0,
+        "steps": 8192
+      },
+      "entry": "9e4b9ed29bb902511f889c6586240508a81069c031e2664d9c6213113ec1050e"
+    }
+  }
+}

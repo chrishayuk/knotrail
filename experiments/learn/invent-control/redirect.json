@@ -1,0 +1,430 @@
+{
+  "ids": [
+    777,
+    110,
+    219,
+    32,
+    65,
+    417,
+    32
+  ],
+  "panels": {
+    "cycles": {
+      "deployed": {
+        "children": [
+          0,
+          0,
+          4096,
+          0.0,
+          0.0
+        ],
+        "net": [
+          0,
+          0,
+          4096,
+          0.0,
+          0.0
+        ],
+        "recoveries": [
+          0,
+          0,
+          4096,
+          0.0,
+          0.0
+        ],
+        "total": {
+          "acquired": 3864,
+          "audits": 12288,
+          "failures": 6694,
+          "lessons": 30669,
+          "net": 56836,
+          "recovered": 3957,
+          "uses": 37363,
+          "verified": 7728
+        }
+      },
+      "fixed": {
+        "children": [
+          170,
+          1547,
+          2379,
+          170.0,
+          1547.0
+        ],
+        "net": [
+          1395,
+          2370,
+          331,
+          17068.0,
+          57636.0
+        ],
+        "recoveries": [
+          108,
+          1199,
+          2789,
+          108.0,
+          1199.0
+        ],
+        "total": {
+          "acquired": 2487,
+          "audits": 12288,
+          "failures": 6259,
+          "lessons": 19657,
+          "net": 16268,
+          "recovered": 2866,
+          "uses": 25916,
+          "verified": 4974
+        }
+      },
+      "original": {
+        "children": [
+          0,
+          0,
+          4096,
+          0.0,
+          0.0
+        ],
+        "net": [
+          0,
+          0,
+          4096,
+          0.0,
+          0.0
+        ],
+        "recoveries": [
+          0,
+          0,
+          4096,
+          0.0,
+          0.0
+        ],
+        "total": {
+          "acquired": 3864,
+          "audits": 12288,
+          "failures": 6694,
+          "lessons": 30669,
+          "net": 56836,
+          "recovered": 3957,
+          "uses": 37363,
+          "verified": 7728
+        }
+      },
+      "shadow": {
+        "children": [
+          122,
+          102,
+          3872,
+          122.0,
+          102.0
+        ],
+        "net": [
+          249,
+          210,
+          3637,
+          3052.0,
+          2628.0
+        ],
+        "recoveries": [
+          72,
+          82,
+          3942,
+          72.0,
+          82.0
+        ],
+        "total": {
+          "acquired": 3884,
+          "audits": 12288,
+          "failures": 6695,
+          "lessons": 30777,
+          "net": 57260,
+          "recovered": 3947,
+          "uses": 37472,
+          "verified": 7768
+        }
+      }
+    },
+    "inside": {
+      "deployed": {
+        "children": [
+          0,
+          0,
+          4096,
+          0.0,
+          0.0
+        ],
+        "net": [
+          0,
+          0,
+          4096,
+          0.0,
+          0.0
+        ],
+        "recoveries": [
+          0,
+          0,
+          4096,
+          0.0,
+          0.0
+        ],
+        "total": {
+          "acquired": 4020,
+          "audits": 12288,
+          "failures": 3624,
+          "lessons": 97992,
+          "net": 350688,
+          "recovered": 4044,
+          "uses": 101616,
+          "verified": 8040
+        }
+      },
+      "fixed": {
+        "children": [
+          66,
+          21,
+          4009,
+          66.0,
+          21.0
+        ],
+        "net": [
+          2045,
+          1989,
+          62,
+          46528.0,
+          46376.0
+        ],
+        "recoveries": [
+          46,
+          7,
+          4043,
+          46.0,
+          7.0
+        ],
+        "total": {
+          "acquired": 4065,
+          "audits": 12288,
+          "failures": 3666,
+          "lessons": 98114,
+          "net": 350840,
+          "recovered": 4083,
+          "uses": 101780,
+          "verified": 8130
+        }
+      },
+      "original": {
+        "children": [
+          0,
+          0,
+          4096,
+          0.0,
+          0.0
+        ],
+        "net": [
+          0,
+          0,
+          4096,
+          0.0,
+          0.0
+        ],
+        "recoveries": [
+          0,
+          0,
+          4096,
+          0.0,
+          0.0
+        ],
+        "total": {
+          "acquired": 4020,
+          "audits": 12288,
+          "failures": 3624,
+          "lessons": 97992,
+          "net": 350688,
+          "recovered": 4044,
+          "uses": 101616,
+          "verified": 8040
+        }
+      },
+      "shadow": {
+        "children": [
+          56,
+          66,
+          3974,
+          56.0,
+          66.0
+        ],
+        "net": [
+          196,
+          485,
+          3415,
+          5316.0,
+          27220.0
+        ],
+        "recoveries": [
+          43,
+          44,
+          4009,
+          43.0,
+          44.0
+        ],
+        "total": {
+          "acquired": 4010,
+          "audits": 12288,
+          "failures": 3437,
+          "lessons": 92142,
+          "net": 328784,
+          "recovered": 4043,
+          "uses": 95579,
+          "verified": 8020
+        }
+      }
+    },
+    "late": {
+      "deployed": {
+        "children": [
+          0,
+          0,
+          4096,
+          0.0,
+          0.0
+        ],
+        "net": [
+          0,
+          0,
+          4096,
+          0.0,
+          0.0
+        ],
+        "recoveries": [
+          0,
+          0,
+          4096,
+          0.0,
+          0.0
+        ],
+        "total": {
+          "acquired": 0,
+          "audits": 12288,
+          "failures": 0,
+          "lessons": 0,
+          "net": -12288,
+          "recovered": 0,
+          "uses": 0,
+          "verified": 0
+        }
+      },
+      "fixed": {
+        "children": [
+          2014,
+          0,
+          2082,
+          2014.0,
+          0.0
+        ],
+        "net": [
+          1955,
+          152,
+          1989,
+          73112.0,
+          932.0
+        ],
+        "recoveries": [
+          2085,
+          0,
+          2011,
+          2085.0,
+          0.0
+        ],
+        "total": {
+          "acquired": 2014,
+          "audits": 12288,
+          "failures": 687,
+          "lessons": 19419,
+          "net": 59892,
+          "recovered": 2085,
+          "uses": 20106,
+          "verified": 4028
+        }
+      },
+      "original": {
+        "children": [
+          0,
+          0,
+          4096,
+          0.0,
+          0.0
+        ],
+        "net": [
+          0,
+          0,
+          4096,
+          0.0,
+          0.0
+        ],
+        "recoveries": [
+          0,
+          0,
+          4096,
+          0.0,
+          0.0
+        ],
+        "total": {
+          "acquired": 0,
+          "audits": 12288,
+          "failures": 0,
+          "lessons": 0,
+          "net": -12288,
+          "recovered": 0,
+          "uses": 0,
+          "verified": 0
+        }
+      },
+      "shadow": {
+        "children": [
+          2014,
+          0,
+          2082,
+          2014.0,
+          0.0
+        ],
+        "net": [
+          1955,
+          152,
+          1989,
+          73112.0,
+          932.0
+        ],
+        "recoveries": [
+          2085,
+          0,
+          2011,
+          2085.0,
+          0.0
+        ],
+        "total": {
+          "acquired": 2014,
+          "audits": 12288,
+          "failures": 687,
+          "lessons": 19419,
+          "net": 59892,
+          "recovered": 2085,
+          "uses": 20106,
+          "verified": 4028
+        }
+      }
+    }
+  },
+  "permitted": false,
+  "policy": [
+    28,
+    32,
+    40,
+    52,
+    48,
+    44,
+    52
+  ],
+  "replay": [
+    "8708d7fdbca0e44cac0cec03c35d8f75fe5350709524ea3d679f99984a241dd6",
+    "0cda6f5ab05a0756392e638c16822ee7301134f9930b5b82879e1e00023458c8",
+    "061191b5302f0fd6f9583c5fe123d1cf4a8d514c1999c33df36a529ff5aead1a"
+  ]
+}
