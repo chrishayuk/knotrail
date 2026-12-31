@@ -264,3 +264,45 @@ fn every_commit_keeps_its_name() {
     );
     assert_eq!(repo.head("other").unwrap(), Some(tip));
 }
+/// More threads than a store has ways to read, while the packs below them change their form
+/// and old ones go.
+#[test]
+fn threads_read_the_same_while_packs_come_and_go() {
+    const THREADS: u64 = 12;
+    let dir = Dir::new("threads");
+    let (mut repo, tip) = begin(&dir);
+    compact_dense(&mut repo);
+    let mut store = repo.load(Verify::OnRead).unwrap();
+    store.hold_at_most(1);
+    let whole = repo.load(Verify::Now).unwrap();
+    let (g, same) = (
+        Graph::open(&store, tip).unwrap(),
+        Graph::open(&whole, tip).unwrap(),
+    );
+    let expected = read(&whole, tip);
+    std::thread::scope(|scope| {
+        for t in 0..THREADS {
+            let (store, whole, expected) = (&store, &whole, &expected);
+            scope.spawn(move || {
+                for n in 0..300 {
+                    let id = (t * 7919 + n * 104_729) % NODES + 1;
+                    assert!(g.get(id).unwrap() == same.get(id).unwrap());
+                    assert!(g.row(id).unwrap() == same.row(id).unwrap());
+                }
+                assert!(read(store, tip) == *expected && read(whole, tip) == *expected);
+            });
+        }
+        for is_dense in [false, true, false, true] {
+            let all = repo.load(Verify::Now).unwrap();
+            match is_dense {
+                true => repo.compact_dense(&all, &[], LIMIT).unwrap(),
+                false => repo.compact(&all, &[], LIMIT).unwrap(),
+            };
+            for old in repo.unreferenced().unwrap() {
+                // Windows keeps a file that somebody reads.
+                let removed = fs::remove_file(old);
+                assert!(removed.is_ok() || cfg!(windows));
+            }
+        }
+    });
+}

@@ -14,14 +14,18 @@ use crate::{
 };
 use rusqlite::{Connection, OpenFlags};
 use std::{
+    cell::Cell,
     collections::BTreeSet,
     io::ErrorKind,
-    mem,
-    sync::{Mutex, PoisonError},
+    iter, mem,
+    sync::{Mutex, MutexGuard, OnceLock, PoisonError, TryLockError},
 };
 
 /// How often to begin again if a pack was retired and removed just then.
 const TRIES: usize = 3;
+
+/// How many more threads than one can read at once.
+const OTHERS: usize = 7;
 
 struct Reading {
     /// Apart from that of the repository, so that a store can be read while the
@@ -30,8 +34,25 @@ struct Reading {
     /// Which state of the database the list describes.
     version: Option<i64>,
     listing: Listing,
-    /// Bytes for the directories of all segments, or None for all that is read of them.
+    /// Its part of the bytes for the directories of all segments, or None for all that is
+    /// read of them.
     room: Option<usize>,
+}
+impl Reading {
+    fn open(files: &Files) -> Result<Self, Failure> {
+        let db = connect_safely(&files.file, OpenFlags::empty())?;
+        db.pragma_update(None, sql::ONLY_READ, true)?;
+        Ok(Self {
+            db,
+            version: None,
+            listing: Listing::default(),
+            room: None,
+        })
+    }
+    fn share(&mut self, room: Option<usize>) {
+        self.room = room;
+        self.listing.share(room);
+    }
 }
 /// Reads the repository as it is at that moment and not as it was when the store
 /// was loaded. An object is what its digest says, wherever it lies, so it does
@@ -41,32 +62,74 @@ pub(super) struct Shelf {
     /// Packs that the store has in memory or mapped.
     held: BTreeSet<Pin>,
     reading: Mutex<Reading>,
+    /// More of them for threads that read at once. One is opened when all others are taken.
+    others: [OnceLock<Mutex<Reading>>; OTHERS],
+    room: Mutex<Option<usize>>,
+}
+thread_local! {
+    /// Which of the readings this thread had last. One that goes through a graph finds the
+    /// blocks there that it left.
+    static LAST: Cell<usize> = const { Cell::new(0) };
 }
 impl Shelf {
     /// `room` as in [`Listing::share`].
     pub fn open(files: &Files, held: BTreeSet<Pin>, room: Option<usize>) -> Result<Self, Failure> {
-        let db = connect_safely(&files.file, OpenFlags::empty())?;
-        db.pragma_update(None, sql::ONLY_READ, true)?;
         let shelf = Self {
             files: files.clone(),
             held,
-            reading: Mutex::new(Reading {
-                db,
-                version: None,
-                listing: Listing::default(),
-                room,
-            }),
+            reading: Mutex::new(Reading::open(files)?),
+            others: Default::default(),
+            room: Mutex::new(room),
         };
         // Whatever is wrong with the list or with a file is said now.
         shelf.with(|_, _| Ok(()))?;
         Ok(shelf)
+    }
+    /// The readings that are open, in the order in which they are tried.
+    fn open_ones(&self) -> impl Iterator<Item = &Mutex<Reading>> {
+        iter::once(&self.reading).chain(self.others.iter().map_while(OnceLock::get))
+    }
+    /// What each may keep of the directories, so that all together keep to the limit.
+    fn part(&self) -> Option<usize> {
+        let room = *self.room.lock().unwrap_or_else(PoisonError::into_inner);
+        room.map(|bytes| bytes / self.open_ones().count())
+    }
+    /// One that nobody uses now. If there is none and no more can be opened, wait.
+    fn take(&self) -> MutexGuard<'_, Reading> {
+        fn take((i, one): (usize, &Mutex<Reading>)) -> Option<(usize, MutexGuard<'_, Reading>)> {
+            match one.try_lock() {
+                Err(TryLockError::WouldBlock) => None,
+                Ok(free) => Some((i, free)),
+                Err(TryLockError::Poisoned(free)) => Some((i, free.into_inner())),
+            }
+        }
+        let last = LAST.get();
+        let mine = self.open_ones().enumerate().nth(last).and_then(take);
+        if let Some((i, free)) = mine.or_else(|| self.open_ones().enumerate().find_map(take)) {
+            LAST.set(i);
+            return free;
+        }
+        if let Some(i) = self.others.iter().position(|one| one.get().is_none()) {
+            // If it cannot be opened, the first one does.
+            if let Ok(new) = Reading::open(&self.files) {
+                LAST.set(i + 1);
+                let new = self.others[i].get_or_init(|| Mutex::new(new));
+                return new.lock().unwrap_or_else(PoisonError::into_inner);
+            }
+        }
+        let one = self.open_ones().nth(last).unwrap_or(&self.reading);
+        one.lock().unwrap_or_else(PoisonError::into_inner)
     }
     /// Read in one transaction, with the list as it is there.
     fn with<T>(
         &self,
         mut read: impl FnMut(&Connection, &mut Listing) -> Result<T, Failure>,
     ) -> Result<T, Failure> {
-        let mut reading = self.reading.lock().unwrap_or_else(PoisonError::into_inner);
+        let (mut reading, part) = (self.take(), self.part());
+        if reading.room != part {
+            // Another one was opened since.
+            reading.share(part);
+        }
         let Reading {
             db,
             version,
@@ -144,9 +207,12 @@ impl Source for Shelf {
         self.with(read).map_err(told)
     }
     fn hold_directories(&self, room: Option<usize>) {
-        let mut reading = self.reading.lock().unwrap_or_else(PoisonError::into_inner);
-        reading.room = room;
-        reading.listing.share(room);
+        *self.room.lock().unwrap_or_else(PoisonError::into_inner) = room;
+        let part = self.part();
+        for one in self.open_ones() {
+            let mut reading = one.lock().unwrap_or_else(PoisonError::into_inner);
+            reading.share(part);
+        }
     }
     fn size(&self) -> (usize, usize) {
         let reading = self.reading.lock().unwrap_or_else(PoisonError::into_inner);
