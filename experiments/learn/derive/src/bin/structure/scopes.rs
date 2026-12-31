@@ -1,68 +1,6 @@
 use super::*;
+use examples::{example, example_edits, rules};
 use grammar::{Frame, Law, Rules};
-
-fn rules(g: &Graph<'_>) -> Result<Rules> {
-    let mut rules = BTreeMap::new();
-    for n in g.nodes()? {
-        if n.record.label == "decision" {
-            rules.insert(
-                train::cue(n.record)?.to_owned(),
-                (n.id, train::choice(n.record)?),
-            );
-        }
-    }
-    Ok(rules)
-}
-fn text<'a>(r: Record<'a>, key: &str) -> Result<&'a str> {
-    if let Some(Value::Text(s)) = r.get(key) {
-        Ok(s)
-    } else {
-        Err("missing text".into())
-    }
-}
-fn example(r: Record<'_>) -> Result<Lesson> {
-    let mut expr = vec![];
-    for i in 0..9 {
-        match r.get(&format!("slot{i}")) {
-            Some(Value::Int(v)) => expr.push(json!(v)),
-            Some(Value::Text(s)) => expr.push(json!(s)),
-            None => break,
-            _ => return Err("invalid expression".into()),
-        }
-    }
-    let Some(Value::Int(y)) = r.get("target") else {
-        return Err("missing target".into());
-    };
-    Ok((text(r, "context")?.to_owned(), expr, y))
-}
-fn example_edits(id: Id, lesson: &Lesson, rules: &Rules) -> Result<[Edit; 2]> {
-    let (context, expr, y) = lesson;
-    let names = (0..expr.len())
-        .map(|i| format!("slot{i}"))
-        .collect::<Vec<_>>();
-    let mut props = vec![
-        ("context", Value::Text(context)),
-        ("target", Value::Int(*y)),
-    ];
-    let mut inputs = vec![];
-    for (i, v) in expr.iter().enumerate() {
-        let value = if let Some(s) = v.as_str() {
-            let def = rules
-                .get(s)
-                .ok_or("compound needs single-operation lessons for every cue")?
-                .0;
-            inputs.push(edge(2 * LINKS + 8 * (id - EXAMPLES) + i as Id, def)?);
-            Value::Text(s)
-        } else {
-            Value::Int(v.as_i64().ok_or("expected number")?)
-        };
-        props.push((&names[i], value));
-    }
-    Ok([
-        Edit::PutNode(id, Body::new("example", id, &props)?),
-        Edit::SetRow(id, inputs),
-    ])
-}
 struct Scope {
     id: Id,
     context: Option<String>,
@@ -180,7 +118,7 @@ impl Model {
             let key = if n.id == POOL {
                 None
             } else {
-                Some(text(n.record, "context")?.to_owned())
+                Some(stored(n.record)?)
             };
             let mut s = Scope::new(n.id, key.clone(), laws.len());
             for (i, v) in s.scores.iter_mut().enumerate() {
