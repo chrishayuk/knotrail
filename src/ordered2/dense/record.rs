@@ -254,7 +254,11 @@ impl<'a> Group<'a> {
         let mut listed = Vec::with_capacity(count);
         for _ in 0..count {
             let name = names.get(r.limited(names.len())?).ok_or(Error::Invalid)?;
-            listed.push((*name, r.byte()?));
+            let kind = r.byte()?;
+            if kind & !COMMON > kind::RESOURCE {
+                return Err(Error::Invalid);
+            }
+            listed.push((*name, kind));
         }
         let mut columns = Vec::with_capacity(count);
         for (name, kind) in listed {
@@ -295,6 +299,13 @@ impl<'a> Group<'a> {
             group.numbers = r.numbers(numbers, &[])?;
             let sizes = r.numbers(all - numbers, &[])?;
             group.others = slices(r, sizes)?;
+            let kinds = group.which.iter().map(|i| group.columns[*i].kind);
+            let others = kinds.filter(|kind| !self::is_number(*kind));
+            let is_whole =
+                |(kind, value): (u8, &&[u8])| kind != kind::RESOURCE || value.len() == RESOURCE;
+            if !others.zip(&group.others).all(is_whole) {
+                return Err(Error::Invalid);
+            }
         }
         Ok(group)
     }

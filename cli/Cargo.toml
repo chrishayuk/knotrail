@@ -18,6 +18,10 @@ name = "knotrail"
 path = "src/main.rs"
 doc = false
 
+[features]
+# An experiment, see docs/dense-format.md.
+dense = ["knotrail/dense"]
+
 [dependencies]
 knotrail = { path = "..", version = "=0.10.2", features = ["query", "sqlite", "compute"] }
 rusqlite = "0.40.2"

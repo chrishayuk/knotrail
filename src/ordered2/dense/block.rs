@@ -7,7 +7,7 @@ use crate::{
     ordered2::{
         schema::Map,
         tree::{
-            chunk::{Chunk, Entries, Link},
+            chunk::{Chunk, Entries, Link, MAX_ENTRIES},
             Key,
         },
     },
@@ -191,7 +191,8 @@ fn read_chunks(
     let (count, room) = (r.limited(MOST)?, r.limited(LARGEST)?);
     let mut lens = vec![];
     for len in r.numbers(count, &[])? {
-        lens.push(usize::try_from(len).map_err(|_| Error::Invalid)?);
+        let len = usize::try_from(len).ok().filter(|n| *n <= MAX_ENTRIES);
+        lens.push(len.ok_or(Error::Invalid)?);
     }
     let all = lens.iter().try_fold(0usize, |n, len| n.checked_add(*len));
     let all = all

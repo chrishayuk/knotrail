@@ -114,7 +114,7 @@ fn check(
 ) -> Result<(), Failure> {
     let mut store = Store::new();
     for pack in packs(db, files)? {
-        store.attach(fs::read(&pack.path)?, pack.pin, Verify::Now)?;
+        pack.attach_to(&mut store, fs::read(&pack.path)?, Verify::Now)?;
     }
     seal::check(db)?;
     notes::check(db)?;

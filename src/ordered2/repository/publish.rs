@@ -661,7 +661,16 @@ impl Repository {
         roots: &[Pin],
         limit: usize,
     ) -> Result<Pack, Failure> {
-        self.compact_with(store, limit, |db| {
+        self.compact_as(store, roots, limit, false)
+    }
+    pub(super) fn compact_as(
+        &mut self,
+        store: &Store<'_>,
+        roots: &[Pin],
+        limit: usize,
+        is_dense: bool,
+    ) -> Result<Pack, Failure> {
+        self.compact_with(store, (limit, is_dense), |db| {
             let mut all = roots.to_vec();
             all.extend(saved(db)?);
             Ok(all)
@@ -685,13 +694,15 @@ impl Repository {
     pub(crate) fn compact_with(
         &mut self,
         store: &Store<'_>,
-        limit: usize,
+        (limit, is_dense): (usize, bool),
         mut roots: impl FnMut(&Connection) -> Result<Vec<Pin>, Failure>,
     ) -> Result<Pack, Failure> {
         let mut named = |db: &Connection| -> Result<Vec<Pin>, Failure> {
             let tips = heads::all(db)?.into_iter().map(|(_, tip, _)| tip);
             Ok(tips.chain(roots(db)?).collect())
         };
+        #[cfg(not(feature = "dense"))]
+        debug_assert!(!is_dense);
         self.is_writable()?;
         let tips = {
             let tx = self.db.unchecked_transaction()?;
@@ -709,7 +720,13 @@ impl Repository {
         let mut walk = Walk::default();
         let order = walk.add(store, &tips, limit)?;
         let mut made = vec![];
-        let pack = (self.files).install(&mut made, |out| store.pack(&order, out))?;
+        let pack = (self.files).install(&mut made, |out| {
+            #[cfg(feature = "dense")]
+            if is_dense {
+                return store.pack_dense(&order, out);
+            }
+            store.pack(&order, out)
+        })?;
         let mut found = None;
         let (files, can_lend) = (self.files.clone(), self.can_lend());
         let done = self.transact(|tx| {
@@ -746,6 +763,11 @@ impl Repository {
             for old in packs(tx, &files)? {
                 let dropped = tx.execute(sql::DROP_PACK, [old.pin])?;
                 seal::one_row(dropped, Damage::Repository)?;
+            }
+            #[cfg(feature = "dense")]
+            match is_dense {
+                true => super::dense::begin(tx)?,
+                false => super::dense::end(tx)?,
             }
             add_pack(tx, &pack)?;
             for index in &indexes {
@@ -843,7 +865,7 @@ mod tests {
     #[test]
     fn compaction_reads_the_roots_of_other_tables() {
         let mut repo = Repository::create(":memory:".as_ref(), Durability::System).unwrap();
-        let refused = repo.compact_with(&Store::new(), 9, |_| Err(Error::Limit.into()));
+        let refused = repo.compact_with(&Store::new(), (9, false), |_| Err(Error::Limit.into()));
         assert!(matches!(refused, Err(Failure::Graph(Error::Limit))));
         let scratch = Scratch::new("named");
         let mut repo = Repository::create(&scratch.0.join("graph"), Durability::System).unwrap();
@@ -861,7 +883,7 @@ mod tests {
                 db.query_row("SELECT tip FROM other", [], |r| r.get(0))?
             ])
         };
-        repo.compact_with(&store, 9, roots).unwrap();
+        repo.compact_with(&store, (9, false), roots).unwrap();
         let kept = repo.load(Verify::Now).unwrap();
         assert!(Graph::open(&kept, learned).unwrap().get(1).is_ok());
         repo.compact(&store, &[], 9).unwrap();
@@ -891,7 +913,7 @@ mod tests {
             }
             Ok(vec![])
         };
-        repo.compact_with(&store, 9, racing).unwrap();
+        repo.compact_with(&store, (9, false), racing).unwrap();
         let now = repo.load(Verify::Now).unwrap();
         assert!(repo
             .branches()
@@ -930,7 +952,7 @@ mod tests {
                 Ok(vec![])
             }
         };
-        let refused = repo.compact_with(&store, 9, damaging(""));
+        let refused = repo.compact_with(&store, (9, false), damaging(""));
         assert!(matches!(refused, Err(Failure::File(_))), "{refused:?}");
         assert_eq!(packs(), 0);
         let next = repo.branch("other", "main");
@@ -943,7 +965,7 @@ mod tests {
         heal.execute_batch("DELETE FROM knotrail_note").unwrap();
         let mut repo = Repository::open(&file, Durability::System).unwrap();
         repo.compact(&store, &[], 9).unwrap();
-        let refused = repo.compact_with(&store, 9, damaging("DELETE FROM knotrail_pack"));
+        let refused = repo.compact_with(&store, (9, false), damaging("DELETE FROM knotrail_pack"));
         let is_named = matches!(refused, Err(Failure::Damaged(Damage::Repository)));
         assert!(is_named, "{refused:?}");
         assert_eq!(packs(), 1);

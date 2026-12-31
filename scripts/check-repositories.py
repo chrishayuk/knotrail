@@ -9,10 +9,11 @@ Needs a directory that tests/storage_histories.rs filled:
 
 Each repository there has a file that says what the Rust code read, or that it
 refused. Some are damaged. This changes nothing but the logs of the databases.
-It follows docs/ordered2-format.md and nothing else.
+It follows docs/ordered2-format.md and docs/dense-format.md and nothing else.
 """
 
 import contextlib
+import functools
 import hashlib
 import sqlite3
 import struct
@@ -20,6 +21,7 @@ import sys
 from collections import Counter
 from pathlib import Path
 
+import dense_reader as dense
 import ordered2_reader as reader
 from ordered2_reader import Refused, require
 
@@ -30,7 +32,7 @@ FORMAT = 2
 COMPLETE = 1
 PART = 4032
 # Names of the features that this reader understands.
-KNOWN = {}
+KNOWN = {"dense": 1}
 # The lists that have a sum. The last one is there with the feature of that name.
 SUMS = {
     "heads": ("knotrail_head", "branch, tip, commits"),
@@ -136,17 +138,28 @@ def in_files(database, copy, tables):
         yield database.with_name(name).read_bytes(), pin, length, objects
 
 
+def check_pack(tables, data, pin):
+    """A pack can have the dense form, which a segment in the database never has."""
+    if not data.startswith(dense.DENSE_MAGIC):
+        return reader.check_segment(data, pin)
+    there = tables.execute("SELECT need FROM knotrail_feature WHERE name='dense'").fetchall()
+    require(there == [("read",)], "a dense pack without its feature")
+    return dense.check_pack(data, pin)
+
+
 def read_repository(database):
     """Return ({branch: tip}, {pin: (Commit, Graph)}) after a complete check."""
     with contextlib.closing(sqlite3.connect(database)) as tables:
         copy = identity(tables)
         check_parts(tables)
         objects = {}
-        for source in in_files(database, copy, tables), in_database(tables):
+        packs = in_files(database, copy, tables), functools.partial(check_pack, tables)
+        segments = in_database(tables), reader.check_segment
+        for source, check in packs, segments:
             for data, pin, length, count in source:
                 require(len(data) == length, "a segment of another length")
-                found = reader.check_segment(data, pin)
-                require(struct.unpack_from("<Q", data, 8) == (count,), "another number of objects")
+                found = check(data, pin)
+                require(len(found) == count, "another number of objects")
                 objects.update(found)
         rows = tables.execute("SELECT branch, tip, commits FROM knotrail_head").fetchall()
     heads = {branch: tip for branch, tip, _ in rows}

@@ -335,6 +335,37 @@ impl<'b> Store<'b> {
             (None, None) => false,
         }
     }
+    /// The same in the dense form, leaves first. Nothing that has to be read from a
+    /// repository stays in memory.
+    #[cfg(feature = "dense")]
+    pub(crate) fn pack_dense(&self, ids: &[Pin], out: &mut impl Write) -> Result<Pin, Failure> {
+        let mut writer = super::dense::DenseWriter::new(out)?;
+        let mut above: Vec<Vec<Pin>> = vec![];
+        let mut put = |id: &Pin, level: u8| -> Result<Option<u8>, Failure> {
+            let body = self.once(id)?;
+            if pin(&body) != *id {
+                return Err(Error::Damaged.into());
+            }
+            let is = super::dense::level(&body);
+            if is == level {
+                writer.put(*id, &body)?;
+            }
+            Ok((is > level).then_some(is))
+        };
+        for id in ids {
+            if let Some(level) = put(id, 0)? {
+                let level = usize::from(level);
+                above.resize(above.len().max(level), vec![]);
+                above[level - 1].push(*id);
+            }
+        }
+        for (level, ids) in (1..).zip(&above) {
+            for id in ids {
+                put(id, level)?;
+            }
+        }
+        Ok(writer.finish()?.0)
+    }
     /// Write distinct objects as one segment, bodies in the given order, and
     /// return its pin. Each body is rehashed so that damage never spreads.
     pub(crate) fn pack(&self, ids: &[Pin], out: &mut impl Write) -> Result<Pin, Failure> {

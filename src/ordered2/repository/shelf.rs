@@ -110,8 +110,12 @@ fn told(failure: Failure) -> Error {
 }
 impl Source for Shelf {
     fn length(&self, id: &Pin) -> Result<Option<usize>, Error> {
-        let found = self.with(|db, listing| listing.find(db, id));
-        Ok(found.map_err(told)?.map(|(_, entry)| entry.len))
+        self.with(|db, listing| {
+            let found = listing.find(db, id)?;
+            let length = |(i, entry): (usize, _)| listing.0[i].length(db, &entry);
+            found.map(length).transpose()
+        })
+        .map_err(told)
     }
     /// In one transaction. To begin one costs more than to find an object.
     #[cfg(feature = "compute")]

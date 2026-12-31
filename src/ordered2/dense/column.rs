@@ -255,10 +255,14 @@ impl<'a> In<'a> {
                 for value in &mut table[..count] {
                     *value = self.var()?;
                 }
-                // The width allows no more than the size of the table.
+                let mut is_there = true;
                 self.bits(len, width(count as u64 - 1), |i| {
-                    out.push(table[i as usize])
+                    is_there &= i < count as u64;
+                    out.push(table.get(i as usize).copied().unwrap_or(0));
                 })?;
+                if !is_there {
+                    return Err(Error::Invalid);
+                }
             }
             tag => {
                 let tag = tag.checked_sub(RELATED).ok_or(Error::Invalid)?;

@@ -227,6 +227,11 @@ fn a_packed_publication_is_there_or_not_wherever_the_process_stops() {
 fn a_compaction_loses_nothing_wherever_the_process_stops() {
     stop_everywhere(Work::Compact);
 }
+#[cfg(feature = "dense")]
+#[test]
+fn a_dense_compaction_loses_nothing_wherever_the_process_stops() {
+    stop_everywhere(Work::CompactDense);
+}
 #[test]
 fn a_backup_is_there_or_not_wherever_the_process_stops() {
     stop_everywhere(Work::Backup);
@@ -287,6 +292,11 @@ fn failing_calls_of_a_packed_publication_are_reported_and_lose_nothing() {
 fn failing_calls_of_a_compaction_are_reported_and_lose_nothing() {
     fail_everywhere(Work::Compact);
 }
+#[cfg(feature = "dense")]
+#[test]
+fn failing_calls_of_a_dense_compaction_are_reported_and_lose_nothing() {
+    fail_everywhere(Work::CompactDense);
+}
 #[test]
 fn failing_calls_of_a_backup_are_reported_and_lose_nothing() {
     fail_everywhere(Work::Backup);
@@ -300,7 +310,8 @@ fn failing_calls_of_a_save_are_reported_and_lose_nothing() {
 fn a_pack_is_synced_before_it_gets_its_name_and_before_a_row_names_it() {
     let start = Start::new();
     let files = start.files();
-    for work in [Work::PublishPacked, Work::Compact] {
+    let works = Work::of_repository().filter(|work| !matches!(work, Work::Publish | Work::Backup));
+    for work in works {
         let scratch = files.copy("order");
         let mut repo = Repository::open(&scratch.file(), Durability::Device).unwrap();
         let act = || start.sample.act(&mut repo, work, &scratch.0);
@@ -317,7 +328,7 @@ fn a_pack_is_synced_before_it_gets_its_name_and_before_a_row_names_it() {
 fn a_repository_goes_on_after_any_failed_call() {
     let start = Start::new();
     let files = start.files();
-    for work in [Work::Publish, Work::PublishPacked, Work::Compact] {
+    for work in Work::of_repository().filter(|work| *work != Work::Backup) {
         for fault in FAILURES {
             for at in 0.. {
                 let scratch = files.copy("open");

@@ -17,6 +17,8 @@
 //! | `publish` | Branches, commits, notes and compaction |
 //! | `backup` | Copies, and files that nobody needs |
 mod backup;
+#[cfg(feature = "dense")]
+mod dense;
 mod files;
 #[cfg(feature = "compute")]
 mod frames;
@@ -54,6 +56,8 @@ use crate::{
     database::{is_busy, is_empty, log_ahead},
     read_only, Pin,
 };
+#[cfg(feature = "dense")]
+pub use dense::DamagedBlock;
 use files::{connect_safely, exists, found, is_lost, unread, Files};
 pub use meta::Recognised;
 pub use recover::{Recovered, UnfitCheckpoint};
@@ -485,8 +489,7 @@ impl Repository {
         }
         self.copy_to(&mut store, verify, |store, pack| {
             let bytes = fs::read(&pack.path).map_err(|e| unread(&e, &pack.path))?;
-            pack.agrees(&bytes)?;
-            Ok(store.attach(bytes, pack.pin, verify)?)
+            pack.attach_to(store, bytes, verify)
         })?;
         Ok(store)
     }
@@ -505,12 +508,22 @@ impl Repository {
     {
         let mut store = Store::new();
         let mount = |store: &mut Store<'static>, pack: &Pack| {
+            if pack.is_dense()? {
+                let bytes = fs::read(&pack.path).map_err(|e| unread(&e, &pack.path))?;
+                return pack.attach_to(store, bytes, Verify::Now);
+            }
             let mapped = map(pack.path.clone())?;
             pack.agrees(mapped.as_ref())?;
             Ok(store.mount_as(mapped, pack.pin)?)
         };
         if self.can_lend() {
-            let packs = self.packs()?;
+            // A dense one is read block by block, like what is in the database.
+            let mut packs = vec![];
+            for pack in self.packs()? {
+                if !pack.is_dense()? {
+                    packs.push(pack);
+                }
+            }
             packs.iter().try_for_each(|pack| mount(&mut store, pack))?;
             self.lend(&mut store, &packs)?;
         } else {
@@ -539,6 +552,10 @@ impl Repository {
         // One read transaction sees either side of a compaction, never both.
         self.sealed(|db| {
             for pack in packs(db, &self.files)? {
+                #[cfg(feature = "dense")]
+                if pack.is_dense()? {
+                    dense::expect(db)?;
+                }
                 add(store, &pack)?;
             }
             let mut listing = Listing::read(db, &self.files, Listing::default(), |_| false)?;

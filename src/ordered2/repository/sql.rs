@@ -125,7 +125,12 @@ pub const HEADS: &str = "SELECT branch,tip,commits,digest FROM knotrail_head ORD
 pub const START_HEAD: &str =
     "INSERT INTO knotrail_head(branch,tip,commits,digest) VALUES(?1,?2,?3,?4)";
 pub const MOVE_HEAD: &str = "UPDATE knotrail_head SET tip=?2,commits=?3,digest=?4 WHERE branch=?1";
-#[cfg(feature = "compute")]
+#[cfg(feature = "dense")]
+pub const MUST_BE_READ: &str =
+    "SELECT EXISTS(SELECT 1 FROM knotrail_feature WHERE name=?1 AND need='read')";
+#[cfg(feature = "dense")]
+pub const DROP_FEATURE: &str = "DELETE FROM knotrail_feature WHERE name=?1";
+#[cfg(any(feature = "compute", feature = "dense"))]
 pub const ADD_FEATURE: &str =
     "INSERT INTO knotrail_feature(name,version,need) VALUES(?1,?2,?3) ON CONFLICT DO NOTHING";
 /// From the table itself, since the index is another copy of the names.

@@ -320,6 +320,11 @@ impl World {
         }
         edits
     }
+    #[cfg(feature = "dense")]
+    fn is_dense(&self) -> bool {
+        let is_dense = |pack: &Pack| fs::read(&pack.path).unwrap().starts_with(b"KTSEG004");
+        self.repo.packs().unwrap().iter().any(is_dense)
+    }
     fn step(&mut self) {
         let branch = self.random.pick(self.model.heads.keys().cloned()).unwrap();
         let head = self.model.heads[&branch];
@@ -350,6 +355,13 @@ impl World {
             9..=12 => self.merge(branch, head),
             13..=14 => self.revert(branch, head),
             15 => {
+                // Forth and back, so that every kind of step follows each of the two.
+                #[cfg(feature = "dense")]
+                if !self.is_dense() {
+                    self.repo.compact_dense(&self.store, &[], LIMIT).unwrap();
+                    self.count("compact dense");
+                    return;
+                }
                 self.repo.compact(&self.store, &[], LIMIT).unwrap();
                 self.count("compact");
             }

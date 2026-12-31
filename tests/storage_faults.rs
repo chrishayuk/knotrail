@@ -436,8 +436,8 @@ fn a_lock_of_another_process_is_reported_and_stops_no_reader() {
         .unwrap();
     session.observe(&desk.graph(), [(1, 3)]).unwrap();
 
-    let works = [Work::Publish, Work::PublishPacked, Work::Compact];
-    let places = works.map(|work| (work, Scratch::new("locked")));
+    let works = Work::of_repository().filter(|work| *work != Work::Backup);
+    let places: Vec<_> = works.map(|work| (work, Scratch::new("locked"))).collect();
     let mut files = vec![desk.scratch.0.join("graph")];
     for (_, scratch) in &places {
         drop(sample.publish(&scratch.file()));

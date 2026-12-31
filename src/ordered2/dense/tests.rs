@@ -2,11 +2,13 @@ use super::*;
 use crate::{
     ordered2::{
         commit, compact,
-        segment::{open, Segment},
-        Body, EdgeDecl, Edit, Store, Value,
+        schema::Map,
+        segment::{self, open, Segment, Verify},
+        Body, EdgeDecl, Edit, Failure, Store, Value,
     },
-    Id,
+    pin, Error, Id, Pin,
 };
+use std::collections::BTreeMap;
 
 const HISTORY: &[u8] = include_bytes!("../../../tests/data/ordered2-history.seg");
 
@@ -29,7 +31,7 @@ fn pack(objects: &[(Pin, Vec<u8>)]) -> (Vec<u8>, Pin) {
 /// All of it comes back, by itself and in order, and nothing else is found.
 fn comes_back(objects: &[(Pin, Vec<u8>)]) -> usize {
     let (bytes, id) = pack(objects);
-    let dense = Dense::open(&bytes, id, Verify::Now).unwrap();
+    let dense = Dense::open(&bytes[..], id).unwrap();
     assert_eq!(dense.len(), objects.len());
     let mut seen = BTreeMap::new();
     dense
@@ -42,11 +44,28 @@ fn comes_back(objects: &[(Pin, Vec<u8>)]) -> usize {
     for (id, body) in objects.iter().step_by(1 + objects.len() / 200) {
         assert_eq!(dense.read(id).unwrap().as_ref(), Some(body));
     }
-    assert_eq!(dense.read(&pin(b"never put")), Ok(None));
+    assert!(dense.read(&pin(b"never put")).unwrap().is_none());
+    // The same objects in the same order are the same old segment.
+    let expanded = dense.expand().unwrap();
+    assert_eq!(expanded.pin(), Segment::seal(objects_in(&dense)).pin());
     for threads in [1, 2, 7] {
         dense.verify(threads).unwrap();
     }
     bytes.len()
+}
+fn objects_in(dense: &Dense<&[u8]>) -> Vec<(Pin, Vec<u8>)> {
+    let mut all = vec![];
+    let each = |id, bytes| {
+        all.push((id, bytes));
+        Ok(())
+    };
+    dense.each(each).unwrap();
+    all
+}
+fn start(bytes: &[u8]) -> usize {
+    let foot = &bytes[bytes.len() - FOOT..];
+    let [_, _, start] = reader::measure(foot, bytes.len()).unwrap();
+    start
 }
 struct Random(u64);
 impl Random {
@@ -206,7 +225,7 @@ fn changed_blocks_are_refused_and_never_give_another_object() {
     let all = objects(segment.bytes(), segment.pin());
     let known: BTreeMap<_, _> = all.iter().cloned().collect();
     let (bytes, id) = pack(&all);
-    let start = Dense::open(&bytes, id, Verify::OnRead).unwrap().start;
+    let start = start(&bytes);
     let mut random = Random(5);
     let (mut refused, mut same) = (0, 0);
     for at in (8..start).step_by(3) {
@@ -216,12 +235,26 @@ fn changed_blocks_are_refused_and_never_give_another_object() {
             bad[at..start.min(at + 9)].fill(255);
         }
         // The directory does not cover the blocks, so the pin still fits.
-        let dense = Dense::open(&bad, id, Verify::OnRead).unwrap();
+        let dense = Dense::open(&bad[..], id).unwrap();
         let read = dense.each(|id, body| {
             assert_eq!(known[&id], body);
             Ok(())
         });
         assert_eq!(read.is_err(), dense.verify(3).is_err());
+        // At most two neighbours are hit, and all else is still there.
+        let damaged = dense.damaged().unwrap();
+        assert_eq!(damaged.is_empty(), read.is_ok());
+        assert!(damaged.len() <= 2);
+        if at % 50 == 0 {
+            let gone: Vec<_> = damaged.into_iter().flat_map(|(_, gone)| gone).collect();
+            for (id, body) in &known {
+                match dense.read(id) {
+                    Ok(Some(found)) => assert!(found == *body && !gone.contains(id)),
+                    Err(Failure::Graph(Error::Damaged)) => assert!(gone.contains(id)),
+                    other => panic!("{other:?}"),
+                }
+            }
+        }
         match read {
             Ok(()) => same += 1,
             Err(_) => refused += 1,
@@ -233,21 +266,75 @@ fn changed_blocks_are_refused_and_never_give_another_object() {
 fn a_changed_or_cut_directory_is_damaged() {
     let segment = history(2, 40, false);
     let (bytes, id) = pack(&objects(segment.bytes(), segment.pin()));
-    let start = Dense::open(&bytes, id, Verify::OnRead).unwrap().start;
-    let refused = |bytes: &[u8], id| Dense::open(bytes, id, Verify::OnRead).err();
+    let start = start(&bytes);
+    let refused = |bytes: &[u8], id| match Dense::open(bytes, id) {
+        Err(Failure::Graph(e)) => Some(e),
+        Err(e) => panic!("{e}"),
+        Ok(_) => None,
+    };
     for at in (start..bytes.len()).chain(0..8) {
         let mut bad = bytes.clone();
         bad[at] ^= 4;
         assert_eq!(refused(&bad, id), Some(Error::Damaged));
         // Made anew with a pin that fits, it is refused or says the same in another order.
         if at >= start {
-            _ = Dense::open(&bad, pin(&bad[start..]), Verify::Now);
+            if let Ok(dense) = Dense::open(&bad[..], pin(&bad[start..])) {
+                _ = dense.verify(2);
+            }
         }
     }
     for len in (0..bytes.len()).step_by(7) {
         assert_eq!(refused(&bytes[..len], id), Some(Error::Damaged));
     }
     assert_eq!(refused(&bytes, pin(b"another")), Some(Error::Damaged));
+}
+/// Set to a directory with packs that another writer made in `python`. This reads them and
+/// leaves packs of its own in `rust`, for scripts/check-dense.py.
+const EXCHANGE: &str = "KNOTRAIL_DENSE";
+
+#[test]
+#[ignore = "needs packs of another writer, see scripts/check.sh"]
+fn packs_of_another_writer_can_be_read() {
+    let dir = std::path::PathBuf::from(std::env::var_os(EXCHANGE).unwrap());
+    let mut count = 0;
+    for file in std::fs::read_dir(dir.join("python")).unwrap() {
+        let file = file.unwrap().path();
+        let name = file.file_stem().unwrap().to_str().unwrap();
+        let hex = name.rsplit_once('.').unwrap().1;
+        let bytes: Vec<u8> = (0..32)
+            .map(|i| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).unwrap())
+            .collect();
+        let pack = std::fs::read(&file).unwrap();
+        let dense = Dense::open(&pack[..], bytes.try_into().unwrap()).unwrap();
+        dense.verify(2).unwrap_or_else(|e| panic!("{name}: {e}"));
+        count += dense.len();
+    }
+    assert!(count > 1000, "{count}");
+    std::fs::create_dir(dir.join("rust")).unwrap();
+    for seed in 0..60 {
+        let segment = history(seed + 50, 1 + seed * 20, seed.is_multiple_of(2));
+        let (bytes, id) = pack(&objects(segment.bytes(), segment.pin()));
+        let hex: String = id.iter().map(|b| format!("{b:02x}")).collect();
+        std::fs::write(dir.join(format!("rust/{seed}.{hex}.pack")), bytes).unwrap();
+    }
+}
+/// Takes about a minute on twelve cores.
+#[test]
+#[ignore = "long"]
+fn ten_thousand_random_histories_come_back() {
+    const HISTORIES: u64 = 10_000;
+    let next = std::sync::atomic::AtomicU64::new(0);
+    let work = || loop {
+        let seed = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        if seed >= HISTORIES {
+            return;
+        }
+        let size = 1 + Random(seed * 77 + 1).below(400);
+        let segment = history(seed + 1000, size, seed.is_multiple_of(2));
+        comes_back(&objects(segment.bytes(), segment.pin()));
+    };
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+    std::thread::scope(|scope| (0..threads).for_each(|_| _ = scope.spawn(work)));
 }
 #[test]
 fn an_object_is_not_taken_twice() {

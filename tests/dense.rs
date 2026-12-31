@@ -1,0 +1,266 @@
+#![cfg(feature = "dense")]
+//! Repositories with packs in the experimental dense form.
+use knotrail::{ordered2::*, pin, Error, Id, Pin};
+use std::{
+    collections::BTreeSet,
+    env, fs,
+    path::{Path, PathBuf},
+    process,
+};
+
+const MAIN: &str = "main";
+const LIMIT: usize = 100;
+const NODES: Id = 3_000;
+const DENSE: &[u8] = b"KTSEG004";
+
+struct Dir(PathBuf);
+impl Dir {
+    fn new(name: &str) -> Self {
+        let dir = env::temp_dir().join(format!("knotrail-dense-{name}-{}", process::id()));
+        fs::create_dir(&dir).unwrap();
+        Self(dir)
+    }
+    fn file(&self) -> PathBuf {
+        self.0.join("graph")
+    }
+}
+impl Drop for Dir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+fn node(id: Id, count: u64) -> Edit {
+    let key = pin(&id.to_le_bytes());
+    let all = [
+        ("count", Value::Uint(count)),
+        ("key", Value::Bytes(&key[..5])),
+    ];
+    Edit::PutNode(id, Body::new("Span", id, &all).unwrap())
+}
+fn row(id: Id) -> Edit {
+    let uses = (0..id % 4).map(|slot| EdgeDecl {
+        id: id * 4 + slot,
+        target: (id * 7 + slot) % NODES + 1,
+        port: 0,
+        weight: 1.0,
+        body: Body::new(["Evidence", "Contributes"][slot as usize % 2], id, &[]).unwrap(),
+    });
+    Edit::SetRow(id, uses.collect())
+}
+/// Three commits on one branch, and the last of them.
+fn begin(dir: &Dir) -> (Repository, Pin) {
+    let mut repo = Repository::create(&dir.file(), Durability::System).unwrap();
+    let mut store = Store::new();
+    let first: Vec<_> = (1..=NODES)
+        .map(|id| node(id, id % 9))
+        .chain((1..=NODES).map(row))
+        .collect();
+    let mut tip = vec![];
+    for edits in [first, vec![node(7, 70)], vec![node(1_500, 71)]] {
+        let next = commit(&store, &tip, &edits).unwrap();
+        repo.publish(MAIN, &next, &[]).unwrap();
+        tip = vec![next.admit(&mut store).unwrap()];
+    }
+    (repo, tip[0])
+}
+/// Every declaration of a commit, and that everything below it is right.
+fn read(store: &Store<'_>, tip: Pin) -> String {
+    verify_history(store, tip, LIMIT).unwrap();
+    let mut out = String::new();
+    let g = Graph::open(store, tip).unwrap();
+    g.visit(0..=Id::MAX, |met| {
+        out += &format!("{met:?}\n");
+        Ok::<_, Error>(())
+    })
+    .unwrap();
+    out
+}
+fn dense_pack(repo: &Repository) -> Pack {
+    let mut packs = repo.packs().unwrap();
+    packs.retain(|pack| fs::read(&pack.path).unwrap().starts_with(DENSE));
+    assert_eq!(packs.len(), 1);
+    packs.remove(0)
+}
+fn compact_dense(repo: &mut Repository) -> Pack {
+    let store = repo.load(Verify::OnRead).unwrap();
+    repo.compact_dense(&store, &[], LIMIT).unwrap()
+}
+fn has_feature(file: &Path) -> bool {
+    let db = rusqlite::Connection::open(file).unwrap();
+    let sql = "SELECT count(*) FROM knotrail_feature WHERE name='dense' AND need='read'";
+    db.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap() == 1
+}
+
+#[test]
+fn everything_is_the_same_in_every_way_of_reading_it() {
+    let dir = Dir::new("same");
+    let (mut repo, tip) = begin(&dir);
+    let expected = read(&repo.load(Verify::Now).unwrap(), tip);
+    let usual = repo
+        .compact(&repo.load(Verify::Now).unwrap(), &[], LIMIT)
+        .unwrap();
+    assert!(!has_feature(&dir.file()));
+    let dense = compact_dense(&mut repo);
+    assert!(has_feature(&dir.file()));
+    assert_eq!(dense.objects, usual.objects);
+    assert!(
+        dense.length * 3 < usual.length * 2,
+        "{} {}",
+        dense.length,
+        usual.length
+    );
+    for _ in 0..2 {
+        let stores = [
+            repo.load(Verify::Now).unwrap(),
+            repo.load(Verify::OnRead).unwrap(),
+            repo.load_mapped(fs::read).unwrap(),
+        ];
+        for store in &stores {
+            assert!(read(store, tip) == expected);
+        }
+        let looked = Repository::look(&dir.file(), |repo| {
+            Ok(read(&repo.load(Verify::OnRead)?, tip))
+        });
+        assert!(looked.unwrap() == expected);
+        repo = Repository::open(&dir.file(), Durability::System).unwrap();
+    }
+    // The way back gives the file that there was before, bit for bit.
+    let bytes = fs::read(&usual.path).unwrap();
+    fs::remove_file(&usual.path).unwrap();
+    let again = repo
+        .compact(&repo.load(Verify::OnRead).unwrap(), &[], LIMIT)
+        .unwrap();
+    assert_eq!(again, usual);
+    assert!(fs::read(&again.path).unwrap() == bytes);
+    assert!(!has_feature(&dir.file()));
+}
+#[test]
+fn later_commits_and_a_backup_stand_on_it() {
+    let dir = Dir::new("later");
+    let (mut repo, mut tip) = begin(&dir);
+    compact_dense(&mut repo);
+    for n in 0..40 {
+        let mut store = repo.load(Verify::OnRead).unwrap();
+        let next = commit(
+            &store,
+            &[tip],
+            &[node(n * 31 + 1, 100 + n), row(n * 17 + 2)],
+        )
+        .unwrap();
+        repo.publish(MAIN, &next, &[]).unwrap();
+        tip = next.admit(&mut store).unwrap();
+    }
+    let expected = read(&repo.load(Verify::Now).unwrap(), tip);
+    assert_eq!(
+        verify_history(&repo.load(Verify::OnRead).unwrap(), tip, LIMIT),
+        Ok(43)
+    );
+    let copy = repo.backup(&dir.0.join("copy")).unwrap();
+    assert!(has_feature(&dir.0.join("copy")));
+    assert!(read(&copy.load(Verify::OnRead).unwrap(), tip) == expected);
+    // Once more, with what was written since.
+    let old = dense_pack(&repo);
+    let new = compact_dense(&mut repo);
+    assert_eq!(repo.unreferenced().unwrap(), [old.path]);
+    assert!(read(&repo.load(Verify::OnRead).unwrap(), tip) == expected);
+    assert_eq!(dense_pack(&repo), new);
+}
+/// Damage is noticed before anything of it is used, it is named, and it takes one block. A
+/// backup has everything under the same identities.
+#[test]
+fn damage_is_named_and_stays_where_it_is() {
+    let dir = Dir::new("damage");
+    let (mut repo, tip) = begin(&dir);
+    let pack = compact_dense(&mut repo);
+    let expected = read(&repo.load(Verify::Now).unwrap(), tip);
+    let backup = repo.backup(&dir.0.join("backup")).unwrap();
+    assert_eq!(repo.damaged_blocks().unwrap(), []);
+    let whole = fs::read(&pack.path).unwrap();
+    let start = whole.len() - 24;
+    let start = u64::from_le_bytes(whole[start..start + 8].try_into().unwrap()) as usize;
+    let (mut lost, mut most) = (0, 0);
+    for at in (8..start).step_by(start / 60) {
+        let mut bytes = whole.clone();
+        bytes[at] ^= 16;
+        fs::write(&pack.path, &bytes).unwrap();
+        let repo = Repository::open(&dir.file(), Durability::System).unwrap();
+        let damaged = repo.damaged_blocks().unwrap();
+        let [block] = &damaged[..] else {
+            assert!(damaged.is_empty());
+            assert!(read(&repo.load(Verify::Now).unwrap(), tip) == expected);
+            continue;
+        };
+        lost += 1;
+        most = most.max(block.objects.len());
+        assert_eq!(block.pack, pack.pin);
+        assert!(!block.objects.is_empty());
+        assert!(matches!(
+            repo.load(Verify::Now),
+            Err(Failure::Graph(Error::Damaged))
+        ));
+        // Each occurrence is right or refused, and nearly all are right.
+        let store = repo.load(Verify::OnRead).unwrap();
+        let good = backup.load(Verify::OnRead).unwrap();
+        let Ok(g) = Graph::open(&store, tip) else {
+            continue;
+        };
+        let same = Graph::open(&good, tip).unwrap();
+        let mut refused = 0;
+        for id in (1..=NODES).step_by(7) {
+            match (g.get(id), g.row(id)) {
+                (Ok(found), Ok(row)) => {
+                    assert!(found == same.get(id).unwrap() && row == same.row(id).unwrap());
+                }
+                (Err(Error::Damaged), _) | (_, Err(Error::Damaged)) => refused += 1,
+                other => panic!("{other:?}"),
+            }
+        }
+        let is_inner = refused as Id > NODES / 14;
+        assert!(!is_inner || block.objects.len() < 30, "{refused}");
+    }
+    assert!(lost > 40 && most <= 128, "{lost} {most}");
+    // In the directory it takes everything, and is never taken for something absent.
+    for at in (start..whole.len()).step_by(997) {
+        let mut bytes = whole.clone();
+        bytes[at] ^= 1;
+        fs::write(&pack.path, &bytes).unwrap();
+        let repo = Repository::open(&dir.file(), Durability::System).unwrap();
+        assert!(repo.damaged_blocks().is_err());
+        assert!(repo.load(Verify::Now).is_err());
+        let store = repo.load(Verify::OnRead);
+        let absent = store.and_then(|store| Ok(Graph::open(&store, pin(b"nothing")).map(drop)?));
+        assert!(
+            !matches!(absent, Err(Failure::Graph(Error::Missing))),
+            "{at}"
+        );
+    }
+    for len in [0, 7, 8, 47, 48, start, whole.len() - 1] {
+        fs::write(&pack.path, &whole[..len]).unwrap();
+        // Opening it notices that already.
+        let opened = Repository::open(&dir.file(), Durability::System);
+        assert!(opened.and_then(|repo| repo.load(Verify::OnRead)).is_err());
+    }
+    let backup = Repository::open(&dir.0.join("backup"), Durability::System).unwrap();
+    let store = backup.load(Verify::Now).unwrap();
+    assert_eq!(backup.head(MAIN).unwrap(), Some(tip));
+    assert!(read(&store, tip) == expected);
+}
+/// What a writer lists is what it was given, whatever the names are.
+#[test]
+fn every_commit_keeps_its_name() {
+    let dir = Dir::new("names");
+    let (mut repo, tip) = begin(&dir);
+    let names = |repo: &Repository| -> BTreeSet<(String, Pin)> {
+        repo.branches().unwrap().into_iter().collect()
+    };
+    repo.branch("other", MAIN).unwrap();
+    let before = names(&repo);
+    compact_dense(&mut repo);
+    assert_eq!(names(&repo), before);
+    let store = repo.load(Verify::OnRead).unwrap();
+    assert_eq!(
+        repo.check_heads(&store, LIMIT).unwrap(),
+        Vec::<String>::new()
+    );
+    assert_eq!(repo.head("other").unwrap(), Some(tip));
+}

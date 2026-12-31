@@ -68,6 +68,8 @@ pub use merge::{merge, revert, Conflict, Merged};
 #[cfg(feature = "compute")]
 pub(crate) use record::Checked;
 pub use record::{Body, Record, Value};
+#[cfg(feature = "dense")]
+pub use repository::DamagedBlock;
 #[cfg(all(feature = "compute", feature = "sqlite"))]
 pub(crate) use repository::{heads, pages, seal, seen, sessions, soundness};
 #[cfg(feature = "sqlite")]

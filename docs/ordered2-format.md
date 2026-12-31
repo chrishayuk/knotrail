@@ -275,7 +275,7 @@ In four damaged files in which a page of parts was there twice, `load` with `Ver
 
 ### Features
 
-`knotrail_feature` names what a reader or writer has to understand. This version writes one row at most: `sessions`, version 1, need `write`, once a session is saved.
+`knotrail_feature` names what a reader or writer has to understand. This version writes `sessions`, version 1, need `write`, once a session is saved. With the experimental feature `dense` it can write `dense`, version 1, need `read`, see [the dense form of a pack](dense-format.md).
 
 | Column | Type | Content |
 |---|---|---|
@@ -345,7 +345,7 @@ A level holds at most 15 segments of 16 MiB, about 250 MB, since a longer one be
 |---|---|---|
 | `pin` | blob, primary key | Pin of the segment |
 | `length` | integer | Length of the file in bytes |
-| `objects` | integer | Number of its objects, the same as in its header |
+| `objects` | integer | Number of its objects, the same as in its header. [A dense pack](dense-format.md) has it at its end |
 
 The file is in the directory of the database, with all symbolic links to the database followed. Its name is that of the database, a dot, the first eight bytes of `copy` in lower-case hexadecimal, a dot, the pin in lower-case hexadecimal, and `.pack`:
 

@@ -307,7 +307,7 @@ fn check_whole(db: &Connection, files: &Files, lineage: &Pin) -> Result<(), Fail
     sessions::check(db)?;
     let mut store = Store::new();
     for pack in packs(db, files)? {
-        let attached = store.attach(fs::read(&pack.path)?, pack.pin, Verify::Now);
+        let attached = pack.attach_to(&mut store, fs::read(&pack.path)?, Verify::Now);
         attached.map_err(|e| at(InvalidData, format!("a pack is damaged ({e})"), &pack.path))?;
     }
     let mut listing = Listing::to_write(db)?;

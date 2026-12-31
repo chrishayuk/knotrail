@@ -69,6 +69,9 @@ pub enum Step {
     /// A commit, with a row in a table of the caller in the same transaction.
     Rows,
     Compact,
+    /// Into the dense form.
+    #[cfg(feature = "dense")]
+    CompactDense,
     Backup,
     /// Delete the packs that a compaction replaced, as its caller may.
     Sweep,
@@ -199,6 +202,10 @@ impl History {
             Step::Join => _ = repo.publish(SMALL, self.small.last().unwrap(), &[])?,
             Step::Rows => _ = repo.publish(MAIN, &sample.next, &[note])?,
             Step::Compact => _ = repo.compact(&repo.load(Verify::Now)?, &[], LIMIT)?,
+            #[cfg(feature = "dense")]
+            Step::CompactDense => {
+                _ = repo.compact_dense(&repo.load(Verify::Now)?, &[], LIMIT)?;
+            }
             Step::Backup => _ = repo.backup(&backup_in(dir))?,
             Step::Sweep => {
                 for path in repo.unreferenced()? {

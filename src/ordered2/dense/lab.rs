@@ -1,12 +1,11 @@
-//! The way in for measurements while no repository writes this form. It goes away when one
-//! does.
+//! The way in for measurements of single segments, without a repository.
 use super::{Dense, DenseWriter};
 use crate::{
     ordered2::{
         segment::{self, Verify},
         Failure,
     },
-    Error, Pin,
+    Pin,
 };
 use std::io::Write;
 
@@ -30,19 +29,19 @@ pub fn pack(
     Ok(writer.finish()?)
 }
 /// Check every object on so many threads. Returns how many there are.
-pub fn verify(bytes: &[u8], expected: Pin, threads: usize) -> Result<usize, Error> {
-    let dense = Dense::open(bytes, expected, Verify::OnRead)?;
+pub fn verify(bytes: &[u8], expected: Pin, threads: usize) -> Result<usize, Failure> {
+    let dense = Dense::open(bytes, expected)?;
     dense.verify(threads)?;
     Ok(dense.len())
 }
 /// Read objects by their identity.
-pub fn read(bytes: &[u8], expected: Pin, ids: &[Pin]) -> Result<Vec<Option<Vec<u8>>>, Error> {
-    let dense = Dense::open(bytes, expected, Verify::OnRead)?;
+pub fn read(bytes: &[u8], expected: Pin, ids: &[Pin]) -> Result<Vec<Option<Vec<u8>>>, Failure> {
+    let dense = Dense::open(bytes, expected)?;
     ids.iter().map(|id| dense.read(id)).collect()
 }
 /// Give every object to `each`, holding one block at a time.
-pub fn each(bytes: &[u8], expected: Pin, mut each: impl FnMut(Pin, &[u8])) -> Result<(), Error> {
-    let dense = Dense::open(bytes, expected, Verify::OnRead)?;
+pub fn each(bytes: &[u8], expected: Pin, mut each: impl FnMut(Pin, &[u8])) -> Result<(), Failure> {
+    let dense = Dense::open(bytes, expected)?;
     dense.each(|id, body| {
         each(id, &body);
         Ok(())

@@ -1,0 +1,326 @@
+//! Reading objects out of a segment, one block at a time.
+use super::{block, ENTRY, FOOT, MAGIC, NUMBER, PLACE};
+use crate::{
+    ordered2::{
+        segment::{self, Segment},
+        wire::{Reader, PIN},
+        Failure,
+    },
+    pin, Error, Pin,
+};
+use std::{
+    borrow::Cow,
+    cell::Cell,
+    num::NonZero,
+    sync::{
+        atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed},
+        Mutex, PoisonError,
+    },
+    thread,
+};
+
+/// Where the bytes of a segment are: in memory, mapped, or in a file that is read in parts.
+pub(crate) trait Bytes {
+    fn len(&self) -> usize;
+    /// Some of them. An error if they are not there or cannot be read.
+    fn read(&self, at: usize, len: usize) -> Result<Cow<'_, [u8]>, Failure>;
+}
+impl Bytes for &[u8] {
+    fn len(&self) -> usize {
+        <[u8]>::len(self)
+    }
+    fn read(&self, at: usize, len: usize) -> Result<Cow<'_, [u8]>, Failure> {
+        let end = at.checked_add(len).ok_or(Error::Invalid)?;
+        Ok(Cow::Borrowed(self.get(at..end).ok_or(Error::Invalid)?))
+    }
+}
+/// Numbers of objects and blocks and the beginning of the directory, from the last bytes of
+/// a segment of this length.
+pub(crate) fn measure(foot: &[u8], length: usize) -> Result<[usize; 3], Error> {
+    let mut r = Reader::new(foot);
+    let (objects, blocks) = (r.size()?, r.size()?);
+    let (start, end) = (r.size()?, r.size()?);
+    let size = objects.checked_mul(ENTRY);
+    let size = size.and_then(|n| n.checked_add(blocks.checked_mul(PLACE)?));
+    let size = size.and_then(|n| n.checked_add(FOOT)?.checked_add(start));
+    let is_right = r.rest() == MAGIC && start >= MAGIC.len() && size == Some(end);
+    (is_right && end == length)
+        .then_some([objects, blocks, start])
+        .ok_or(Error::Invalid)
+}
+fn word(bytes: &[u8]) -> Result<usize, Error> {
+    Reader::new(bytes).size()
+}
+
+/// A segment. Its objects are made again when they are asked for, and each is compared with
+/// its digest.
+pub(crate) struct Dense<B> {
+    bytes: B,
+    objects: usize,
+    blocks: usize,
+    /// Where the directory begins.
+    start: usize,
+}
+/// What became of an object of a block.
+pub(crate) type Read = Result<Vec<u8>, Error>;
+
+impl<B: Bytes> Dense<B> {
+    /// Read how large it is, and nothing else. **The directory was not compared with
+    /// anything then,** so an object can be hidden until [`Dense::check`] was asked. What is
+    /// read is right all the same.
+    pub fn new(bytes: B) -> Result<Self, Failure> {
+        let foot = bytes.len().checked_sub(FOOT).ok_or(Error::Invalid)?;
+        let [objects, blocks, start] = measure(&bytes.read(foot, FOOT)?, bytes.len())?;
+        Ok(Self {
+            bytes,
+            objects,
+            blocks,
+            start,
+        })
+    }
+    /// The same with the directory compared with the pin of the segment.
+    pub fn open(bytes: B, expected: Pin) -> Result<Self, Failure> {
+        let damaged = |failure| match failure {
+            // Without the directory that has the pin, nothing tells another format from damage.
+            Failure::Graph(_) => Error::Damaged.into(),
+            unread => unread,
+        };
+        let dense = Self::new(bytes).map_err(damaged)?;
+        dense.check(expected)?;
+        Ok(dense)
+    }
+    pub fn len(&self) -> usize {
+        self.objects
+    }
+    #[cfg(feature = "dense")]
+    pub fn bytes(&self) -> &B {
+        &self.bytes
+    }
+    /// Compare the directory with the pin of the segment, and see that a search in it finds
+    /// everything. This holds the whole directory in memory, if it is not there already.
+    pub fn check(&self, expected: Pin) -> Result<(), Failure> {
+        let all = self.bytes.read(self.start, self.bytes.len() - self.start)?;
+        let is_ours = *self.bytes.read(0, MAGIC.len())? == *MAGIC;
+        if !is_ours || pin(&all) != expected {
+            return Err(Error::Damaged.into());
+        }
+        let (pins, rest) = all.split_at(PIN * self.objects);
+        let (order, rest) = rest.split_at(NUMBER * self.objects);
+        let pins = pins.as_chunks::<PIN>().0;
+        // The digest covers it, so what follows refuses only what somebody made on purpose.
+        let mut last = None;
+        for number in order.as_chunks::<NUMBER>().0 {
+            let id = pins.get(u32::from_le_bytes(*number) as usize);
+            if id.is_none() || last >= id {
+                return Err(Error::Invalid.into());
+            }
+            last = id;
+        }
+        let mut before = None;
+        let places = rest[..PLACE * self.blocks].as_chunks::<PLACE>().0;
+        let places = places.iter().map(|place| {
+            let (first, at) = place.split_at(PLACE / 2);
+            Ok::<_, Error>((word(first)?, word(at)?))
+        });
+        for next in places.chain([Ok((self.objects, self.start))]) {
+            let next = next?;
+            let is_right = match before {
+                None => next == (0, MAGIC.len()),
+                Some((first, at)) => next.0 > first && next.1 > at,
+            };
+            if !is_right {
+                return Err(Error::Invalid.into());
+            }
+            before = Some(next);
+        }
+        Ok(())
+    }
+    /// The digests of some objects by number.
+    fn ids(&self, from: usize, to: usize) -> Result<Cow<'_, [u8]>, Failure> {
+        if from > to || to > self.objects {
+            return Err(Error::Invalid.into());
+        }
+        self.bytes.read(self.start + PIN * from, PIN * (to - from))
+    }
+    fn id(&self, number: usize) -> Result<Pin, Failure> {
+        let end = number.checked_add(1).ok_or(Error::Invalid)?;
+        let bytes = self.ids(number, end)?;
+        Ok(*bytes.first_chunk().ok_or(Error::Invalid)?)
+    }
+    /// Number of the object at a place in the order of digests.
+    fn ordered(&self, place: usize) -> Result<usize, Failure> {
+        let at = self.start + PIN * self.objects + NUMBER * place;
+        let bytes = self.bytes.read(at, NUMBER)?;
+        Ok(u32::from_le_bytes(*bytes.first_chunk().ok_or(Error::Invalid)?) as usize)
+    }
+    /// First object and position of a block. The one after the last ends everything.
+    fn block(&self, i: usize) -> Result<(usize, usize), Failure> {
+        if i == self.blocks {
+            return Ok((self.objects, self.start));
+        }
+        let at = self.start + ENTRY * self.objects + PLACE * i;
+        let bytes = self.bytes.read(at, PLACE)?;
+        let (first, at) = bytes.split_at(PLACE / 2);
+        Ok((word(first)?, word(at)?))
+    }
+    /// Give every object of a block to `each`, with its bytes if they have its digest. The
+    /// others are named as damaged.
+    pub fn read_block(
+        &self,
+        i: usize,
+        mut each: impl FnMut(Pin, Read) -> Result<(), Error>,
+    ) -> Result<(), Failure> {
+        let ((first, start), (next, end)) = (self.block(i)?, self.block(i + 1)?);
+        let ids = self.ids(first, next)?;
+        let (ids, len) = (ids.as_chunks::<PIN>().0, end.checked_sub(start));
+        let bytes = self.bytes.read(start, len.ok_or(Error::Invalid)?)?;
+        let unread = Cell::new(None);
+        let named = |n| match self.id(n) {
+            Ok(id) => Some(id),
+            Err(failure) => {
+                unread.set(Some(failure));
+                None
+            }
+        };
+        let (mut left, mut ended) = (ids.iter(), Ok(()));
+        let read = block::read(&bytes, &named, |bytes| {
+            let id = left.next().ok_or(Error::Damaged)?;
+            let is_right = pin(&bytes) == *id;
+            ended = each(*id, is_right.then_some(bytes).ok_or(Error::Damaged));
+            ended
+        });
+        ended?;
+        // What could not be read says nothing about the block.
+        if let Some(failure @ (Failure::Io(_) | Failure::Graph(Error::Unread))) = unread.take() {
+            return Err(failure);
+        }
+        // Whatever stopped it, the rest of the block is gone.
+        _ = read;
+        left.try_for_each(|id| each(*id, Err(Error::Damaged)))?;
+        Ok(())
+    }
+    /// The number of an object, or None if the directory does not list it.
+    pub fn find(&self, id: &Pin) -> Result<Option<usize>, Failure> {
+        let mut number = 0;
+        let found = segment::search(self.objects, id, |place| {
+            number = self.ordered(place)?;
+            // The search looks at the digest only.
+            Ok::<_, Failure>(segment::Entry {
+                pin: self.id(number)?,
+                offset: 0,
+                len: 0,
+            })
+        })?;
+        Ok(found.map(|_| number))
+    }
+    /// The block that has an object, and the number of the first one there.
+    pub fn block_of(&self, number: usize) -> Result<(usize, usize), Failure> {
+        let (mut low, mut first, mut high) = (0, 0, self.blocks);
+        while high - low > 1 {
+            let middle = low + (high - low) / 2;
+            match self.block(middle)?.0 {
+                begins if begins <= number => (low, first) = (middle, begins),
+                _ => high = middle,
+            }
+        }
+        Ok((low, first))
+    }
+    /// The bytes of an object, or None if the directory does not list it.
+    pub fn read(&self, id: &Pin) -> Result<Option<Vec<u8>>, Failure> {
+        let Some(number) = self.find(id)? else {
+            return Ok(None);
+        };
+        let mut found = None;
+        self.read_block(self.block_of(number)?.0, |is, bytes| {
+            if is == *id {
+                found = Some(bytes?);
+            }
+            Ok(())
+        })?;
+        Ok(Some(found.ok_or(Error::Damaged)?))
+    }
+    /// Every object in the order in which it was written. Only one block is held.
+    pub fn each(
+        &self,
+        mut each: impl FnMut(Pin, Vec<u8>) -> Result<(), Error>,
+    ) -> Result<(), Failure> {
+        (0..self.blocks).try_for_each(|i| self.read_block(i, |id, bytes| each(id, bytes?)))
+    }
+}
+/// As many threads as this machine runs at once.
+fn all_threads() -> usize {
+    thread::available_parallelism().map_or(1, NonZero::get)
+}
+impl<B: Bytes + Sync> Dense<B> {
+    /// Ask something of every block, on several threads. Blocks do not depend on each
+    /// other. The answers are in order, and so is the first refusal.
+    fn all<T: Send>(
+        &self,
+        threads: usize,
+        ask: impl Fn(usize) -> Result<T, Failure> + Sync,
+    ) -> Result<Vec<T>, Failure> {
+        /// Blocks that a thread takes at once.
+        const SHARE: usize = 64;
+        let (next, is_over) = (AtomicUsize::new(0), AtomicBool::new(false));
+        let done = Mutex::new(vec![]);
+        let work = || {
+            while !is_over.load(Relaxed) {
+                let from = next.fetch_add(SHARE, Relaxed);
+                if from >= self.blocks {
+                    return;
+                }
+                let part = (from..self.blocks.min(from + SHARE)).map(&ask);
+                let part = part.collect::<Result<Vec<_>, _>>();
+                if part.is_err() {
+                    // Everything before this one was given out already.
+                    is_over.store(true, Relaxed);
+                }
+                let mut done = done.lock().unwrap_or_else(PoisonError::into_inner);
+                done.push((from, part));
+            }
+        };
+        let others = threads.clamp(1, self.blocks.div_ceil(SHARE).max(1)) - 1;
+        thread::scope(|scope| {
+            (0..others).for_each(|_| _ = thread::Builder::new().spawn_scoped(scope, work));
+            work();
+        });
+        let mut done = done.into_inner().unwrap_or_else(PoisonError::into_inner);
+        done.sort_unstable_by_key(|(from, _)| *from);
+        let mut out = vec![];
+        for (_, part) in done {
+            out.extend(part?);
+        }
+        Ok(out)
+    }
+    /// Make every object again and compare its digest, on so many threads.
+    pub fn verify(&self, threads: usize) -> Result<(), Failure> {
+        let is_right = |i| self.read_block(i, |_, bytes| bytes.map(drop));
+        self.all(threads, is_right).map(drop)
+    }
+    /// Blocks with something that cannot be made again, and the objects that are gone.
+    pub fn damaged(&self) -> Result<Vec<(usize, Vec<Pin>)>, Failure> {
+        let gone = |i| {
+            let mut gone = vec![];
+            self.read_block(i, |id, bytes| {
+                gone.extend(bytes.is_err().then_some(id));
+                Ok(())
+            })
+            .map(|()| (i, gone))
+        };
+        let mut all = self.all(all_threads(), gone)?;
+        all.retain(|(_, gone)| !gone.is_empty());
+        Ok(all)
+    }
+    /// The same objects in a segment `KTSEG003`, each compared with its digest.
+    pub fn expand(&self) -> Result<Segment, Failure> {
+        let blocks = self.all(all_threads(), |i| {
+            let mut out = vec![];
+            self.read_block(i, |id, bytes| {
+                out.push((id, bytes?));
+                Ok(())
+            })?;
+            Ok(out)
+        })?;
+        Ok(Segment::seal(blocks.into_iter().flatten().collect()))
+    }
+}

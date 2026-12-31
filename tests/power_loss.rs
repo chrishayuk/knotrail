@@ -161,6 +161,16 @@ fn on_system(steps: &[Step]) -> History {
 const CREATE: [Step; 3] = [Step::Create, Step::Import, Step::Branch];
 /// The caller deletes the old packs as soon as it may.
 const COMPACT: [Step; 2] = [Step::Compact, Step::Sweep];
+/// Into the dense form, on from there and back.
+#[cfg(feature = "dense")]
+const DENSE: [Step; 6] = [
+    Step::CompactDense,
+    Step::Sweep,
+    Step::Next,
+    Step::Backup,
+    Step::Compact,
+    Step::Sweep,
+];
 /// The log is moved to the database twice, begun anew over the old one, removed
 /// and made again.
 const LIFE: [Step; 11] = [
@@ -208,6 +218,24 @@ fn a_store_that_closes_the_database_last_loses_nothing() {
 #[ignore = "by hand, before a release"]
 fn a_compaction_loses_nothing() {
     keeps_all(&on_device(&COMPACT), SOME);
+}
+#[cfg(feature = "dense")]
+#[test]
+#[ignore = "by hand, before a release"]
+fn a_dense_compaction_loses_nothing() {
+    keeps_all(&on_device(&DENSE), SOME);
+    try_all(
+        &on_system(&DENSE),
+        Device::KeepsSynced,
+        Promise::KeepsAll,
+        SOME,
+    );
+    try_all(
+        &on_system(&DENSE),
+        Device::HasCache,
+        Promise::MayGoBack,
+        SOME,
+    );
 }
 #[test]
 #[ignore = "by hand, before a release"]

@@ -3,6 +3,8 @@
 //!
 //! A segment in the database is kept in parts of one size, so its middle can be
 //! read without what comes before. A pack is read at a position of its file.
+#[cfg(feature = "dense")]
+use super::dense::{is_dense, DensePack};
 use super::{
     files::{unread, Files},
     levels::JOINED,
@@ -44,6 +46,9 @@ enum Bytes {
     /// The first part, and the one after the last.
     Parts(i64, i64),
     Pack(File),
+    /// A pack in the experimental form, which reads its own directory.
+    #[cfg(feature = "dense")]
+    Dense(Box<DensePack>),
 }
 /// One segment and what was read of its directory.
 pub(super) struct Held {
@@ -110,6 +115,13 @@ impl Held {
             .and_then(|n| n.checked_add(HEADER));
         start.filter(|n| *n <= self.length).ok_or(Error::Invalid)
     }
+    #[cfg(feature = "dense")]
+    fn dense(&mut self) -> Option<&mut DensePack> {
+        match &mut self.bytes {
+            Bytes::Dense(pack) => Some(pack),
+            _ => None,
+        }
+    }
     fn load(&self, db: &Connection, window: usize) -> Result<Vec<u8>, Failure> {
         let at = window * PART;
         let len = self.length.saturating_sub(at).min(PART);
@@ -127,6 +139,9 @@ impl Held {
                 file.read_exact(&mut bytes)?;
                 bytes
             }
+            // It has no windows of this kind.
+            #[cfg(feature = "dense")]
+            Bytes::Dense(_) => return Err(Error::Invalid.into()),
         };
         (found.len() == len)
             .then_some(found)
@@ -134,6 +149,10 @@ impl Held {
     }
     /// How many windows its directory has.
     fn windows(&self) -> usize {
+        #[cfg(feature = "dense")]
+        if let Bytes::Dense(pack) = &self.bytes {
+            return pack.windows();
+        }
         self.objects.saturating_mul(ENTRY).div_ceil(PART)
     }
     /// Keep no more windows than this, the last ones that were read.
@@ -185,6 +204,11 @@ impl Held {
     /// See once that the segment begins as its row says. If not, nothing of it stays, since
     /// somebody may repair it.
     fn look(&mut self, db: &Connection) -> Result<(), Failure> {
+        // Opening one did that.
+        #[cfg(feature = "dense")]
+        if self.dense().is_some() {
+            return Ok(());
+        }
         if !self.is_measured {
             let head = self.range(db, 0, HEADER)?;
             self.begins(&head).inspect_err(|_| self.forget())?;
@@ -223,6 +247,16 @@ impl Held {
         Ok(self.begins(&head)?)
     }
     fn find(&mut self, db: &Connection, id: &Pin) -> Result<Option<Entry>, Failure> {
+        #[cfg(feature = "dense")]
+        if let Some(pack) = self.dense() {
+            // Only its block says how long it is, see [`Held::length`].
+            let entry = |number| Entry {
+                pin: *id,
+                offset: number,
+                len: 0,
+            };
+            return Ok(pack.find(id)?.map(entry));
+        }
         self.look(db)?;
         let found = segment::search(self.objects, id, |i| {
             let bytes = self.range(db, HEADER + ENTRY * i, ENTRY)?;
@@ -234,6 +268,17 @@ impl Held {
     /// through once.
     #[cfg(feature = "compute")]
     fn cross_out(&mut self, db: &Connection, ids: &mut Vec<Pin>) -> Result<(), Failure> {
+        #[cfg(feature = "dense")]
+        if let Some(pack) = self.dense() {
+            let mut left = vec![];
+            for id in ids.iter() {
+                if pack.find(id)?.is_none() {
+                    left.push(*id);
+                }
+            }
+            *ids = left;
+            return Ok(());
+        }
         self.look(db)?;
         let (mut from, mut left) = ((0, 0), Vec::with_capacity(ids.len()));
         for id in ids.iter() {
@@ -259,13 +304,38 @@ impl Held {
     /// Read it again next time. Somebody may have repaired what was damaged. The digests
     /// of the windows stay, since they are those of the directory that the pin names.
     fn forget(&mut self) {
+        #[cfg(feature = "dense")]
+        if let Some(pack) = self.dense() {
+            pack.forget();
+        }
         self.directory.clear();
         self.order.clear();
         self.last = None;
         self.is_measured = false;
     }
+    /// How long an object is that was found here.
+    pub fn length(&mut self, _db: &Connection, entry: &Entry) -> Result<usize, Failure> {
+        #[cfg(feature = "dense")]
+        if self.dense().is_some() {
+            return Ok(self.body(_db, entry)?.len());
+        }
+        Ok(entry.len)
+    }
+    /// Whether the whole directory was compared with the pin.
+    fn is_checked(&self) -> bool {
+        match &self.bytes {
+            #[cfg(feature = "dense")]
+            Bytes::Dense(pack) => pack.is_checked(),
+            _ => !self.checked.is_empty(),
+        }
+    }
     /// An object, compared with its digest.
     pub fn body(&mut self, db: &Connection, entry: &Entry) -> Result<Vec<u8>, Failure> {
+        #[cfg(feature = "dense")]
+        if let Some(pack) = self.dense() {
+            let body = pack.body(&entry.pin, entry.offset);
+            return body.inspect_err(|_| self.forget());
+        }
         // The entry can come from a damaged directory too.
         let body = self.range(db, entry.offset, entry.len);
         let body = body.inspect_err(|_| self.forget())?;
@@ -293,6 +363,10 @@ impl Held {
     /// Compare the whole directory with the pin of the segment, one window after the other,
     /// and note the digest of each. As [`Held::entries`], and nothing of it stays.
     fn compare(&mut self, db: &Connection) -> Result<(), Failure> {
+        #[cfg(feature = "dense")]
+        if let Some(pack) = self.dense() {
+            return pack.check();
+        }
         let start = self.start()?;
         self.measure(db)?;
         let mut whole = Sha256::new();
@@ -331,7 +405,7 @@ impl Held {
     pub fn parts(&self) -> Option<(i64, i64)> {
         match self.bytes {
             Bytes::Parts(first, end) => Some((first, end)),
-            Bytes::Pack(_) => None,
+            _ => None,
         }
     }
 }
@@ -421,11 +495,23 @@ impl Listing {
                 _ => {
                     pack.check()?;
                     let file = File::open(&pack.path).map_err(|e| unread(&e, &pack.path))?;
+                    #[cfg(feature = "dense")]
+                    let mut file = file;
                     let sizes = [pack.length, pack.objects].map(i64::try_from);
                     let [Ok(length), Ok(objects)] = sizes else {
                         return Err(Error::Invalid.into());
                     };
-                    Held::new(None, pack.pin, (length, objects), Bytes::Pack(file))?
+                    #[cfg(feature = "dense")]
+                    let bytes = match is_dense(&mut file).map_err(|e| unread(&e, &pack.path))? {
+                        true => {
+                            super::dense::expect(db)?;
+                            Bytes::Dense(Box::new(DensePack::open(file, &pack, WINDOWS)?))
+                        }
+                        false => Bytes::Pack(file),
+                    };
+                    #[cfg(not(feature = "dense"))]
+                    let bytes = Bytes::Pack(file);
+                    Held::new(None, pack.pin, (length, objects), bytes)?
                 }
             });
         }
@@ -448,6 +534,11 @@ impl Listing {
                 None => usize::MAX,
             };
             held.let_go(held.most);
+            #[cfg(feature = "dense")]
+            {
+                let most = held.most;
+                held.dense().into_iter().for_each(|pack| pack.hold(most));
+            }
         }
     }
     /// Those in the database, the newest first.
@@ -613,7 +704,7 @@ impl Listing {
             if let Some(found) = self.find(db, id)? {
                 return Ok(Some(found));
             }
-            let is_new = |held: &&mut Held| held.checked.is_empty();
+            let is_new = |held: &&mut Held| !held.is_checked();
             let mut are_checked = true;
             for held in self.0.iter_mut().filter(is_new) {
                 held.compare(db)?;
