@@ -2,6 +2,7 @@
 use super::{
     failure::Failure,
     outside::Outside,
+    schema::{Derived, Map},
     segment::{self, Entry, Mounted, Segment, Verify},
 };
 use crate::{pin, Error, Pin};
@@ -93,6 +94,8 @@ pub struct Store<'b> {
     outside: Option<Outside>,
     /// See [`Store::aside`].
     behind: Option<&'b Store<'b>>,
+    /// Indexes that its repository leaves out.
+    lacks: Vec<Derived>,
 }
 impl fmt::Debug for Store<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -306,7 +309,7 @@ impl<'b> Store<'b> {
         (objects, attached + mounted + more)
     }
     /// The length of an object, or None if it is not found. A damaged directory can hide it.
-    fn length(&self, id: &Pin) -> Result<Option<usize>, Error> {
+    pub(crate) fn length(&self, id: &Pin) -> Result<Option<usize>, Error> {
         if let Some((_, entry)) = self.index.get(id) {
             return Ok(Some(entry.len));
         }
@@ -408,6 +411,23 @@ impl Objects for Store<'_> {
     }
 }
 impl Store<'_> {
+    /// Say which indexes need not be there.
+    #[cfg(feature = "dense")]
+    pub(crate) fn leave_out(&mut self, lacks: Vec<Derived>) {
+        self.lacks = lacks;
+    }
+    /// Whether this map can be absent although nothing is wrong.
+    pub(crate) fn may_lack(&self, map: Map) -> bool {
+        self.lacks.iter().any(|derived| derived.map() == map)
+            || self.behind.is_some_and(|behind| behind.may_lack(map))
+    }
+    /// Tell an index that was left out from an object that is lost.
+    pub(crate) fn explain<T>(&self, map: Map, read: Result<T, Error>) -> Result<T, Error> {
+        match read {
+            Err(Error::Incomplete) if self.may_lack(map) => Err(Error::Unindexed),
+            read => read,
+        }
+    }
     /// The bytes of some objects, each with its own outcome. What has to be read from
     /// outside is not kept.
     pub(crate) fn once(&self, ids: &[Pin]) -> Vec<Result<Cow<'_, [u8]>, Error>> {

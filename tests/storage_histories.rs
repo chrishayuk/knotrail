@@ -362,6 +362,8 @@ impl World {
                     self.count("compact dense");
                     return;
                 }
+                #[cfg(feature = "dense")]
+                self.leave_indexes_out();
                 self.repo.compact(&self.store, &[], LIMIT).unwrap();
                 self.count("compact");
             }
@@ -382,6 +384,26 @@ impl World {
                 self.count("reload");
             }
         }
+    }
+    /// Every graph is the same without its indexes, and has the same ones afterwards.
+    #[cfg(feature = "dense")]
+    fn leave_indexes_out(&mut self) {
+        for derived in Derived::ALL {
+            self.repo.drop_index(derived).unwrap();
+        }
+        let without = self.repo.load(Verify::OnRead).unwrap();
+        for tip in self.model.heads.values() {
+            audit(&without, *tip).unwrap();
+        }
+        for derived in Derived::ALL {
+            self.repo.build_index(derived, LIMIT).unwrap();
+        }
+        assert_eq!(self.repo.without().unwrap(), []);
+        self.store = self.repo.load(Verify::OnRead).unwrap();
+        for tip in self.model.heads.values() {
+            verify_history(&self.store, *tip, LIMIT).unwrap();
+        }
+        self.count("reindex");
     }
     /// A commit whose parent is no longer the head is refused.
     fn publish_late(&mut self, branch: String, head: Pin) {

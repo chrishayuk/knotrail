@@ -40,9 +40,9 @@ mod writer;
 pub(crate) use reader::Dense;
 #[cfg(feature = "dense")]
 pub(crate) use reader::{measure, Bytes};
-#[cfg(feature = "dense")]
-pub(crate) use writer::level;
 pub(crate) use writer::DenseWriter;
+#[cfg(feature = "dense")]
+pub(crate) use writer::{level, map_of};
 
 use super::wire::{PIN, WORD};
 

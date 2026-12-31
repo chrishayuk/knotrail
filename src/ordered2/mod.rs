@@ -74,6 +74,8 @@ pub use repository::DamagedBlock;
 pub(crate) use repository::{heads, pages, seal, seen, sessions, soundness};
 #[cfg(feature = "sqlite")]
 pub use repository::{Durability, Note, Pack, Recognised, Recovered, Repository, UnfitCheckpoint};
+#[cfg(feature = "dense")]
+pub use schema::Derived;
 #[cfg(feature = "query")]
 pub(crate) use schema::{node_key, slot_key, use_key, Map};
 pub use segment::{Segment, Verify};

@@ -81,9 +81,16 @@ fn dense_pack(repo: &Repository) -> Pack {
     assert_eq!(packs.len(), 1);
     packs.remove(0)
 }
-fn compact_dense(repo: &mut Repository) -> Pack {
+/// The pack of the graphs comes first, then one for each index.
+fn compact_dense(repo: &mut Repository) -> Vec<Pack> {
     let store = repo.load(Verify::OnRead).unwrap();
-    repo.compact_dense(&store, &[], LIMIT).unwrap()
+    let packs = repo.compact_dense(&store, &[], LIMIT).unwrap();
+    assert_eq!(packs.len(), 3);
+    packs
+}
+fn sum(packs: &[Pack]) -> (u64, u64) {
+    let add = |sum: (u64, u64), p: &Pack| (sum.0 + p.length, sum.1 + p.objects);
+    packs.iter().fold((0, 0), add)
 }
 fn has_feature(file: &Path) -> bool {
     let db = rusqlite::Connection::open(file).unwrap();
@@ -100,15 +107,10 @@ fn everything_is_the_same_in_every_way_of_reading_it() {
         .compact(&repo.load(Verify::Now).unwrap(), &[], LIMIT)
         .unwrap();
     assert!(!has_feature(&dir.file()));
-    let dense = compact_dense(&mut repo);
+    let (length, objects) = sum(&compact_dense(&mut repo));
     assert!(has_feature(&dir.file()));
-    assert_eq!(dense.objects, usual.objects);
-    assert!(
-        dense.length * 3 < usual.length * 2,
-        "{} {}",
-        dense.length,
-        usual.length
-    );
+    assert_eq!(objects, usual.objects);
+    assert!(length * 3 < usual.length * 2, "{length} {}", usual.length);
     for _ in 0..2 {
         let stores = [
             repo.load(Verify::Now).unwrap(),
@@ -159,11 +161,13 @@ fn later_commits_and_a_backup_stand_on_it() {
     assert!(has_feature(&dir.0.join("copy")));
     assert!(read(&copy.load(Verify::OnRead).unwrap(), tip) == expected);
     // Once more, with what was written since.
-    let old = dense_pack(&repo);
+    let old: Vec<_> = repo.packs().unwrap().into_iter().map(|p| p.path).collect();
     let new = compact_dense(&mut repo);
-    assert_eq!(repo.unreferenced().unwrap(), [old.path]);
+    let left = repo.unreferenced().unwrap();
+    // An index that did not change is the same file.
+    assert!(!left.is_empty() && left.iter().all(|path| old.contains(path)));
     assert!(read(&repo.load(Verify::OnRead).unwrap(), tip) == expected);
-    assert_eq!(dense_pack(&repo), new);
+    assert!(new.iter().all(|pack| repo.packs().unwrap().contains(pack)));
 }
 /// Damage is noticed before anything of it is used, it is named, and it takes one block. A
 /// backup has everything under the same identities.
@@ -171,7 +175,7 @@ fn later_commits_and_a_backup_stand_on_it() {
 fn damage_is_named_and_stays_where_it_is() {
     let dir = Dir::new("damage");
     let (mut repo, tip) = begin(&dir);
-    let pack = compact_dense(&mut repo);
+    let pack = compact_dense(&mut repo).remove(0);
     let expected = read(&repo.load(Verify::Now).unwrap(), tip);
     let backup = repo.backup(&dir.0.join("backup")).unwrap();
     assert_eq!(repo.damaged_blocks().unwrap(), []);
@@ -296,7 +300,7 @@ fn threads_read_the_same_while_packs_come_and_go() {
             let all = repo.load(Verify::Now).unwrap();
             match is_dense {
                 true => repo.compact_dense(&all, &[], LIMIT).unwrap(),
-                false => repo.compact(&all, &[], LIMIT).unwrap(),
+                false => vec![repo.compact(&all, &[], LIMIT).unwrap()],
             };
             for old in repo.unreferenced().unwrap() {
                 // Windows keeps a file that somebody reads.
@@ -337,10 +341,17 @@ fn an_import_is_what_a_load_of_the_same_rows_gives() {
     let store = repo.load(Verify::OnRead).unwrap();
     assert!(read(&store, tip) == expected);
     audit(&store, tip).unwrap();
-    // Both ways make a pack of the same objects and of nearly the same size.
+    assert_eq!(repo.without().unwrap(), Derived::ALL);
+    for derived in Derived::ALL {
+        repo.build_index(derived, LIMIT).unwrap();
+    }
+    let built = sum(&repo.packs().unwrap());
+    // Both ways make packs of the same objects and of nearly the same size.
     let compacted = compact_dense(&mut repo);
-    assert_eq!(compacted.objects, direct.objects);
-    assert!(direct.length * 100 < compacted.length * 103, "{direct:?}");
+    assert_eq!(compacted[0].objects, direct.objects);
+    assert_eq!(sum(&compacted).1, built.1);
+    assert!(built.0 * 100 < sum(&compacted).0 * 103);
+    let store = repo.load(Verify::OnRead).unwrap();
     // The graph can be changed and read as always.
     let next = commit(&store, &[tip], &[node(9, 90)]).unwrap();
     repo.publish(MAIN, &next, &[]).unwrap();
@@ -407,7 +418,7 @@ fn a_large_commit_is_dense_where_others_are() {
     let next = commit(&store, &[tip], &edits).unwrap();
     repo.publish_packed(MAIN, &next, &[]).unwrap();
     let packs = repo.packs().unwrap();
-    assert_eq!(packs.len(), 2);
+    assert_eq!(packs.len(), 4);
     for pack in &packs {
         assert!(fs::read(&pack.path).unwrap().starts_with(DENSE));
     }
@@ -423,4 +434,161 @@ fn a_large_commit_is_dense_where_others_are() {
     let next = commit(&store, &[tip], &edits).unwrap();
     repo.publish_packed(MAIN, &next, &[]).unwrap();
     assert!(!has_feature(&other.file()));
+}
+/// What the indexes say: consumers of every occurrence, and where each use is.
+fn indexed(store: &Store<'_>, tip: Pin) -> String {
+    let g = Graph::open(store, tip).unwrap();
+    let mut out = String::new();
+    for id in 1..=NODES {
+        out += &format!("{:?}\n", g.incoming(id).unwrap());
+        for used in g.row(id).unwrap().uses() {
+            out += &format!("{:?}\n", g.edge(used.id).unwrap());
+        }
+    }
+    out
+}
+/// Every commit with changes of uses, on two branches: from the last of [`begin`] on.
+fn go_on(repo: &mut Repository, tip: Pin) -> Vec<Pin> {
+    let mut store = repo.load(Verify::Now).unwrap();
+    let mut tips = vec![tip];
+    let another = |id: Id, target| {
+        let Edit::SetRow(_, mut uses) = row(id) else {
+            unreachable!()
+        };
+        uses[0].target = target;
+        Edit::SetRow(id, uses)
+    };
+    for edits in [
+        vec![another(5, 9)],
+        vec![Edit::SetRow(7, vec![]), another(11, 7)],
+        vec![another(6, 10), Edit::RemoveEdge(1_001 * 4)],
+    ] {
+        let next = commit(&store, &[tips[tips.len() - 1]], &edits).unwrap();
+        repo.publish(MAIN, &next, &[]).unwrap();
+        tips.push(next.admit(&mut store).unwrap());
+    }
+    repo.branch_at("other", tips[1], &store).unwrap();
+    let next = commit(&store, &[tips[1]], &[another(9, 1)]).unwrap();
+    repo.publish("other", &next, &[]).unwrap();
+    tips.push(next.pin());
+    tips
+}
+#[test]
+fn an_index_goes_and_comes_back_the_same() {
+    let dir = Dir::new("derived");
+    let (mut repo, tip) = begin(&dir);
+    let tips = go_on(&mut repo, tip);
+    let before: Vec<_> = compact_dense(&mut repo);
+    let whole = repo.load(Verify::Now).unwrap();
+    let expected: Vec<_> = tips.iter().map(|t| read(&whole, *t)).collect();
+    let said: Vec<_> = tips.iter().map(|t| indexed(&whole, *t)).collect();
+    for gone in [&Derived::ALL[..], &Derived::ALL[..1], &Derived::ALL[1..]] {
+        for derived in gone {
+            assert_eq!(repo.drop_index(*derived).unwrap().len(), 1);
+        }
+        assert_eq!(repo.without().unwrap(), gone);
+        for path in repo.unreferenced().unwrap() {
+            fs::remove_file(path).unwrap();
+        }
+        let has = |derived| !gone.contains(&derived);
+        let mapped = repo.load_mapped(fs::read).unwrap();
+        let backup = dir.0.join(format!("backup-{gone:?}"));
+        let backup = repo.backup(&backup).unwrap();
+        for store in [
+            repo.load(Verify::Now).unwrap(),
+            repo.load(Verify::OnRead).unwrap(),
+            mapped,
+            backup.load(Verify::OnRead).unwrap(),
+        ] {
+            let g = Graph::open(&store, tip).unwrap();
+            let same = Graph::open(&whole, tip).unwrap();
+            assert_eq!(g.nodes(), same.nodes());
+            for t in &tips {
+                assert_eq!(audit(&store, *t), audit(&whole, *t));
+            }
+            // It is said that an index is missing, and never that something is not there.
+            match has(Derived::Incoming) {
+                true => assert_eq!(g.incoming(3), same.incoming(3)),
+                false => assert_eq!(g.incoming(3), Err(Error::Unindexed)),
+            }
+            match has(Derived::Owners) {
+                true => assert_eq!(g.edge(5 * 4), same.edge(5 * 4)),
+                false => assert_eq!(g.edge(5 * 4), Err(Error::Unindexed)),
+            }
+            let edit = [Edit::SetRow(5, vec![])];
+            let refused = commit(&store, &[tip], &edit);
+            assert!(matches!(refused, Err(Error::Unindexed)), "{gone:?}");
+            // Occurrences alone need no index, and the commit is the same.
+            let edit = [node(11, 5)];
+            let [new, old] = [&store, &whole].map(|s| commit(s, &[tip], &edit).unwrap().pin());
+            assert_eq!(new, old);
+            // A program that knows no index to be left out could not read this.
+            let refused = repo.compact(&store, &[], LIMIT);
+            assert!(matches!(refused, Err(Failure::Graph(Error::Unindexed))));
+        }
+        for derived in gone {
+            repo.build_index(*derived, LIMIT).unwrap();
+        }
+        assert_eq!(repo.without().unwrap(), []);
+        for (n, t) in tips.iter().enumerate() {
+            let store = repo.load(Verify::OnRead).unwrap();
+            assert!(read(&store, *t) == expected[n] && indexed(&store, *t) == said[n]);
+        }
+        // The same packs again, whatever was built in which order.
+        let after = compact_dense(&mut repo);
+        assert_eq!(after, before);
+    }
+}
+#[test]
+fn damage_to_an_index_costs_only_the_index() {
+    let dir = Dir::new("index-damage");
+    let (mut repo, tip) = begin(&dir);
+    let packs = compact_dense(&mut repo);
+    let whole = repo.load(Verify::Now).unwrap();
+    let (expected, said) = (read(&whole, tip), indexed(&whole, tip));
+    let mut bytes = fs::read(&packs[1].path).unwrap();
+    bytes[100] ^= 1;
+    fs::write(&packs[1].path, &bytes).unwrap();
+    assert_eq!(repo.damaged_blocks().unwrap().len(), 1);
+    assert!(repo.load(Verify::Now).is_err());
+    let dropped = repo.drop_index(Derived::Incoming).unwrap();
+    assert_eq!(dropped, packs[1..2]);
+    fs::remove_file(&packs[1].path).unwrap();
+    repo.build_index(Derived::Incoming, LIMIT).unwrap();
+    let store = repo.load(Verify::Now).unwrap();
+    assert!(read(&store, tip) == expected && indexed(&store, tip) == said);
+    // An index of another graph is not taken for the right one.
+    assert!(repo
+        .build_index(Derived::Incoming, LIMIT)
+        .unwrap()
+        .is_empty());
+}
+/// Commits go on while an index is left out, and those are indexed as well.
+#[test]
+fn later_commits_are_indexed_too() {
+    let dir = Dir::new("later-index");
+    let (mut repo, tip) = begin(&dir);
+    compact_dense(&mut repo);
+    repo.drop_index(Derived::Incoming).unwrap();
+    repo.drop_index(Derived::Owners).unwrap();
+    let store = repo.load(Verify::OnRead).unwrap();
+    let put = commit(&store, &[tip], &[node(1, 77), node(NODES + 1, 1)]).unwrap();
+    repo.publish(MAIN, &put, &[]).unwrap();
+    // It stays left out in a compaction.
+    let store = repo.load(Verify::OnRead).unwrap();
+    assert_eq!(repo.compact_dense(&store, &[], LIMIT).unwrap().len(), 1);
+    assert_eq!(repo.without().unwrap(), Derived::ALL);
+    for derived in Derived::ALL {
+        repo.build_index(derived, LIMIT).unwrap();
+    }
+    let mut store = repo.load(Verify::OnRead).unwrap();
+    let next = commit(&store, &[put.pin()], &[row(1), Edit::RemoveEdge(5 * 4)]).unwrap();
+    repo.publish(MAIN, &next, &[]).unwrap();
+    let last = next.admit(&mut store).unwrap();
+    let store = repo.load(Verify::Now).unwrap();
+    assert_eq!(verify_history(&store, last, LIMIT).unwrap(), 5);
+    indexed(&store, last);
+    let usual = repo.compact(&store, &[], LIMIT).unwrap();
+    assert!(!fs::read(usual.path).unwrap().starts_with(DENSE));
+    assert!(!has_feature(&dir.file()));
 }

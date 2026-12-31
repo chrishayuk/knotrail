@@ -60,6 +60,10 @@ const KNOWN: &[(&str, i64)] = &[
     (SESSIONS, 1),
     #[cfg(feature = "dense")]
     (super::dense::DENSE, super::dense::VERSION),
+    #[cfg(feature = "dense")]
+    (super::derived::NO_INCOMING, super::derived::VERSION),
+    #[cfg(feature = "dense")]
+    (super::derived::NO_OWNERS, super::derived::VERSION),
 ];
 /// Saved sessions name commits that a compaction has to keep.
 pub(super) const SESSIONS: &str = "sessions";

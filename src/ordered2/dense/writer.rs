@@ -163,6 +163,11 @@ impl<W: Write> DenseWriter<W> {
         Ok((pin(&directory), end))
     }
 }
+/// The map that a chunk is a part of. None for anything else.
+#[cfg(feature = "dense")]
+pub(crate) fn map_of(bytes: &[u8]) -> Option<Map> {
+    block::place(bytes).map(|(map, _)| map)
+}
 /// How far above the leaves of its map an object is: 0 for a leaf and for whatever is no
 /// chunk. Those with a lower number come first, see [`DenseWriter::put`].
 #[cfg(feature = "dense")]

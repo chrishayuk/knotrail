@@ -16,6 +16,8 @@ use crate::{Error, Pin};
 /// and require the same state identity. This checks references, slot order,
 /// both derived indexes and the canonical shape of every map. Returns the
 /// number of occurrences and uses.
+///
+/// An index that the repository leaves out has the right root all the same.
 pub fn audit(store: &Store<'_>, commit: Pin) -> Result<(u64, u64), Error> {
     let g = Graph::open(store, commit)?;
     let (mut graph, mut sink) = (Assembler::new(), Digests);
@@ -29,14 +31,20 @@ pub fn audit(store: &Store<'_>, commit: Pin) -> Result<(u64, u64), Error> {
         return Err(Error::Invalid);
     }
     // Reconstruction proves both index roots. Reading proves their bodies
-    // are present.
+    // are present, unless one is left out.
     for map in [Map::Reverse, Map::Edges] {
-        g.scan(map, &START, |_, _| Ok(true))?;
+        match g.scan(map, &START, |_, _| Ok(true)) {
+            Err(Error::Unindexed) => {}
+            read => read?,
+        }
     }
     g.counts()
 }
 /// Audit every ancestor and replay its recorded changes on its first parent.
 /// Returns the number of commits. The caller supplies a trusted tip.
+///
+/// If an index is left out, a change of uses cannot be replayed, and this is refused as
+/// [`Error::Unindexed`].
 pub fn verify_history(store: &Store<'_>, tip: Pin, limit: usize) -> Result<usize, Error> {
     let commits = ancestry(store, &[tip], limit)?;
     for (pin, header) in &commits {

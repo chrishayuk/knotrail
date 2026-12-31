@@ -2,6 +2,7 @@
 use super::{block, ENTRY, FOOT, MAGIC, NUMBER, PLACE};
 use crate::{
     ordered2::{
+        schema::Map,
         segment::{self, Segment},
         wire::{Reader, PIN},
         Failure,
@@ -226,6 +227,27 @@ impl<B: Bytes> Dense<B> {
             })
         })?;
         Ok(found.map(|_| number))
+    }
+    /// Whether every object is a chunk of this map.
+    #[cfg(feature = "dense")]
+    pub fn holds_only(&self, map: Map) -> Result<bool, Failure> {
+        for block in 0..self.blocks {
+            let at = self.block(block)?.1;
+            // A block of chunks says which map it is of.
+            if *self.bytes.read(at, 2)? == [block::form::CHUNKS, map.shape().tag] {
+                continue;
+            }
+            let mut is_only = true;
+            self.read_block(block, |_, bytes| {
+                is_only &=
+                    bytes.is_ok_and(|bytes| block::place(&bytes).is_some_and(|(is, _)| is == map));
+                Ok(())
+            })?;
+            if !is_only {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
     /// The block that has an object, and the number of the first one there.
     pub fn block_of(&self, number: usize) -> Result<(usize, usize), Failure> {

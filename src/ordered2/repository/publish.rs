@@ -13,6 +13,8 @@ use super::{
     shelf::Shelf,
     sql, Note, Pack, Repository,
 };
+#[cfg(feature = "dense")]
+use crate::ordered2::schema::Derived;
 use crate::{
     database::{sibling, LOG_FILE},
     ordered2::{
@@ -667,6 +669,9 @@ impl Repository {
     /// [`Damage::Segments`]. If only the order of rows or an index is wrong,
     /// [`Self::recover`] is a way out.
     ///
+    /// If an index was left out (feature `dense`), this is refused as
+    /// [`Error::Unindexed`]. Build it first.
+    ///
     /// The index that a saved session opens with is kept, unless it is lost or damaged. If
     /// it could not be read just then, this is refused as [`Error::Unread`] and writes
     /// nothing. Try again.
@@ -676,7 +681,8 @@ impl Repository {
         roots: &[Pin],
         limit: usize,
     ) -> Result<Pack, Failure> {
-        self.compact_as(store, roots, limit, false)
+        let mut packs = self.compact_as(store, roots, limit, false)?;
+        Ok(packs.remove(0))
     }
     pub(super) fn compact_as(
         &mut self,
@@ -684,7 +690,7 @@ impl Repository {
         roots: &[Pin],
         limit: usize,
         is_dense: bool,
-    ) -> Result<Pack, Failure> {
+    ) -> Result<Vec<Pack>, Failure> {
         self.compact_with(store, (limit, is_dense), |db| {
             let mut all = roots.to_vec();
             all.extend(saved(db)?);
@@ -711,7 +717,7 @@ impl Repository {
         store: &Store<'_>,
         (limit, is_dense): (usize, bool),
         mut roots: impl FnMut(&Connection) -> Result<Vec<Pin>, Failure>,
-    ) -> Result<Pack, Failure> {
+    ) -> Result<Vec<Pack>, Failure> {
         let mut named = |db: &Connection| -> Result<Vec<Pin>, Failure> {
             let tips = heads::all(db)?.into_iter().map(|(_, tip, _)| tip);
             Ok(tips.chain(roots(db)?).collect())
@@ -732,16 +738,43 @@ impl Repository {
                 _ => failure,
             })?
         };
+        #[cfg(feature = "dense")]
+        let without: Vec<_> = Derived::ALL
+            .into_iter()
+            .filter(|derived| store.may_lack(derived.map()))
+            .collect();
+        #[cfg(feature = "dense")]
+        if !is_dense && !without.is_empty() {
+            // Nobody else could read it.
+            return Err(Error::Unindexed.into());
+        }
         let mut walk = Walk::default();
+        #[cfg(feature = "dense")]
+        walk.without.clone_from(&without);
         let order = walk.add(store, &tips, limit)?;
         let mut made = vec![];
-        let pack = (self.files).install(&mut made, |out| {
-            #[cfg(feature = "dense")]
-            if is_dense {
-                return store.pack_dense(&order, out);
+        let mut packed = vec![];
+        #[cfg(feature = "dense")]
+        if is_dense {
+            // Each index has a pack of its own, so that it can go.
+            for part in [None].into_iter().chain(Derived::ALL.map(Some)) {
+                if part.is_some_and(|derived| without.contains(&derived)) {
+                    continue;
+                }
+                let order = order.of(part);
+                let pack = (self.files).install(&mut made, |out| store.pack_dense(&order, out));
+                match pack {
+                    Ok(pack) => packed.push(pack),
+                    Err(e) => {
+                        self.discard(&made);
+                        return Err(e);
+                    }
+                }
             }
-            store.pack(&order, out)
-        })?;
+        }
+        if !is_dense {
+            packed.push((self.files).install(&mut made, |out| store.pack(&order.pins, out))?);
+        }
         let mut found = None;
         let (files, can_lend) = (self.files.clone(), self.can_lend());
         let done = self.transact(|tx| {
@@ -762,11 +795,20 @@ impl Repository {
                 now.read_from(Outside::new(Shelf::open(&files, BTreeSet::new(), Some(0))?));
             }
             let now = if can_lend { &now } else { store };
+            #[cfg(feature = "dense")]
+            if super::derived::left_out(tx)?
+                .iter()
+                .any(|d| !without.contains(d))
+                && !walk.has(&tips)
+            {
+                // A new commit may lack what the others here have.
+                return Err(Error::Stale.into());
+            }
             let indexes = indexes(tx, now)?;
             if !walk.has(&tips) {
                 let order = walk.add(now, &tips, limit)?;
                 let mut bytes = vec![];
-                let pin = now.pack(&order, &mut bytes)?;
+                let pin = now.pack(&order.pins, &mut bytes)?;
                 rest = Some(Segment::from_parts(pin, bytes));
             }
             // Again, since others could write meanwhile.
@@ -784,7 +826,11 @@ impl Repository {
                 true => super::dense::begin(tx)?,
                 false => super::dense::end(tx)?,
             }
-            add_pack(tx, &pack)?;
+            #[cfg(feature = "dense")]
+            super::derived::say(tx, &without)?;
+            for pack in &packed {
+                add_pack(tx, pack)?;
+            }
             for index in &indexes {
                 add_segment(tx, index)?;
             }
@@ -807,7 +853,7 @@ impl Repository {
             File::open(sibling(&self.files.file, LOG_FILE))?.sync_all()?;
             self.place.check()
         })?;
-        Ok(pack)
+        Ok(packed)
     }
 }
 

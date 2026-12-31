@@ -54,7 +54,7 @@ impl Segment {
         self.pin
     }
     /// Whether it holds no object.
-    #[cfg(feature = "compute")]
+    #[cfg(any(feature = "compute", feature = "dense"))]
     pub(crate) fn is_empty(&self) -> bool {
         self.bytes.len() == HEADER
     }

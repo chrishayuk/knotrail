@@ -24,8 +24,11 @@ pub(crate) fn apply(
     let mut changes = draft.changes()?;
     Roots::try_from_fn(|map| {
         let changes = std::mem::take(&mut changes[map as usize]);
-        let root = &base.roots()[map];
-        tree::update(stage, base.store(), map.shape(), root, changes)
+        let (root, store) = (&base.roots()[map], base.store());
+        if changes.is_empty() && store.may_lack(map) {
+            return Ok(*root);
+        }
+        store.explain(map, tree::update(stage, store, map.shape(), root, changes))
     })
 }
 /// Final declarations and rows of everything a batch touches.

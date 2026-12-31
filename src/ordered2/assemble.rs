@@ -6,7 +6,30 @@ use super::{
     store::Sink,
     tree::{Key, MapBuilder},
 };
-use crate::{Error, Id};
+use crate::{Error, Id, Pin};
+
+/// Target, owner and edge of a use.
+pub(crate) type Use = (Id, Id, Id);
+
+/// Build the index of who uses an occurrence.
+pub(crate) fn incoming(uses: &mut [Use], sink: &mut impl Sink) -> Result<Pin, Error> {
+    uses.sort_unstable();
+    let mut reverse = MapBuilder::new(Map::Reverse.shape());
+    for (target, owner, edge) in uses {
+        reverse.push(sink, use_key(*target, *owner, *edge), &[])?;
+    }
+    reverse.finish(sink)
+}
+/// Build the index of which occurrence has a use.
+pub(crate) fn owners(uses: &mut [Use], sink: &mut impl Sink) -> Result<Pin, Error> {
+    uses.sort_unstable_by_key(|u| u.2);
+    let mut edges = MapBuilder::new(Map::Edges.shape());
+    for (_, owner, edge) in uses {
+        // Keys must ascend strictly, so a repeated edge ID fails here.
+        edges.push(sink, edge_key(*edge), &owner.to_le_bytes())?;
+    }
+    edges.finish(sink)
+}
 
 /// Validates declarations and forward rows as they stream past and derives
 /// both indexes from them. Only identifiers are held until the end.
@@ -17,8 +40,7 @@ pub(crate) struct Assembler {
     ids: Vec<Id>,
     /// Occurrences with uses, ascending.
     owners: Vec<Id>,
-    /// Target, owner and edge of every use.
-    uses: Vec<(Id, Id, Id)>,
+    uses: Vec<Use>,
     /// The only key that continues the current row.
     next: Key,
 }
@@ -57,23 +79,14 @@ impl Assembler {
     }
     /// Check every reference and build the remaining maps.
     pub fn finish(mut self, sink: &mut impl Sink) -> Result<Roots, Error> {
+        // As `incoming` wants them, too.
         self.uses.sort_unstable();
         let targets = self.uses.iter().map(|u| u.0);
         if !covers(&self.ids, self.owners.iter().copied()) || !covers(&self.ids, targets) {
             return Err(Error::Invalid);
         }
-        let mut reverse = MapBuilder::new(Map::Reverse.shape());
-        for (target, owner, edge) in &self.uses {
-            reverse.push(sink, use_key(*target, *owner, *edge), &[])?;
-        }
-        let reverse = reverse.finish(sink)?;
-        self.uses.sort_unstable_by_key(|u| u.2);
-        let mut edges = MapBuilder::new(Map::Edges.shape());
-        for (_, owner, edge) in &self.uses {
-            // Keys must ascend strictly, so a repeated edge ID fails here.
-            edges.push(sink, edge_key(*edge), &owner.to_le_bytes())?;
-        }
-        let edges = edges.finish(sink)?;
+        let reverse = incoming(&mut self.uses, sink)?;
+        let edges = owners(&mut self.uses, sink)?;
         let nodes = self.nodes.finish(sink)?;
         let forward = self.forward.finish(sink)?;
         Roots::try_from_fn(|map| {

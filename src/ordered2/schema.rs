@@ -34,6 +34,30 @@ impl Map {
         Shape { tag, width }
     }
 }
+/// An index that follows from the rows of a graph.
+///
+/// Every commit names both, so a graph has the same identity with and without them. A
+/// repository with dense packs can leave either out and build it again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Derived {
+    /// Who uses an occurrence. [`Graph::incoming`](super::Graph::incoming) needs it, and
+    /// every edit that adds or removes a use or an occurrence.
+    Incoming,
+    /// Which occurrence has a use. [`Graph::edge`](super::Graph::edge) needs it, and every
+    /// edit of a use.
+    Owners,
+}
+impl Derived {
+    /// Both of them.
+    pub const ALL: [Self; 2] = [Self::Incoming, Self::Owners];
+
+    pub(crate) const fn map(self) -> Map {
+        match self {
+            Self::Incoming => Map::Reverse,
+            Self::Owners => Map::Edges,
+        }
+    }
+}
 pub(crate) const START: Key = [0; 3];
 pub(crate) fn node_key(id: Id) -> Key {
     [id, 0, 0]

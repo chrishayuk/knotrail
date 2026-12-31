@@ -15,7 +15,7 @@ use crate::{
 };
 
 /// First byte of a block.
-mod form {
+pub(super) mod form {
     /// Objects as they are.
     pub const PLAIN: u8 = 0;
     pub const CHUNKS: u8 = 1;

@@ -2,7 +2,7 @@
 use super::{
     failure::Failure,
     header::Header,
-    schema::{Map, Roots},
+    schema::{Derived, Map, Roots},
     segment::Segment,
     store::Store,
     tree,
@@ -100,11 +100,35 @@ pub fn compact_to(
     out: &mut impl Write,
 ) -> Result<Pin, Failure> {
     let order = Walk::default().add(store, tips, limit)?;
-    store.pack(&order, out)
+    store.pack(&order.pins, out)
+}
+/// Objects in the order of a walk, each once.
+#[derive(Default)]
+pub(crate) struct Order {
+    pub pins: Vec<Pin>,
+    /// The map that each was met in first, if it is a part of one.
+    maps: Vec<Option<Map>>,
+}
+#[cfg(feature = "dense")]
+impl Order {
+    /// Those of an index, or without it those that are of none.
+    pub fn of(&self, derived: Option<Derived>) -> Vec<Pin> {
+        let all = self.pins.iter().zip(&self.maps);
+        let is_wanted = |map: &Option<Map>| match derived {
+            Some(derived) => *map == Some(derived.map()),
+            None => Derived::ALL.iter().all(|d| *map != Some(d.map())),
+        };
+        all.filter(|(_, map)| is_wanted(map))
+            .map(|(pin, _)| *pin)
+            .collect()
+    }
 }
 /// What some commits need, and what further ones need besides.
 #[derive(Default)]
 pub(crate) struct Walk {
+    /// Indexes that are passed over, whether they are there or not.
+    #[cfg(feature = "dense")]
+    pub without: Vec<Derived>,
     commits: HashSet<Pin>,
     named: HashSet<Pin>,
     /// Apart from what is only named. A forged commit can name the chunks of
@@ -119,25 +143,27 @@ impl Walk {
     }
     /// Every object that these commits and their ancestors need and that was not
     /// given before, each once.
-    pub fn add(
-        &mut self,
-        store: &Store<'_>,
-        tips: &[Pin],
-        limit: usize,
-    ) -> Result<Vec<Pin>, Error> {
-        let mut order = vec![];
-        let mut name = |pin| {
+    pub fn add(&mut self, store: &Store<'_>, tips: &[Pin], limit: usize) -> Result<Order, Error> {
+        let mut order = Order::default();
+        let mut name = |pin, map| {
             if self.named.insert(pin) {
-                order.push(pin);
+                order.pins.push(pin);
+                order.maps.push(map);
             }
         };
         for (pin, header) in beyond(store, &self.commits, tips, limit)? {
             for object in [pin, header.state, header.changes] {
-                name(object);
+                name(object, None);
             }
             let roots = Roots::load(store, &header.state)?;
             for map in Map::ALL {
-                tree::reach(store, map.shape(), &roots[map], &mut self.walked, &mut name)?;
+                #[cfg(feature = "dense")]
+                if self.without.iter().any(|derived| derived.map() == map) {
+                    continue;
+                }
+                let name = |pin| name(pin, Some(map));
+                let done = tree::reach(store, map.shape(), &roots[map], &mut self.walked, name);
+                store.explain(map, done)?;
             }
             self.commits.insert(pin);
         }

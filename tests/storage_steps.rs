@@ -232,6 +232,11 @@ fn a_compaction_loses_nothing_wherever_the_process_stops() {
 fn a_dense_compaction_loses_nothing_wherever_the_process_stops() {
     stop_everywhere(Work::CompactDense);
 }
+#[cfg(feature = "dense")]
+#[test]
+fn indexes_that_go_and_come_lose_nothing_wherever_the_process_stops() {
+    stop_everywhere(Work::Reindex);
+}
 #[test]
 fn a_backup_is_there_or_not_wherever_the_process_stops() {
     stop_everywhere(Work::Backup);
@@ -296,6 +301,11 @@ fn failing_calls_of_a_compaction_are_reported_and_lose_nothing() {
 #[test]
 fn failing_calls_of_a_dense_compaction_are_reported_and_lose_nothing() {
     fail_everywhere(Work::CompactDense);
+}
+#[cfg(feature = "dense")]
+#[test]
+fn failing_calls_while_indexes_go_and_come_are_reported_and_lose_nothing() {
+    fail_everywhere(Work::Reindex);
 }
 #[test]
 fn failing_calls_of_a_backup_are_reported_and_lose_nothing() {

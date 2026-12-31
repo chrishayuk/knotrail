@@ -4,6 +4,7 @@ use super::{files::unread, segments::PART, sql, Pack, Repository};
 use crate::{
     ordered2::{
         dense::{self, Bytes, Dense, FOOT},
+        schema::Map,
         segment::Segment,
         store::Store,
         Damage, Failure,
@@ -69,6 +70,11 @@ pub(super) fn count(file: &mut File, length: usize) -> Result<usize, Failure> {
     file.seek(SeekFrom::Start(foot as u64))?;
     file.read_exact(&mut bytes)?;
     Ok(dense::measure(&bytes, length)?[0])
+}
+/// Whether a pack has chunks of this map and nothing else.
+pub(super) fn holds_only(pack: &Pack, map: Map) -> Result<bool, Failure> {
+    let file = File::open(&pack.path).map_err(|e| unread(&e, &pack.path))?;
+    DensePack::open(file, pack, PASSING)?.dense.holds_only(map)
 }
 /// All of it in the other form, compared with its digests.
 pub(super) fn expand(bytes: &[u8], pack: &Pack) -> Result<Segment, Failure> {
@@ -338,6 +344,9 @@ impl Repository {
     /// it writes the usual form again, with the same identities. Keep a backup until this is
     /// no experiment any more.
     ///
+    /// The first pack that this returns has the graphs, and each index has one of its own. An
+    /// index that is left out stays so, see [`Self::drop_index`].
+    ///
     /// Everything has the identity that it had. Later commits are written as always, until
     /// this is called again.
     ///
@@ -348,7 +357,7 @@ impl Repository {
         store: &Store<'_>,
         roots: &[Pin],
         limit: usize,
-    ) -> Result<Pack, Failure> {
+    ) -> Result<Vec<Pack>, Failure> {
         self.compact_as(store, roots, limit, true)
     }
     /// Read every dense pack, and name each block with an object that is lost.

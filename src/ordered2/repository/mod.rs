@@ -19,6 +19,8 @@
 mod backup;
 #[cfg(feature = "dense")]
 mod dense;
+#[cfg(feature = "dense")]
+mod derived;
 mod files;
 #[cfg(feature = "compute")]
 mod frames;
@@ -542,6 +544,8 @@ impl Repository {
         // It opened the files by their names.
         self.place.check()?;
         store.read_from(Outside::new(shelf));
+        #[cfg(feature = "dense")]
+        store.leave_out(self.without()?);
         Ok(())
     }
     /// Bring every segment into memory.
@@ -553,6 +557,8 @@ impl Repository {
     ) -> Result<(), Failure> {
         // One read transaction sees either side of a compaction, never both.
         self.sealed(|db| {
+            #[cfg(feature = "dense")]
+            store.leave_out(derived::left_out(db)?);
             for pack in packs(db, &self.files)? {
                 #[cfg(feature = "dense")]
                 if pack.is_dense()? {

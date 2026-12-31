@@ -128,6 +128,20 @@ impl<'s> Leaves<'s> {
     }
 }
 impl Graph<'_> {
+    /// Every use in stored order, without the occurrences. As [`Self::visit`], this keeps
+    /// nothing.
+    #[cfg(feature = "dense")]
+    pub(crate) fn visit_uses(
+        &self,
+        mut each: impl FnMut(Outgoing<'_>) -> Result<(), Error>,
+    ) -> Result<(), Error> {
+        let all = (slot_key(0, 0), slot_key(Id::MAX, usize::MAX));
+        let mut uses = Leaves::new(self, Map::Forward, all)?;
+        while let Some((key, value)) = uses.next()? {
+            each(Outgoing::decode(key, uses.value(value))?)?;
+        }
+        Ok(())
+    }
     /// Visit every occurrence whose identity is in a range, in ascending order, and after
     /// each its uses in slot order. An error of the callback ends it.
     ///
