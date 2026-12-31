@@ -7,12 +7,12 @@ for dir in crates/knotrail-learn experiments/learn; do
     (
         cd "$dir"
         cargo fmt --check
+        cargo test --locked
         cargo clippy --locked --all-targets -- -D warnings
     )
 done
 (
     cd crates/knotrail-learn
-    cargo test --locked
     cargo run --locked --example discovery
     RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps
     cargo package --locked --allow-dirty

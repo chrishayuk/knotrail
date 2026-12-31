@@ -27,6 +27,8 @@ jobs:
       - run: cargo fetch --locked --manifest-path crates/knotrail-learn/Cargo.toml
       - run: cargo fetch --locked --manifest-path experiments/learn/Cargo.toml
       - run: scripts/check-learn.sh
+      - name: Reproduce native Learn benchmarks
+        run: scripts/bench-learn.sh
   check:
     strategy:
       # What fails on one system says nothing about the other.

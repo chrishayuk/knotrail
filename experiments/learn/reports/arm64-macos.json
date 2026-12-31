@@ -1,0 +1,832 @@
+{
+  "protocol": 1,
+  "host": "Darwin",
+  "arch": "arm64",
+  "rust": "rustc 1.98.0 (88d9e12ae 2026-08-18)",
+  "median": {
+    "small": {
+      "observations_per_s": 479846449.13627636,
+      "rules_per_s": 4798464.491362764,
+      "integer_pairs_per_s": 8261595.148791329,
+      "real_pairs_per_s": 8371142.995864656,
+      "withhold_us": 0.0458,
+      "direct_pair_us": 6.0792,
+      "direct_four_us": 11.6584,
+      "compare_us": 15.4166,
+      "replay_increment_us": 5.5958,
+      "coordination_increment_us": 3.75,
+      "checkpoint_bytes_per_rule": 5020.8,
+      "revise_us": 6.1791,
+      "reopen_ms": 0.893166,
+      "continue_us": 16.375,
+      "peak_mib": 4.8125
+    },
+    "medium": {
+      "observations_per_s": 1122019635.3436186,
+      "rules_per_s": 11220196.353436185,
+      "integer_pairs_per_s": 7348730.7860084865,
+      "real_pairs_per_s": 7275306.699648057,
+      "withhold_us": 0.036416,
+      "direct_pair_us": 5.841667,
+      "direct_four_us": 11.802751,
+      "compare_us": 15.370416,
+      "replay_increment_us": 5.998044,
+      "coordination_increment_us": 3.51729,
+      "checkpoint_bytes_per_rule": 86.288,
+      "revise_us": 8.762875,
+      "reopen_ms": 1.014291,
+      "continue_us": 30.041,
+      "peak_mib": 23.171875
+    },
+    "large": {
+      "observations_per_s": 704535446.9396741,
+      "rules_per_s": 70453544.69396742,
+      "integer_pairs_per_s": 6707341.100993274,
+      "real_pairs_per_s": 6651125.204106404,
+      "withhold_us": 0.03701828,
+      "direct_pair_us": 6.15443382,
+      "direct_four_us": 12.28029925,
+      "compare_us": 15.94697039,
+      "replay_increment_us": 6.12273471,
+      "coordination_increment_us": 3.68700823,
+      "checkpoint_bytes_per_rule": 35.33056,
+      "revise_us": 13.6856792,
+      "reopen_ms": 3.054084,
+      "continue_us": 34.042,
+      "peak_mib": 229.28125
+    }
+  },
+  "runs": {
+    "small": [
+      {
+        "acquired": 10,
+        "fit_ns": 11917,
+        "intervention": {
+          "compare_ns": 153333,
+          "four_direct_sessions_ns": 116583,
+          "opportunities": 10,
+          "two_direct_sessions_ns": 60792,
+          "withhold_ns": 458
+        },
+        "observations": 1000,
+        "qualification": {
+          "float_ns": 136125,
+          "integer_ns": 121042,
+          "matched": {
+            "both_absent": 0,
+            "degraded": 167,
+            "equal": 500,
+            "gained_coverage": 0,
+            "gross_gain": 333,
+            "gross_loss": 167,
+            "improved": 333,
+            "lost_coverage": 0,
+            "net": 166,
+            "scored_pairs": 1000
+          }
+        },
+        "scale": "small",
+        "storage": {
+          "bytes_per_rule": 5020.8,
+          "checkpoint_bytes": 50208,
+          "edit_segment_bytes": 8720,
+          "in_memory_revise_ns": 53333,
+          "parent": "d70312250904390d2b8135ec38a2c111814d5fd66ebfa003ab2e2dc6d01a4e30",
+          "revisions": 10,
+          "save_ns": 76070375,
+          "segment_bytes": 1056,
+          "tip": "cfc99fc2c13b8405b5e9aadd176ddde98dc624b1d70c0cc1dc063ba5fb43b420",
+          "verified_reload": {
+            "continue_ns": 11458,
+            "next": "f3210cc31482c83be85f1f15b38eb17ea0a1c9f73eae3ab516ca903f48605ea8",
+            "reopen_ns": 862000
+          },
+          "process_reload": {
+            "continue_ns": 18250,
+            "next": "f3210cc31482c83be85f1f15b38eb17ea0a1c9f73eae3ab516ca903f48605ea8",
+            "reopen_ns": 913459
+          }
+        },
+        "peak_bytes": 4980736
+      },
+      {
+        "acquired": 10,
+        "fit_ns": 1959,
+        "intervention": {
+          "compare_ns": 155333,
+          "four_direct_sessions_ns": 117375,
+          "opportunities": 10,
+          "two_direct_sessions_ns": 61417,
+          "withhold_ns": 458
+        },
+        "observations": 1000,
+        "qualification": {
+          "float_ns": 109291,
+          "integer_ns": 113083,
+          "matched": {
+            "both_absent": 0,
+            "degraded": 167,
+            "equal": 500,
+            "gained_coverage": 0,
+            "gross_gain": 333,
+            "gross_loss": 167,
+            "improved": 333,
+            "lost_coverage": 0,
+            "net": 166,
+            "scored_pairs": 1000
+          }
+        },
+        "scale": "small",
+        "storage": {
+          "bytes_per_rule": 5020.8,
+          "checkpoint_bytes": 50208,
+          "edit_segment_bytes": 8720,
+          "in_memory_revise_ns": 67833,
+          "parent": "d70312250904390d2b8135ec38a2c111814d5fd66ebfa003ab2e2dc6d01a4e30",
+          "revisions": 10,
+          "save_ns": 43292583,
+          "segment_bytes": 1056,
+          "tip": "cfc99fc2c13b8405b5e9aadd176ddde98dc624b1d70c0cc1dc063ba5fb43b420",
+          "verified_reload": {
+            "continue_ns": 8416,
+            "next": "f3210cc31482c83be85f1f15b38eb17ea0a1c9f73eae3ab516ca903f48605ea8",
+            "reopen_ns": 910042
+          },
+          "process_reload": {
+            "continue_ns": 19666,
+            "next": "f3210cc31482c83be85f1f15b38eb17ea0a1c9f73eae3ab516ca903f48605ea8",
+            "reopen_ns": 845833
+          }
+        },
+        "peak_bytes": 5144576
+      },
+      {
+        "acquired": 10,
+        "fit_ns": 2375,
+        "intervention": {
+          "compare_ns": 153792,
+          "four_direct_sessions_ns": 116292,
+          "opportunities": 10,
+          "two_direct_sessions_ns": 61500,
+          "withhold_ns": 459
+        },
+        "observations": 1000,
+        "qualification": {
+          "float_ns": 121208,
+          "integer_ns": 126000,
+          "matched": {
+            "both_absent": 0,
+            "degraded": 167,
+            "equal": 500,
+            "gained_coverage": 0,
+            "gross_gain": 333,
+            "gross_loss": 167,
+            "improved": 333,
+            "lost_coverage": 0,
+            "net": 166,
+            "scored_pairs": 1000
+          }
+        },
+        "scale": "small",
+        "storage": {
+          "bytes_per_rule": 5020.8,
+          "checkpoint_bytes": 50208,
+          "edit_segment_bytes": 8720,
+          "in_memory_revise_ns": 57791,
+          "parent": "d70312250904390d2b8135ec38a2c111814d5fd66ebfa003ab2e2dc6d01a4e30",
+          "revisions": 10,
+          "save_ns": 42785791,
+          "segment_bytes": 1056,
+          "tip": "cfc99fc2c13b8405b5e9aadd176ddde98dc624b1d70c0cc1dc063ba5fb43b420",
+          "verified_reload": {
+            "continue_ns": 8750,
+            "next": "f3210cc31482c83be85f1f15b38eb17ea0a1c9f73eae3ab516ca903f48605ea8",
+            "reopen_ns": 774416
+          },
+          "process_reload": {
+            "continue_ns": 15416,
+            "next": "f3210cc31482c83be85f1f15b38eb17ea0a1c9f73eae3ab516ca903f48605ea8",
+            "reopen_ns": 834292
+          }
+        },
+        "peak_bytes": 5046272
+      },
+      {
+        "acquired": 10,
+        "fit_ns": 2000,
+        "intervention": {
+          "compare_ns": 161500,
+          "four_direct_sessions_ns": 116584,
+          "opportunities": 10,
+          "two_direct_sessions_ns": 60334,
+          "withhold_ns": 458
+        },
+        "observations": 1000,
+        "qualification": {
+          "float_ns": 110208,
+          "integer_ns": 113625,
+          "matched": {
+            "both_absent": 0,
+            "degraded": 167,
+            "equal": 500,
+            "gained_coverage": 0,
+            "gross_gain": 333,
+            "gross_loss": 167,
+            "improved": 333,
+            "lost_coverage": 0,
+            "net": 166,
+            "scored_pairs": 1000
+          }
+        },
+        "scale": "small",
+        "storage": {
+          "bytes_per_rule": 5020.8,
+          "checkpoint_bytes": 50208,
+          "edit_segment_bytes": 8720,
+          "in_memory_revise_ns": 68167,
+          "parent": "d70312250904390d2b8135ec38a2c111814d5fd66ebfa003ab2e2dc6d01a4e30",
+          "revisions": 10,
+          "save_ns": 43727041,
+          "segment_bytes": 1056,
+          "tip": "cfc99fc2c13b8405b5e9aadd176ddde98dc624b1d70c0cc1dc063ba5fb43b420",
+          "verified_reload": {
+            "continue_ns": 10166,
+            "next": "f3210cc31482c83be85f1f15b38eb17ea0a1c9f73eae3ab516ca903f48605ea8",
+            "reopen_ns": 915167
+          },
+          "process_reload": {
+            "continue_ns": 14583,
+            "next": "f3210cc31482c83be85f1f15b38eb17ea0a1c9f73eae3ab516ca903f48605ea8",
+            "reopen_ns": 893166
+          }
+        },
+        "peak_bytes": 5226496
+      },
+      {
+        "acquired": 10,
+        "fit_ns": 2084,
+        "intervention": {
+          "compare_ns": 154166,
+          "four_direct_sessions_ns": 116875,
+          "opportunities": 10,
+          "two_direct_sessions_ns": 60667,
+          "withhold_ns": 459
+        },
+        "observations": 1000,
+        "qualification": {
+          "float_ns": 119458,
+          "integer_ns": 122500,
+          "matched": {
+            "both_absent": 0,
+            "degraded": 167,
+            "equal": 500,
+            "gained_coverage": 0,
+            "gross_gain": 333,
+            "gross_loss": 167,
+            "improved": 333,
+            "lost_coverage": 0,
+            "net": 166,
+            "scored_pairs": 1000
+          }
+        },
+        "scale": "small",
+        "storage": {
+          "bytes_per_rule": 5020.8,
+          "checkpoint_bytes": 50208,
+          "edit_segment_bytes": 8720,
+          "in_memory_revise_ns": 61791,
+          "parent": "d70312250904390d2b8135ec38a2c111814d5fd66ebfa003ab2e2dc6d01a4e30",
+          "revisions": 10,
+          "save_ns": 43793875,
+          "segment_bytes": 1056,
+          "tip": "cfc99fc2c13b8405b5e9aadd176ddde98dc624b1d70c0cc1dc063ba5fb43b420",
+          "verified_reload": {
+            "continue_ns": 10583,
+            "next": "f3210cc31482c83be85f1f15b38eb17ea0a1c9f73eae3ab516ca903f48605ea8",
+            "reopen_ns": 747917
+          },
+          "process_reload": {
+            "continue_ns": 16375,
+            "next": "f3210cc31482c83be85f1f15b38eb17ea0a1c9f73eae3ab516ca903f48605ea8",
+            "reopen_ns": 924000
+          }
+        },
+        "peak_bytes": 5046272
+      }
+    ],
+    "medium": [
+      {
+        "acquired": 1000,
+        "fit_ns": 88667,
+        "intervention": {
+          "compare_ns": 15370416,
+          "four_direct_sessions_ns": 11942250,
+          "opportunities": 1000,
+          "two_direct_sessions_ns": 5875334,
+          "withhold_ns": 35916
+        },
+        "observations": 100000,
+        "qualification": {
+          "float_ns": 13854333,
+          "integer_ns": 13504417,
+          "matched": {
+            "both_absent": 0,
+            "degraded": 16667,
+            "equal": 50000,
+            "gained_coverage": 0,
+            "gross_gain": 33333,
+            "gross_loss": 16667,
+            "improved": 33333,
+            "lost_coverage": 0,
+            "net": 16666,
+            "scored_pairs": 100000
+          }
+        },
+        "scale": "medium",
+        "storage": {
+          "bytes_per_rule": 86.288,
+          "checkpoint_bytes": 86288,
+          "edit_segment_bytes": 3202272,
+          "in_memory_revise_ns": 8899042,
+          "parent": "422697c9472bf7d4a2523b56cad0e6fc670d0c56738ad2899f1f67b97a5c09aa",
+          "revisions": 1000,
+          "save_ns": 43936417,
+          "segment_bytes": 37136,
+          "tip": "0c08e77669a88bc92f752191475383cda0db494b4d22c44f42d1eeddaf4093fa",
+          "verified_reload": {
+            "continue_ns": 18375,
+            "next": "7fa8b5814fcda80f5354ede1b3989b044bfba37398ab602abdd86377883a9629",
+            "reopen_ns": 814250
+          },
+          "process_reload": {
+            "continue_ns": 34375,
+            "next": "7fa8b5814fcda80f5354ede1b3989b044bfba37398ab602abdd86377883a9629",
+            "reopen_ns": 1034667
+          }
+        },
+        "peak_bytes": 24297472
+      },
+      {
+        "acquired": 1000,
+        "fit_ns": 87959,
+        "intervention": {
+          "compare_ns": 15305001,
+          "four_direct_sessions_ns": 11802751,
+          "opportunities": 1000,
+          "two_direct_sessions_ns": 5721833,
+          "withhold_ns": 36666
+        },
+        "observations": 100000,
+        "qualification": {
+          "float_ns": 13803500,
+          "integer_ns": 13732375,
+          "matched": {
+            "both_absent": 0,
+            "degraded": 16667,
+            "equal": 50000,
+            "gained_coverage": 0,
+            "gross_gain": 33333,
+            "gross_loss": 16667,
+            "improved": 33333,
+            "lost_coverage": 0,
+            "net": 16666,
+            "scored_pairs": 100000
+          }
+        },
+        "scale": "medium",
+        "storage": {
+          "bytes_per_rule": 86.288,
+          "checkpoint_bytes": 86288,
+          "edit_segment_bytes": 3202272,
+          "in_memory_revise_ns": 8801458,
+          "parent": "422697c9472bf7d4a2523b56cad0e6fc670d0c56738ad2899f1f67b97a5c09aa",
+          "revisions": 1000,
+          "save_ns": 44736125,
+          "segment_bytes": 37136,
+          "tip": "0c08e77669a88bc92f752191475383cda0db494b4d22c44f42d1eeddaf4093fa",
+          "verified_reload": {
+            "continue_ns": 18959,
+            "next": "7fa8b5814fcda80f5354ede1b3989b044bfba37398ab602abdd86377883a9629",
+            "reopen_ns": 794500
+          },
+          "process_reload": {
+            "continue_ns": 29834,
+            "next": "7fa8b5814fcda80f5354ede1b3989b044bfba37398ab602abdd86377883a9629",
+            "reopen_ns": 1014291
+          }
+        },
+        "peak_bytes": 24215552
+      },
+      {
+        "acquired": 1000,
+        "fit_ns": 89250,
+        "intervention": {
+          "compare_ns": 15826292,
+          "four_direct_sessions_ns": 11843209,
+          "opportunities": 1000,
+          "two_direct_sessions_ns": 5923959,
+          "withhold_ns": 35791
+        },
+        "observations": 100000,
+        "qualification": {
+          "float_ns": 13745125,
+          "integer_ns": 13711125,
+          "matched": {
+            "both_absent": 0,
+            "degraded": 16667,
+            "equal": 50000,
+            "gained_coverage": 0,
+            "gross_gain": 33333,
+            "gross_loss": 16667,
+            "improved": 33333,
+            "lost_coverage": 0,
+            "net": 16666,
+            "scored_pairs": 100000
+          }
+        },
+        "scale": "medium",
+        "storage": {
+          "bytes_per_rule": 86.288,
+          "checkpoint_bytes": 86288,
+          "edit_segment_bytes": 3202272,
+          "in_memory_revise_ns": 8762875,
+          "parent": "422697c9472bf7d4a2523b56cad0e6fc670d0c56738ad2899f1f67b97a5c09aa",
+          "revisions": 1000,
+          "save_ns": 44380792,
+          "segment_bytes": 37136,
+          "tip": "0c08e77669a88bc92f752191475383cda0db494b4d22c44f42d1eeddaf4093fa",
+          "verified_reload": {
+            "continue_ns": 17208,
+            "next": "7fa8b5814fcda80f5354ede1b3989b044bfba37398ab602abdd86377883a9629",
+            "reopen_ns": 873083
+          },
+          "process_reload": {
+            "continue_ns": 34750,
+            "next": "7fa8b5814fcda80f5354ede1b3989b044bfba37398ab602abdd86377883a9629",
+            "reopen_ns": 1055416
+          }
+        },
+        "peak_bytes": 24559616
+      },
+      {
+        "acquired": 1000,
+        "fit_ns": 89125,
+        "intervention": {
+          "compare_ns": 15223374,
+          "four_direct_sessions_ns": 11706084,
+          "opportunities": 1000,
+          "two_direct_sessions_ns": 5708040,
+          "withhold_ns": 39124
+        },
+        "observations": 100000,
+        "qualification": {
+          "float_ns": 13671750,
+          "integer_ns": 13607792,
+          "matched": {
+            "both_absent": 0,
+            "degraded": 16667,
+            "equal": 50000,
+            "gained_coverage": 0,
+            "gross_gain": 33333,
+            "gross_loss": 16667,
+            "improved": 33333,
+            "lost_coverage": 0,
+            "net": 16666,
+            "scored_pairs": 100000
+          }
+        },
+        "scale": "medium",
+        "storage": {
+          "bytes_per_rule": 86.288,
+          "checkpoint_bytes": 86288,
+          "edit_segment_bytes": 3202272,
+          "in_memory_revise_ns": 8628291,
+          "parent": "422697c9472bf7d4a2523b56cad0e6fc670d0c56738ad2899f1f67b97a5c09aa",
+          "revisions": 1000,
+          "save_ns": 46809667,
+          "segment_bytes": 37136,
+          "tip": "0c08e77669a88bc92f752191475383cda0db494b4d22c44f42d1eeddaf4093fa",
+          "verified_reload": {
+            "continue_ns": 17958,
+            "next": "7fa8b5814fcda80f5354ede1b3989b044bfba37398ab602abdd86377883a9629",
+            "reopen_ns": 782958
+          },
+          "process_reload": {
+            "continue_ns": 30041,
+            "next": "7fa8b5814fcda80f5354ede1b3989b044bfba37398ab602abdd86377883a9629",
+            "reopen_ns": 899417
+          }
+        },
+        "peak_bytes": 24395776
+      },
+      {
+        "acquired": 1000,
+        "fit_ns": 89416,
+        "intervention": {
+          "compare_ns": 15432417,
+          "four_direct_sessions_ns": 11698749,
+          "opportunities": 1000,
+          "two_direct_sessions_ns": 5841667,
+          "withhold_ns": 36416
+        },
+        "observations": 100000,
+        "qualification": {
+          "float_ns": 13644833,
+          "integer_ns": 13529083,
+          "matched": {
+            "both_absent": 0,
+            "degraded": 16667,
+            "equal": 50000,
+            "gained_coverage": 0,
+            "gross_gain": 33333,
+            "gross_loss": 16667,
+            "improved": 33333,
+            "lost_coverage": 0,
+            "net": 16666,
+            "scored_pairs": 100000
+          }
+        },
+        "scale": "medium",
+        "storage": {
+          "bytes_per_rule": 86.288,
+          "checkpoint_bytes": 86288,
+          "edit_segment_bytes": 3202272,
+          "in_memory_revise_ns": 8675917,
+          "parent": "422697c9472bf7d4a2523b56cad0e6fc670d0c56738ad2899f1f67b97a5c09aa",
+          "revisions": 1000,
+          "save_ns": 42942375,
+          "segment_bytes": 37136,
+          "tip": "0c08e77669a88bc92f752191475383cda0db494b4d22c44f42d1eeddaf4093fa",
+          "verified_reload": {
+            "continue_ns": 17416,
+            "next": "7fa8b5814fcda80f5354ede1b3989b044bfba37398ab602abdd86377883a9629",
+            "reopen_ns": 769167
+          },
+          "process_reload": {
+            "continue_ns": 28125,
+            "next": "7fa8b5814fcda80f5354ede1b3989b044bfba37398ab602abdd86377883a9629",
+            "reopen_ns": 898792
+          }
+        },
+        "peak_bytes": 24133632
+      }
+    ],
+    "large": [
+      {
+        "acquired": 100000,
+        "fit_ns": 1419375,
+        "intervention": {
+          "compare_ns": 1587186367,
+          "four_direct_sessions_ns": 1210991544,
+          "opportunities": 100000,
+          "two_direct_sessions_ns": 607840073,
+          "withhold_ns": 3672743
+        },
+        "observations": 1000000,
+        "qualification": {
+          "float_ns": 150393500,
+          "integer_ns": 153039083,
+          "matched": {
+            "both_absent": 0,
+            "degraded": 166667,
+            "equal": 500000,
+            "gained_coverage": 0,
+            "gross_gain": 333333,
+            "gross_loss": 166667,
+            "improved": 333333,
+            "lost_coverage": 0,
+            "net": 166666,
+            "scored_pairs": 1000000
+          }
+        },
+        "scale": "large",
+        "storage": {
+          "bytes_per_rule": 35.33056,
+          "checkpoint_bytes": 3533056,
+          "edit_segment_bytes": 63616576,
+          "in_memory_revise_ns": 136856792,
+          "parent": "68622f998a5e74f761184ddefa290e7178b20760896791082b8437e4642fb485",
+          "revisions": 10000,
+          "save_ns": 61698208,
+          "segment_bytes": 3483904,
+          "tip": "af0a941bb30ab5eb996002ddb1d75c2f2dbbe815940da99d5fdb227ff02d3905",
+          "verified_reload": {
+            "continue_ns": 19958,
+            "next": "aff23132a11bd30b72e4579bd633b93e5d1903347d0055b045e811a7b024819a",
+            "reopen_ns": 2773875
+          },
+          "process_reload": {
+            "continue_ns": 33375,
+            "next": "aff23132a11bd30b72e4579bd633b93e5d1903347d0055b045e811a7b024819a",
+            "reopen_ns": 3054167
+          }
+        },
+        "peak_bytes": 240254976
+      },
+      {
+        "acquired": 100000,
+        "fit_ns": 1390625,
+        "intervention": {
+          "compare_ns": 1569795265,
+          "four_direct_sessions_ns": 1210581917,
+          "opportunities": 100000,
+          "two_direct_sessions_ns": 607029804,
+          "withhold_ns": 3701828
+        },
+        "observations": 1000000,
+        "qualification": {
+          "float_ns": 148737959,
+          "integer_ns": 146256917,
+          "matched": {
+            "both_absent": 0,
+            "degraded": 166667,
+            "equal": 500000,
+            "gained_coverage": 0,
+            "gross_gain": 333333,
+            "gross_loss": 166667,
+            "improved": 333333,
+            "lost_coverage": 0,
+            "net": 166666,
+            "scored_pairs": 1000000
+          }
+        },
+        "scale": "large",
+        "storage": {
+          "bytes_per_rule": 35.33056,
+          "checkpoint_bytes": 3533056,
+          "edit_segment_bytes": 63616576,
+          "in_memory_revise_ns": 136384084,
+          "parent": "68622f998a5e74f761184ddefa290e7178b20760896791082b8437e4642fb485",
+          "revisions": 10000,
+          "save_ns": 69861666,
+          "segment_bytes": 3483904,
+          "tip": "af0a941bb30ab5eb996002ddb1d75c2f2dbbe815940da99d5fdb227ff02d3905",
+          "verified_reload": {
+            "continue_ns": 20084,
+            "next": "aff23132a11bd30b72e4579bd633b93e5d1903347d0055b045e811a7b024819a",
+            "reopen_ns": 2704917
+          },
+          "process_reload": {
+            "continue_ns": 32500,
+            "next": "aff23132a11bd30b72e4579bd633b93e5d1903347d0055b045e811a7b024819a",
+            "reopen_ns": 2895500
+          }
+        },
+        "peak_bytes": 239779840
+      },
+      {
+        "acquired": 100000,
+        "fit_ns": 1466750,
+        "intervention": {
+          "compare_ns": 1620049198,
+          "four_direct_sessions_ns": 1251348375,
+          "opportunities": 100000,
+          "two_direct_sessions_ns": 625840381,
+          "withhold_ns": 3904663
+        },
+        "observations": 1000000,
+        "qualification": {
+          "float_ns": 146644625,
+          "integer_ns": 146584792,
+          "matched": {
+            "both_absent": 0,
+            "degraded": 166667,
+            "equal": 500000,
+            "gained_coverage": 0,
+            "gross_gain": 333333,
+            "gross_loss": 166667,
+            "improved": 333333,
+            "lost_coverage": 0,
+            "net": 166666,
+            "scored_pairs": 1000000
+          }
+        },
+        "scale": "large",
+        "storage": {
+          "bytes_per_rule": 35.33056,
+          "checkpoint_bytes": 3533056,
+          "edit_segment_bytes": 63616576,
+          "in_memory_revise_ns": 136337208,
+          "parent": "68622f998a5e74f761184ddefa290e7178b20760896791082b8437e4642fb485",
+          "revisions": 10000,
+          "save_ns": 62936167,
+          "segment_bytes": 3483904,
+          "tip": "af0a941bb30ab5eb996002ddb1d75c2f2dbbe815940da99d5fdb227ff02d3905",
+          "verified_reload": {
+            "continue_ns": 23583,
+            "next": "aff23132a11bd30b72e4579bd633b93e5d1903347d0055b045e811a7b024819a",
+            "reopen_ns": 2635500
+          },
+          "process_reload": {
+            "continue_ns": 40333,
+            "next": "aff23132a11bd30b72e4579bd633b93e5d1903347d0055b045e811a7b024819a",
+            "reopen_ns": 3055417
+          }
+        },
+        "peak_bytes": 240418816
+      },
+      {
+        "acquired": 100000,
+        "fit_ns": 1002084,
+        "intervention": {
+          "compare_ns": 1594697039,
+          "four_direct_sessions_ns": 1230600176,
+          "opportunities": 100000,
+          "two_direct_sessions_ns": 615443382,
+          "withhold_ns": 3661341
+        },
+        "observations": 1000000,
+        "qualification": {
+          "float_ns": 151924125,
+          "integer_ns": 149090375,
+          "matched": {
+            "both_absent": 0,
+            "degraded": 166667,
+            "equal": 500000,
+            "gained_coverage": 0,
+            "gross_gain": 333333,
+            "gross_loss": 166667,
+            "improved": 333333,
+            "lost_coverage": 0,
+            "net": 166666,
+            "scored_pairs": 1000000
+          }
+        },
+        "scale": "large",
+        "storage": {
+          "bytes_per_rule": 35.33056,
+          "checkpoint_bytes": 3533056,
+          "edit_segment_bytes": 63616576,
+          "in_memory_revise_ns": 141484292,
+          "parent": "68622f998a5e74f761184ddefa290e7178b20760896791082b8437e4642fb485",
+          "revisions": 10000,
+          "save_ns": 67551458,
+          "segment_bytes": 3483904,
+          "tip": "af0a941bb30ab5eb996002ddb1d75c2f2dbbe815940da99d5fdb227ff02d3905",
+          "verified_reload": {
+            "continue_ns": 20375,
+            "next": "aff23132a11bd30b72e4579bd633b93e5d1903347d0055b045e811a7b024819a",
+            "reopen_ns": 2766708
+          },
+          "process_reload": {
+            "continue_ns": 34042,
+            "next": "aff23132a11bd30b72e4579bd633b93e5d1903347d0055b045e811a7b024819a",
+            "reopen_ns": 3054084
+          }
+        },
+        "peak_bytes": 241090560
+      },
+      {
+        "acquired": 100000,
+        "fit_ns": 1446458,
+        "intervention": {
+          "compare_ns": 1607201403,
+          "four_direct_sessions_ns": 1228029925,
+          "opportunities": 100000,
+          "two_direct_sessions_ns": 615756454,
+          "withhold_ns": 3719788
+        },
+        "observations": 1000000,
+        "qualification": {
+          "float_ns": 150350500,
+          "integer_ns": 149690791,
+          "matched": {
+            "both_absent": 0,
+            "degraded": 166667,
+            "equal": 500000,
+            "gained_coverage": 0,
+            "gross_gain": 333333,
+            "gross_loss": 166667,
+            "improved": 333333,
+            "lost_coverage": 0,
+            "net": 166666,
+            "scored_pairs": 1000000
+          }
+        },
+        "scale": "large",
+        "storage": {
+          "bytes_per_rule": 35.33056,
+          "checkpoint_bytes": 3533056,
+          "edit_segment_bytes": 63616576,
+          "in_memory_revise_ns": 139273250,
+          "parent": "68622f998a5e74f761184ddefa290e7178b20760896791082b8437e4642fb485",
+          "revisions": 10000,
+          "save_ns": 60887792,
+          "segment_bytes": 3483904,
+          "tip": "af0a941bb30ab5eb996002ddb1d75c2f2dbbe815940da99d5fdb227ff02d3905",
+          "verified_reload": {
+            "continue_ns": 20750,
+            "next": "aff23132a11bd30b72e4579bd633b93e5d1903347d0055b045e811a7b024819a",
+            "reopen_ns": 2693500
+          },
+          "process_reload": {
+            "continue_ns": 41500,
+            "next": "aff23132a11bd30b72e4579bd633b93e5d1903347d0055b045e811a7b024819a",
+            "reopen_ns": 3050042
+          }
+        },
+        "peak_bytes": 241205248
+      }
+    ]
+  }
+}
