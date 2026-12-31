@@ -27,6 +27,8 @@ pub(super) const VERSION: i64 = 1;
 /// Blocks whose objects stay in memory after one of them was read. A walk through a graph
 /// reads two maps side by side, with one chunk of every level.
 const RECENT: usize = 32;
+/// How many parts of a directory are held for those who go through it in order.
+const PASSING: usize = 16;
 
 /// Refuse such a pack from now on in every program that does not know it.
 pub(super) fn begin(tx: &Transaction<'_>) -> Result<(), Failure> {
@@ -90,6 +92,8 @@ struct InFile {
     /// Where the directory begins.
     start: usize,
     windows: RefCell<Windows>,
+    /// Parts that are gone through in order, by number, the last ones that were read.
+    passing: RefCell<VecDeque<(usize, Vec<u8>)>>,
 }
 impl InFile {
     fn direct(&self, at: usize, len: usize) -> Result<Vec<u8>, Failure> {
@@ -153,16 +157,40 @@ impl Bytes for InFile {
         }
         Ok(Cow::Owned(out))
     }
+    fn pass(&self, at: usize, len: usize) -> Result<Cow<'_, [u8]>, Failure> {
+        let from = at.checked_sub(self.start).ok_or(Error::Invalid)?;
+        let (window, within) = (from / PART, from % PART);
+        if within + len > PART {
+            return self.direct(at, len).map(Cow::Owned);
+        }
+        let passing = &mut *self.passing.borrow_mut();
+        if !passing.iter().any(|(is, _)| *is == window) {
+            let begin = self.start + PART * window;
+            let bytes = self.direct(begin, PART.min(self.length.saturating_sub(begin)))?;
+            passing.truncate(PASSING - 1);
+            passing.push_front((window, bytes));
+        }
+        let held = passing.iter().find(|(is, _)| *is == window);
+        let part = held.and_then(|(_, bytes)| bytes.get(within..within + len));
+        Ok(Cow::Owned(part.ok_or(Error::Invalid)?.to_vec()))
+    }
 }
 
 /// An object with its number and its bytes.
 type Recent = (Pin, usize, Vec<u8>);
+/// A block that was read, and what of it is right.
+struct Block {
+    number: usize,
+    /// The number of the first object of the next block.
+    end: usize,
+    objects: Vec<Recent>,
+}
 /// A pack that is read when something of it is asked for.
 pub(super) struct DensePack {
     dense: Dense<InFile>,
     pin: Pin,
     /// The objects of the blocks that were read last.
-    recent: VecDeque<Vec<Recent>>,
+    recent: VecDeque<Block>,
 }
 impl DensePack {
     /// Read the end of the file and compare the sizes with what the database says.
@@ -187,6 +215,7 @@ impl DensePack {
             length,
             start,
             windows,
+            passing: RefCell::default(),
         };
         Ok(Self {
             dense: Dense::new(file)?,
@@ -205,10 +234,16 @@ impl DensePack {
     }
     /// The number of an object, or None if it was not found. Damage can hide it.
     pub fn find(&self, id: &Pin) -> Result<Option<usize>, Failure> {
-        match self.at_hand(id) {
-            Some((_, number, _)) => Ok(Some(*number)),
-            None => self.dense.find(id),
+        if let Some((_, number, _)) = self.at_hand(id) {
+            return Ok(Some(*number));
         }
+        // Whoever goes through a graph asks for the next one in the file, mostly.
+        for block in self.recent.iter().rev() {
+            if self.dense.is_at(id, block.end)? {
+                return Ok(Some(block.end));
+            }
+        }
+        self.dense.find(id)
     }
     pub fn is_checked(&self) -> bool {
         !self.dense.bytes().windows.borrow().checked.is_empty()
@@ -237,13 +272,14 @@ impl DensePack {
     }
     /// An object that was read not long ago.
     fn at_hand(&self, id: &Pin) -> Option<&Recent> {
-        let mut all = self.recent.iter().rev().flatten();
+        let mut all = self.recent.iter().rev().flat_map(|block| &block.objects);
         all.find(|(is, ..)| is == id)
     }
     /// Read everything again next time. Somebody may have repaired what was damaged.
     pub fn forget(&mut self) {
         self.recent.clear();
         self.dense.bytes().windows.borrow_mut().let_go(0);
+        self.dense.bytes().passing.borrow_mut().clear();
     }
     /// An object by its number, compared with its digest.
     pub fn body(&mut self, id: &Pin, number: usize) -> Result<Vec<u8>, Failure> {
@@ -251,7 +287,11 @@ impl DensePack {
             return Ok(bytes.clone());
         }
         let (mut objects, mut found) = (vec![], None);
-        let (block, first) = self.dense.block_of(number)?;
+        let before = self.recent.iter().rev().find(|block| block.end == number);
+        let (block, first) = match before {
+            Some(before) => (before.number + 1, number),
+            None => self.dense.block_of(number)?,
+        };
         let mut next = first;
         self.dense.read_block(block, |is, bytes| {
             // The others of a damaged block are as good as ever.
@@ -267,7 +307,11 @@ impl DensePack {
         if self.recent.len() == RECENT {
             self.recent.pop_front();
         }
-        self.recent.push_back(objects);
+        self.recent.push_back(Block {
+            number: block,
+            end: next,
+            objects,
+        });
         Ok(found.ok_or(Error::Damaged)?)
     }
 }

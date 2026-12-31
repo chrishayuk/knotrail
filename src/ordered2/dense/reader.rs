@@ -24,6 +24,11 @@ pub(crate) trait Bytes {
     fn len(&self) -> usize;
     /// Some of them. An error if they are not there or cannot be read.
     fn read(&self, at: usize, len: usize) -> Result<Cow<'_, [u8]>, Failure>;
+    /// The same for a part of the directory that is gone through in order, so that nobody
+    /// needs to keep it. What it says has to be compared with something else.
+    fn pass(&self, at: usize, len: usize) -> Result<Cow<'_, [u8]>, Failure> {
+        self.read(at, len)
+    }
 }
 impl Bytes for &[u8] {
     fn len(&self) -> usize {
@@ -140,11 +145,19 @@ impl<B: Bytes> Dense<B> {
         if from > to || to > self.objects {
             return Err(Error::Invalid.into());
         }
-        self.bytes.read(self.start + PIN * from, PIN * (to - from))
+        self.bytes.pass(self.start + PIN * from, PIN * (to - from))
     }
+    /// Whether an object has this number. If not, it can have another one.
+    #[cfg(feature = "dense")]
+    pub fn is_at(&self, id: &Pin, number: usize) -> Result<bool, Failure> {
+        Ok(number < self.objects && *self.ids(number, number + 1)? == *id)
+    }
+    /// The digest of an object while searching, which looks at the same few again and again.
     fn id(&self, number: usize) -> Result<Pin, Failure> {
-        let end = number.checked_add(1).ok_or(Error::Invalid)?;
-        let bytes = self.ids(number, end)?;
+        if number >= self.objects {
+            return Err(Error::Invalid.into());
+        }
+        let bytes = self.bytes.read(self.start + PIN * number, PIN)?;
         Ok(*bytes.first_chunk().ok_or(Error::Invalid)?)
     }
     /// Number of the object at a place in the order of digests.
@@ -175,8 +188,9 @@ impl<B: Bytes> Dense<B> {
         let (ids, len) = (ids.as_chunks::<PIN>().0, end.checked_sub(start));
         let bytes = self.bytes.read(start, len.ok_or(Error::Invalid)?)?;
         let unread = Cell::new(None);
-        let named = |n| match self.id(n) {
-            Ok(id) => Some(id),
+        // What a chunk refers to was mostly written in the same order.
+        let named = |n: usize| match self.ids(n, n.saturating_add(1)) {
+            Ok(id) => id.first_chunk().copied(),
             Err(failure) => {
                 unread.set(Some(failure));
                 None
