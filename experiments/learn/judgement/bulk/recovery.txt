@@ -1,0 +1,6 @@
+mid 71
+empty 0
+staged 72
+empty 0
+published 73
+full 0
