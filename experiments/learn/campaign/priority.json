@@ -1,0 +1,97 @@
+{
+  "printed2": {
+    "pin": "373d7ef77d6bf3c02d8965494766be4ce6b5bc061ca570db19aa4b8dbd6aa273",
+    "survivors": [
+      51,
+      51
+    ],
+    "status": [
+      "ambiguous",
+      "ambiguous",
+      "ambiguous",
+      "ambiguous"
+    ],
+    "answers": [
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "printed3": {
+    "pin": "524b5eae293ead9c7e52da020829028ef0a64524f6c29256e72f5895a7986abf",
+    "survivors": [
+      32,
+      19
+    ],
+    "status": [
+      "ambiguous",
+      "ambiguous",
+      "ambiguous",
+      "ambiguous"
+    ],
+    "answers": [
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "recorded2": {
+    "pin": "f59d52ecbb27d68d9dc9d7953c226fb46457b90698332ee14500ef55782675aa",
+    "survivors": [
+      24,
+      24
+    ],
+    "status": [
+      "ok",
+      "ok",
+      "ok",
+      "ok"
+    ],
+    "answers": [
+      1800,
+      1560,
+      3354,
+      3108
+    ]
+  },
+  "recorded3": {
+    "pin": "785d4cc96d90e2dc8218fdfb073d6bbc8e0b939dd842c5eb2e8000769c85c1c3",
+    "survivors": [
+      12,
+      12
+    ],
+    "status": [
+      "ok",
+      "ok",
+      "ok",
+      "ok"
+    ],
+    "answers": [
+      1800,
+      1560,
+      3354,
+      3108
+    ]
+  },
+  "strict": {
+    "pin": "42f51159fe84377f714e4e0b24f54966c79ca3cf39819c04fd578cd51dd6f417",
+    "survivors": [
+      7,
+      7
+    ],
+    "status": [
+      "ok",
+      "ok",
+      "ok",
+      "ok"
+    ],
+    "answers": [
+      1800,
+      1560,
+      3354,
+      3108
+    ]
+  }
+}

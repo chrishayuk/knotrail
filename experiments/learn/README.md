@@ -76,3 +76,7 @@ The [BENCH-013 through 020 follow-up](EXTENDED.md) covers computational cost, lo
 [Unseen compositions and scaling](NOVEL-RESULTS.md) covers BENCH-029 through 036, including the matched direct-join control and consumer replay.
 
 [Active acquisition and the cost of evidence](VOCABULARY-RESULTS.md) covers BENCH-037 through 044, including optimal fresh questions, a batched index and a depth-balanced withdrawal control.
+
+## Cross-project research
+
+The [BENCH-045 through BENCH-060 evidence review and plan](campaign/README.md) includes an offline replay with no consumer repositories.

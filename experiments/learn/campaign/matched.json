@@ -1,0 +1,122 @@
+{
+  "organise/nested/regroup_all": {
+    "matched": {
+      "both_absent": 0,
+      "degraded": 0,
+      "equal": 37,
+      "gained_coverage": 0,
+      "gross_gain": 43.0,
+      "gross_loss": 0.0,
+      "improved": 43,
+      "lost_coverage": 0,
+      "net": 43.0,
+      "scored_pairs": 80
+    },
+    "permutation_refused": true
+  },
+  "organise/nested/regroup_positive": {
+    "matched": {
+      "both_absent": 0,
+      "degraded": 0,
+      "equal": 64,
+      "gained_coverage": 0,
+      "gross_gain": 16.0,
+      "gross_loss": 0.0,
+      "improved": 16,
+      "lost_coverage": 0,
+      "net": 16.0,
+      "scored_pairs": 80
+    },
+    "permutation_refused": true
+  },
+  "organise/shared/regroup_all": {
+    "matched": {
+      "both_absent": 0,
+      "degraded": 0,
+      "equal": 43,
+      "gained_coverage": 0,
+      "gross_gain": 37.0,
+      "gross_loss": 0.0,
+      "improved": 37,
+      "lost_coverage": 0,
+      "net": 37.0,
+      "scored_pairs": 80
+    },
+    "permutation_refused": true
+  },
+  "organise/shared/regroup_positive": {
+    "matched": {
+      "both_absent": 0,
+      "degraded": 0,
+      "equal": 62,
+      "gained_coverage": 0,
+      "gross_gain": 18.0,
+      "gross_loss": 0.0,
+      "improved": 18,
+      "lost_coverage": 0,
+      "net": 18.0,
+      "scored_pairs": 80
+    },
+    "permutation_refused": true
+  },
+  "qlm/actual": {
+    "matched": {
+      "both_absent": 0,
+      "degraded": 44,
+      "equal": 8,
+      "gained_coverage": 0,
+      "gross_gain": 0.0,
+      "gross_loss": 44.0,
+      "improved": 0,
+      "lost_coverage": 0,
+      "net": -44.0,
+      "scored_pairs": 52
+    },
+    "permutation_refused": true
+  },
+  "qlm/teacher": {
+    "matched": {
+      "both_absent": 0,
+      "degraded": 25,
+      "equal": 27,
+      "gained_coverage": 0,
+      "gross_gain": 0.0,
+      "gross_loss": 25.0,
+      "improved": 0,
+      "lost_coverage": 0,
+      "net": -25.0,
+      "scored_pairs": 52
+    },
+    "permutation_refused": true
+  },
+  "zero/once": {
+    "matched": {
+      "both_absent": 0,
+      "degraded": 136,
+      "equal": 1190,
+      "gained_coverage": 0,
+      "gross_gain": 202.0,
+      "gross_loss": 130.5,
+      "improved": 210,
+      "lost_coverage": 0,
+      "net": 71.5,
+      "scored_pairs": 1536
+    },
+    "permutation_refused": true
+  },
+  "zero/validation": {
+    "matched": {
+      "both_absent": 0,
+      "degraded": 249,
+      "equal": 982,
+      "gained_coverage": 0,
+      "gross_gain": 292.0,
+      "gross_loss": 238.5,
+      "improved": 305,
+      "lost_coverage": 0,
+      "net": 53.5,
+      "scored_pairs": 1536
+    },
+    "permutation_refused": true
+  }
+}
