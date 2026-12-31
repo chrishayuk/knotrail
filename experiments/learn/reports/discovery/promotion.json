@@ -1,0 +1,1158 @@
+{
+  "sha256": "6921ebe12887e9f1aad5cc0f9983e343ad7fc01f7dbb178933e2c4e813228c32",
+  "hundred": {
+    "Window(0)": {
+      "context_rows": 0,
+      "contexts": 0,
+      "direct_calls": 0,
+      "distinct": 1440,
+      "exact": 247,
+      "keyed_exact": 246,
+      "novel_exact": 235,
+      "novel_tasks": 1440,
+      "prior_programs_tested": 0,
+      "promotions": 0,
+      "repeat_exact": 12,
+      "search_primitives": 157323,
+      "switches": 0,
+      "teacher_queries": 3700,
+      "trials": 70620,
+      "blocks": [
+        28,
+        22,
+        25,
+        23,
+        27,
+        27,
+        27,
+        26,
+        19,
+        23
+      ],
+      "context_primitives": 0,
+      "vs_recent16": {
+        "gained": 4,
+        "lost": 1021
+      }
+    },
+    "Window(4)": {
+      "context_rows": 0,
+      "contexts": 0,
+      "direct_calls": 634,
+      "distinct": 1440,
+      "exact": 821,
+      "keyed_exact": 729,
+      "novel_exact": 728,
+      "novel_tasks": 1440,
+      "prior_programs_tested": 0,
+      "promotions": 6084,
+      "repeat_exact": 93,
+      "search_primitives": 91996,
+      "switches": 0,
+      "teacher_queries": 3320,
+      "trials": 45558,
+      "blocks": [
+        84,
+        90,
+        68,
+        80,
+        97,
+        84,
+        84,
+        90,
+        84,
+        60
+      ],
+      "context_primitives": 0,
+      "vs_recent16": {
+        "gained": 97,
+        "lost": 540
+      }
+    },
+    "Window(8)": {
+      "context_rows": 0,
+      "contexts": 0,
+      "direct_calls": 1113,
+      "distinct": 1440,
+      "exact": 1255,
+      "keyed_exact": 1126,
+      "novel_exact": 1122,
+      "novel_tasks": 1440,
+      "prior_programs_tested": 0,
+      "promotions": 11912,
+      "repeat_exact": 133,
+      "search_primitives": 89070,
+      "switches": 0,
+      "teacher_queries": 4049,
+      "trials": 29946,
+      "blocks": [
+        140,
+        140,
+        110,
+        114,
+        141,
+        123,
+        124,
+        132,
+        130,
+        101
+      ],
+      "context_primitives": 0,
+      "vs_recent16": {
+        "gained": 23,
+        "lost": 32
+      }
+    },
+    "Window(16)": {
+      "context_rows": 0,
+      "contexts": 0,
+      "direct_calls": 1121,
+      "distinct": 1440,
+      "exact": 1264,
+      "keyed_exact": 1135,
+      "novel_exact": 1132,
+      "novel_tasks": 1440,
+      "prior_programs_tested": 0,
+      "promotions": 22740,
+      "repeat_exact": 132,
+      "search_primitives": 97623,
+      "switches": 0,
+      "teacher_queries": 4521,
+      "trials": 35041,
+      "blocks": [
+        140,
+        140,
+        109,
+        113,
+        151,
+        133,
+        124,
+        133,
+        120,
+        101
+      ],
+      "context_primitives": 0,
+      "vs_recent16": {
+        "gained": 0,
+        "lost": 0
+      }
+    },
+    "Window(32)": {
+      "context_rows": 0,
+      "contexts": 0,
+      "direct_calls": 1120,
+      "distinct": 1440,
+      "exact": 1257,
+      "keyed_exact": 1129,
+      "novel_exact": 1127,
+      "novel_tasks": 1440,
+      "prior_programs_tested": 0,
+      "promotions": 40529,
+      "repeat_exact": 130,
+      "search_primitives": 111415,
+      "switches": 0,
+      "teacher_queries": 4568,
+      "trials": 44041,
+      "blocks": [
+        140,
+        140,
+        108,
+        110,
+        150,
+        131,
+        124,
+        133,
+        120,
+        101
+      ],
+      "context_primitives": 0,
+      "vs_recent16": {
+        "gained": 0,
+        "lost": 7
+      }
+    },
+    "Window(64)": {
+      "context_rows": 0,
+      "contexts": 0,
+      "direct_calls": 851,
+      "distinct": 1440,
+      "exact": 978,
+      "keyed_exact": 881,
+      "novel_exact": 879,
+      "novel_tasks": 1440,
+      "prior_programs_tested": 0,
+      "promotions": 59602,
+      "repeat_exact": 99,
+      "search_primitives": 125688,
+      "switches": 0,
+      "teacher_queries": 4038,
+      "trials": 53329,
+      "blocks": [
+        140,
+        140,
+        108,
+        110,
+        150,
+        130,
+        101,
+        61,
+        17,
+        21
+      ],
+      "context_primitives": 0,
+      "vs_recent16": {
+        "gained": 0,
+        "lost": 286
+      }
+    },
+    "Window(128)": {
+      "context_rows": 0,
+      "contexts": 0,
+      "direct_calls": 851,
+      "distinct": 1440,
+      "exact": 978,
+      "keyed_exact": 881,
+      "novel_exact": 879,
+      "novel_tasks": 1440,
+      "prior_programs_tested": 0,
+      "promotions": 59602,
+      "repeat_exact": 99,
+      "search_primitives": 125688,
+      "switches": 0,
+      "teacher_queries": 4038,
+      "trials": 53329,
+      "blocks": [
+        140,
+        140,
+        108,
+        110,
+        150,
+        130,
+        101,
+        61,
+        17,
+        21
+      ],
+      "context_primitives": 0,
+      "vs_recent16": {
+        "gained": 0,
+        "lost": 286
+      }
+    },
+    "Full": {
+      "context_rows": 0,
+      "contexts": 0,
+      "direct_calls": 851,
+      "distinct": 1440,
+      "exact": 978,
+      "keyed_exact": 881,
+      "novel_exact": 879,
+      "novel_tasks": 1440,
+      "prior_programs_tested": 0,
+      "promotions": 59602,
+      "repeat_exact": 99,
+      "search_primitives": 125688,
+      "switches": 0,
+      "teacher_queries": 4038,
+      "trials": 53329,
+      "blocks": [
+        140,
+        140,
+        108,
+        110,
+        150,
+        130,
+        101,
+        61,
+        17,
+        21
+      ],
+      "context_primitives": 0,
+      "vs_recent16": {
+        "gained": 0,
+        "lost": 286
+      }
+    },
+    "Context": {
+      "context_rows": 3200,
+      "contexts": 1600,
+      "direct_calls": 1121,
+      "distinct": 1440,
+      "exact": 1264,
+      "keyed_exact": 1135,
+      "novel_exact": 1132,
+      "novel_tasks": 1440,
+      "prior_programs_tested": 64328,
+      "promotions": 22740,
+      "repeat_exact": 132,
+      "search_primitives": 98548,
+      "switches": 0,
+      "teacher_queries": 4573,
+      "trials": 35040,
+      "blocks": [
+        140,
+        140,
+        109,
+        113,
+        151,
+        133,
+        124,
+        133,
+        120,
+        101
+      ],
+      "context_primitives": 257312,
+      "vs_recent16": {
+        "gained": 0,
+        "lost": 0
+      }
+    },
+    "Sham": {
+      "context_rows": 3200,
+      "contexts": 0,
+      "direct_calls": 955,
+      "distinct": 1440,
+      "exact": 1108,
+      "keyed_exact": 993,
+      "novel_exact": 989,
+      "novel_tasks": 1440,
+      "prior_programs_tested": 59592,
+      "promotions": 22740,
+      "repeat_exact": 119,
+      "search_primitives": 104729,
+      "switches": 0,
+      "teacher_queries": 4352,
+      "trials": 40527,
+      "blocks": [
+        140,
+        132,
+        108,
+        111,
+        126,
+        123,
+        93,
+        104,
+        93,
+        78
+      ],
+      "context_primitives": 238368,
+      "vs_recent16": {
+        "gained": 0,
+        "lost": 156
+      }
+    },
+    "Bandit": {
+      "context_rows": 1638,
+      "contexts": 819,
+      "direct_calls": 1121,
+      "distinct": 1440,
+      "exact": 1264,
+      "keyed_exact": 1135,
+      "novel_exact": 1132,
+      "novel_tasks": 1440,
+      "prior_programs_tested": 33895,
+      "promotions": 22740,
+      "repeat_exact": 132,
+      "search_primitives": 98134,
+      "switches": 1133,
+      "teacher_queries": 4548,
+      "trials": 35043,
+      "blocks": [
+        140,
+        140,
+        109,
+        113,
+        151,
+        133,
+        124,
+        133,
+        120,
+        101
+      ],
+      "context_primitives": 135580,
+      "vs_recent16": {
+        "gained": 0,
+        "lost": 0
+      }
+    },
+    "Random": {
+      "context_rows": 1602,
+      "contexts": 801,
+      "direct_calls": 1121,
+      "distinct": 1440,
+      "exact": 1264,
+      "keyed_exact": 1135,
+      "novel_exact": 1132,
+      "novel_tasks": 1440,
+      "prior_programs_tested": 32377,
+      "promotions": 22740,
+      "repeat_exact": 132,
+      "search_primitives": 98032,
+      "switches": 1110,
+      "teacher_queries": 4542,
+      "trials": 35041,
+      "blocks": [
+        140,
+        140,
+        109,
+        113,
+        151,
+        133,
+        124,
+        133,
+        120,
+        101
+      ],
+      "context_primitives": 129508,
+      "vs_recent16": {
+        "gained": 0,
+        "lost": 0
+      }
+    },
+    "Exhaustive": {
+      "context_rows": 0,
+      "contexts": 0,
+      "direct_calls": 0,
+      "distinct": 1440,
+      "exact": 1600,
+      "keyed_exact": 1440,
+      "novel_exact": 1440,
+      "novel_tasks": 1440,
+      "prior_programs_tested": 0,
+      "promotions": 0,
+      "repeat_exact": 160,
+      "search_primitives": 1600072,
+      "switches": 0,
+      "teacher_queries": 6969,
+      "trials": 747520,
+      "blocks": [
+        160,
+        160,
+        160,
+        160,
+        160,
+        160,
+        160,
+        160,
+        160,
+        160
+      ],
+      "context_primitives": 0,
+      "vs_recent16": {
+        "gained": 336,
+        "lost": 0
+      }
+    }
+  },
+  "thousand": {
+    "Window(0)": {
+      "context_rows": 0,
+      "contexts": 0,
+      "direct_calls": 0,
+      "distinct": 1728,
+      "exact": 2514,
+      "keyed_exact": 1094,
+      "novel_exact": 308,
+      "novel_tasks": 1728,
+      "prior_programs_tested": 0,
+      "promotions": 0,
+      "repeat_exact": 2206,
+      "search_primitives": 1579413,
+      "switches": 0,
+      "teacher_queries": 37421,
+      "trials": 709185,
+      "blocks": [
+        268,
+        251,
+        242,
+        249,
+        232,
+        249,
+        253,
+        260,
+        239,
+        271
+      ],
+      "context_primitives": 0,
+      "vs_recent16": {
+        "gained": 102,
+        "lost": 9828
+      }
+    },
+    "Window(4)": {
+      "context_rows": 0,
+      "contexts": 0,
+      "direct_calls": 6140,
+      "distinct": 1728,
+      "exact": 7868,
+      "keyed_exact": 1713,
+      "novel_exact": 843,
+      "novel_tasks": 1728,
+      "prior_programs_tested": 0,
+      "promotions": 63691,
+      "repeat_exact": 7025,
+      "search_primitives": 955144,
+      "switches": 0,
+      "teacher_queries": 32977,
+      "trials": 471181,
+      "blocks": [
+        791,
+        763,
+        799,
+        731,
+        808,
+        829,
+        765,
+        766,
+        783,
+        833
+      ],
+      "context_primitives": 0,
+      "vs_recent16": {
+        "gained": 1220,
+        "lost": 5592
+      }
+    },
+    "Window(8)": {
+      "context_rows": 0,
+      "contexts": 0,
+      "direct_calls": 10940,
+      "distinct": 1728,
+      "exact": 12417,
+      "keyed_exact": 1728,
+      "novel_exact": 1355,
+      "novel_tasks": 1728,
+      "prior_programs_tested": 0,
+      "promotions": 127071,
+      "repeat_exact": 11062,
+      "search_primitives": 907764,
+      "switches": 0,
+      "teacher_queries": 40488,
+      "trials": 312062,
+      "blocks": [
+        1271,
+        1214,
+        1251,
+        1225,
+        1159,
+        1331,
+        1230,
+        1192,
+        1251,
+        1293
+      ],
+      "context_primitives": 0,
+      "vs_recent16": {
+        "gained": 344,
+        "lost": 167
+      }
+    },
+    "Window(16)": {
+      "context_rows": 0,
+      "contexts": 0,
+      "direct_calls": 10824,
+      "distinct": 1728,
+      "exact": 12240,
+      "keyed_exact": 1728,
+      "novel_exact": 1318,
+      "novel_tasks": 1728,
+      "prior_programs_tested": 0,
+      "promotions": 252807,
+      "repeat_exact": 10922,
+      "search_primitives": 1014757,
+      "switches": 0,
+      "teacher_queries": 45517,
+      "trials": 378839,
+      "blocks": [
+        1232,
+        1228,
+        1244,
+        1168,
+        1168,
+        1285,
+        1209,
+        1190,
+        1238,
+        1278
+      ],
+      "context_primitives": 0,
+      "vs_recent16": {
+        "gained": 0,
+        "lost": 0
+      }
+    },
+    "Window(32)": {
+      "context_rows": 0,
+      "contexts": 0,
+      "direct_calls": 11041,
+      "distinct": 1728,
+      "exact": 12331,
+      "keyed_exact": 1728,
+      "novel_exact": 1296,
+      "novel_tasks": 1728,
+      "prior_programs_tested": 0,
+      "promotions": 500168,
+      "repeat_exact": 11035,
+      "search_primitives": 1181093,
+      "switches": 0,
+      "teacher_queries": 46154,
+      "trials": 489757,
+      "blocks": [
+        1216,
+        1241,
+        1278,
+        1194,
+        1181,
+        1294,
+        1210,
+        1185,
+        1255,
+        1277
+      ],
+      "context_primitives": 0,
+      "vs_recent16": {
+        "gained": 194,
+        "lost": 103
+      }
+    },
+    "Window(64)": {
+      "context_rows": 0,
+      "contexts": 0,
+      "direct_calls": 7714,
+      "distinct": 1728,
+      "exact": 8358,
+      "keyed_exact": 1651,
+      "novel_exact": 971,
+      "novel_tasks": 1728,
+      "prior_programs_tested": 0,
+      "promotions": 978149,
+      "repeat_exact": 7387,
+      "search_primitives": 1265742,
+      "switches": 0,
+      "teacher_queries": 41578,
+      "trials": 599555,
+      "blocks": [
+        976,
+        855,
+        813,
+        809,
+        802,
+        838,
+        804,
+        845,
+        814,
+        802
+      ],
+      "context_primitives": 0,
+      "vs_recent16": {
+        "gained": 1244,
+        "lost": 5126
+      }
+    },
+    "Window(128)": {
+      "context_rows": 0,
+      "contexts": 0,
+      "direct_calls": 8369,
+      "distinct": 1728,
+      "exact": 8634,
+      "keyed_exact": 1111,
+      "novel_exact": 904,
+      "novel_tasks": 1728,
+      "prior_programs_tested": 0,
+      "promotions": 1834234,
+      "repeat_exact": 7730,
+      "search_primitives": 1285701,
+      "switches": 0,
+      "teacher_queries": 40122,
+      "trials": 588061,
+      "blocks": [
+        976,
+        890,
+        868,
+        815,
+        857,
+        822,
+        874,
+        872,
+        816,
+        844
+      ],
+      "context_primitives": 0,
+      "vs_recent16": {
+        "gained": 1850,
+        "lost": 5456
+      }
+    },
+    "Full": {
+      "context_rows": 0,
+      "contexts": 0,
+      "direct_calls": 8590,
+      "distinct": 1728,
+      "exact": 8802,
+      "keyed_exact": 960,
+      "novel_exact": 904,
+      "novel_tasks": 1728,
+      "prior_programs_tested": 0,
+      "promotions": 4464294,
+      "repeat_exact": 7898,
+      "search_primitives": 1310514,
+      "switches": 0,
+      "teacher_queries": 39197,
+      "trials": 585780,
+      "blocks": [
+        976,
+        890,
+        870,
+        838,
+        888,
+        833,
+        909,
+        904,
+        832,
+        862
+      ],
+      "context_primitives": 0,
+      "vs_recent16": {
+        "gained": 1915,
+        "lost": 5353
+      }
+    },
+    "Context": {
+      "context_rows": 32000,
+      "contexts": 16000,
+      "direct_calls": 15218,
+      "distinct": 1728,
+      "exact": 15451,
+      "keyed_exact": 1728,
+      "novel_exact": 1319,
+      "novel_tasks": 1728,
+      "prior_programs_tested": 7493690,
+      "promotions": 252807,
+      "repeat_exact": 14132,
+      "search_primitives": 618153,
+      "switches": 0,
+      "teacher_queries": 35743,
+      "trials": 138452,
+      "blocks": [
+        1232,
+        1458,
+        1566,
+        1595,
+        1600,
+        1600,
+        1600,
+        1600,
+        1600,
+        1600
+      ],
+      "context_primitives": 29974760,
+      "vs_recent16": {
+        "gained": 3211,
+        "lost": 0
+      }
+    },
+    "Sham": {
+      "context_rows": 32000,
+      "contexts": 0,
+      "direct_calls": 5778,
+      "distinct": 1728,
+      "exact": 7550,
+      "keyed_exact": 1505,
+      "novel_exact": 1108,
+      "novel_tasks": 1728,
+      "prior_programs_tested": 4127172,
+      "promotions": 252807,
+      "repeat_exact": 6442,
+      "search_primitives": 1279941,
+      "switches": 0,
+      "teacher_queries": 40012,
+      "trials": 548715,
+      "blocks": [
+        1102,
+        901,
+        787,
+        698,
+        742,
+        718,
+        689,
+        653,
+        618,
+        642
+      ],
+      "context_primitives": 16508688,
+      "vs_recent16": {
+        "gained": 312,
+        "lost": 5002
+      }
+    },
+    "Bandit": {
+      "context_rows": 20500,
+      "contexts": 10250,
+      "direct_calls": 14514,
+      "distinct": 1728,
+      "exact": 15135,
+      "keyed_exact": 1728,
+      "novel_exact": 1319,
+      "novel_tasks": 1728,
+      "prior_programs_tested": 5038030,
+      "promotions": 252807,
+      "repeat_exact": 13816,
+      "search_primitives": 716281,
+      "switches": 6993,
+      "teacher_queries": 39633,
+      "trials": 192977,
+      "blocks": [
+        1232,
+        1409,
+        1506,
+        1511,
+        1543,
+        1589,
+        1588,
+        1580,
+        1587,
+        1590
+      ],
+      "context_primitives": 20152120,
+      "vs_recent16": {
+        "gained": 2895,
+        "lost": 0
+      }
+    },
+    "Random": {
+      "context_rows": 16002,
+      "contexts": 8001,
+      "direct_calls": 13790,
+      "distinct": 1728,
+      "exact": 14588,
+      "keyed_exact": 1728,
+      "novel_exact": 1319,
+      "novel_tasks": 1728,
+      "prior_programs_tested": 3556922,
+      "promotions": 252807,
+      "repeat_exact": 13269,
+      "search_primitives": 765324,
+      "switches": 11203,
+      "teacher_queries": 41345,
+      "trials": 233502,
+      "blocks": [
+        1232,
+        1405,
+        1474,
+        1485,
+        1483,
+        1518,
+        1482,
+        1453,
+        1518,
+        1538
+      ],
+      "context_primitives": 14227688,
+      "vs_recent16": {
+        "gained": 2354,
+        "lost": 6
+      }
+    },
+    "Exhaustive": {
+      "context_rows": 0,
+      "contexts": 0,
+      "direct_calls": 0,
+      "distinct": 1728,
+      "exact": 16000,
+      "keyed_exact": 1728,
+      "novel_exact": 1728,
+      "novel_tasks": 1728,
+      "prior_programs_tested": 0,
+      "promotions": 0,
+      "repeat_exact": 14272,
+      "search_primitives": 15952455,
+      "switches": 0,
+      "teacher_queries": 68208,
+      "trials": 7475200,
+      "blocks": [
+        1600,
+        1600,
+        1600,
+        1600,
+        1600,
+        1600,
+        1600,
+        1600,
+        1600,
+        1600
+      ],
+      "context_primitives": 0,
+      "vs_recent16": {
+        "gained": 3760,
+        "lost": 0
+      }
+    }
+  },
+  "recovery_setup_trials": 2113536,
+  "recovery": {
+    "1": {
+      "Full": {
+        "exact": 32,
+        "old_eligible": 32,
+        "old_parent": 32,
+        "trials": 64,
+        "context_primitives": 0
+      },
+      "Window(16)": {
+        "exact": 32,
+        "old_eligible": 32,
+        "old_parent": 32,
+        "trials": 64,
+        "context_primitives": 0
+      },
+      "Context": {
+        "exact": 32,
+        "old_eligible": 32,
+        "old_parent": 32,
+        "trials": 64,
+        "context_primitives": 256
+      },
+      "Sham": {
+        "exact": 32,
+        "old_eligible": 32,
+        "old_parent": 32,
+        "trials": 64,
+        "context_primitives": 256
+      },
+      "Window(0)": {
+        "exact": 5,
+        "old_eligible": 0,
+        "old_parent": 0,
+        "trials": 1354,
+        "context_primitives": 0
+      },
+      "Oracle": {
+        "exact": 32,
+        "old_eligible": 32,
+        "old_parent": 32,
+        "trials": 32,
+        "context_primitives": 0
+      }
+    },
+    "8": {
+      "Full": {
+        "exact": 32,
+        "old_eligible": 32,
+        "old_parent": 32,
+        "trials": 288,
+        "context_primitives": 0
+      },
+      "Window(16)": {
+        "exact": 32,
+        "old_eligible": 32,
+        "old_parent": 32,
+        "trials": 288,
+        "context_primitives": 0
+      },
+      "Context": {
+        "exact": 32,
+        "old_eligible": 32,
+        "old_parent": 32,
+        "trials": 288,
+        "context_primitives": 1152
+      },
+      "Sham": {
+        "exact": 32,
+        "old_eligible": 32,
+        "old_parent": 32,
+        "trials": 288,
+        "context_primitives": 1152
+      },
+      "Window(0)": {
+        "exact": 5,
+        "old_eligible": 0,
+        "old_parent": 0,
+        "trials": 1354,
+        "context_primitives": 0
+      },
+      "Oracle": {
+        "exact": 32,
+        "old_eligible": 32,
+        "old_parent": 32,
+        "trials": 32,
+        "context_primitives": 0
+      }
+    },
+    "24": {
+      "Full": {
+        "exact": 32,
+        "old_eligible": 32,
+        "old_parent": 32,
+        "trials": 800,
+        "context_primitives": 0
+      },
+      "Window(16)": {
+        "exact": 5,
+        "old_eligible": 0,
+        "old_parent": 0,
+        "trials": 1433,
+        "context_primitives": 0
+      },
+      "Context": {
+        "exact": 32,
+        "old_eligible": 32,
+        "old_parent": 32,
+        "trials": 512,
+        "context_primitives": 3200
+      },
+      "Sham": {
+        "exact": 5,
+        "old_eligible": 0,
+        "old_parent": 0,
+        "trials": 1433,
+        "context_primitives": 3200
+      },
+      "Window(0)": {
+        "exact": 5,
+        "old_eligible": 0,
+        "old_parent": 0,
+        "trials": 1354,
+        "context_primitives": 0
+      },
+      "Oracle": {
+        "exact": 32,
+        "old_eligible": 32,
+        "old_parent": 32,
+        "trials": 32,
+        "context_primitives": 0
+      }
+    },
+    "48": {
+      "Full": {
+        "exact": 0,
+        "old_eligible": 32,
+        "old_parent": 0,
+        "trials": 1536,
+        "context_primitives": 0
+      },
+      "Window(16)": {
+        "exact": 5,
+        "old_eligible": 0,
+        "old_parent": 0,
+        "trials": 1432,
+        "context_primitives": 0
+      },
+      "Context": {
+        "exact": 32,
+        "old_eligible": 32,
+        "old_parent": 32,
+        "trials": 512,
+        "context_primitives": 6272
+      },
+      "Sham": {
+        "exact": 5,
+        "old_eligible": 0,
+        "old_parent": 0,
+        "trials": 1432,
+        "context_primitives": 6272
+      },
+      "Window(0)": {
+        "exact": 5,
+        "old_eligible": 0,
+        "old_parent": 0,
+        "trials": 1354,
+        "context_primitives": 0
+      },
+      "Oracle": {
+        "exact": 32,
+        "old_eligible": 32,
+        "old_parent": 32,
+        "trials": 32,
+        "context_primitives": 0
+      }
+    },
+    "80": {
+      "Full": {
+        "exact": 0,
+        "old_eligible": 32,
+        "old_parent": 0,
+        "trials": 1536,
+        "context_primitives": 0
+      },
+      "Window(16)": {
+        "exact": 5,
+        "old_eligible": 0,
+        "old_parent": 0,
+        "trials": 1433,
+        "context_primitives": 0
+      },
+      "Context": {
+        "exact": 32,
+        "old_eligible": 32,
+        "old_parent": 32,
+        "trials": 512,
+        "context_primitives": 10368
+      },
+      "Sham": {
+        "exact": 5,
+        "old_eligible": 0,
+        "old_parent": 0,
+        "trials": 1432,
+        "context_primitives": 10368
+      },
+      "Window(0)": {
+        "exact": 5,
+        "old_eligible": 0,
+        "old_parent": 0,
+        "trials": 1354,
+        "context_primitives": 0
+      },
+      "Oracle": {
+        "exact": 32,
+        "old_eligible": 32,
+        "old_parent": 32,
+        "trials": 32,
+        "context_primitives": 0
+      }
+    },
+    "128": {
+      "Full": {
+        "exact": 0,
+        "old_eligible": 32,
+        "old_parent": 0,
+        "trials": 1536,
+        "context_primitives": 0
+      },
+      "Window(16)": {
+        "exact": 5,
+        "old_eligible": 0,
+        "old_parent": 0,
+        "trials": 1434,
+        "context_primitives": 0
+      },
+      "Context": {
+        "exact": 32,
+        "old_eligible": 32,
+        "old_parent": 32,
+        "trials": 512,
+        "context_primitives": 16512
+      },
+      "Sham": {
+        "exact": 5,
+        "old_eligible": 0,
+        "old_parent": 0,
+        "trials": 1433,
+        "context_primitives": 16512
+      },
+      "Window(0)": {
+        "exact": 5,
+        "old_eligible": 0,
+        "old_parent": 0,
+        "trials": 1354,
+        "context_primitives": 0
+      },
+      "Oracle": {
+        "exact": 32,
+        "old_eligible": 32,
+        "old_parent": 32,
+        "trials": 32,
+        "context_primitives": 0
+      }
+    }
+  }
+}

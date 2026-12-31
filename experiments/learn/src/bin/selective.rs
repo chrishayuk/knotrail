@@ -325,7 +325,19 @@ fn experiment() -> Json {
     })
 }
 
+#[path = "selective/express.rs"]
+mod express;
+
 fn main() {
+    let args: Vec<_> = std::env::args().skip(1).collect();
+    match args.as_slice() {
+        [op, path] if op == "write" => return println!("{}", express::write(path.as_ref())),
+        [op, path, pin] if op == "verify" => {
+            return println!("{}", express::verify(path.as_ref(), pin))
+        }
+        [] => (),
+        _ => panic!("expected no arguments, write PATH, or verify PATH PIN"),
+    }
     println!("{}", serde_json::to_string_pretty(&experiment()).unwrap());
 }
 

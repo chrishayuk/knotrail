@@ -11,18 +11,14 @@ use search::{discover, Arm, Cost, Library};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::rc::Rc;
-use world::{catalogue, shuffle, Input, Lesson, Maps, Program, Rule, Work, World};
+use world::{catalogue, shuffle, Program, Rule, Work};
+#[path = "cumulative/lab.rs"]
+mod lab;
+use lab::Lab;
 
 const SEEDS: u64 = 16;
 type Key = Rule;
 type Panel = Vec<(String, Option<i64>)>;
-
-struct Lab {
-    seed: u64,
-    maps: Maps,
-    ids: [u8; 8],
-    colours: [u8; 16],
-}
 
 #[derive(Serialize)]
 struct Attempt {
@@ -41,56 +37,6 @@ fn digest(x: &impl Serialize) -> String {
 }
 
 impl Lab {
-    fn new(seed: u64) -> Self {
-        let mut ids = std::array::from_fn(|i| i as u8);
-        let mut colours = std::array::from_fn(|i| i as u8);
-        shuffle(&mut ids, seed * 1000 + 701);
-        shuffle(&mut colours, seed * 1000 + 702);
-        Self {
-            seed,
-            ids,
-            colours,
-            maps: World::new(seed, false).maps,
-        }
-    }
-
-    // Target formulas are independent of the program interpreter.
-    fn panel(&self, key: Key, held: bool) -> Vec<Lesson> {
-        let apply = |id: u8, x: u8| self.maps[id as usize][x as usize];
-        let start = if held { 8 } else { 0 };
-        self.colours[start..start + 8]
-            .iter()
-            .flat_map(|&x| {
-                [false, true].map(|flag| {
-                    let y = match key {
-                        Rule::Compose(a, b) => apply(b, apply(a, x)),
-                        Rule::Branch(a, b, c) => {
-                            if flag {
-                                apply(c, x)
-                            } else {
-                                apply(b, apply(a, x))
-                            }
-                        }
-                        Rule::Select(a, b) => apply(if flag { b } else { a }, x),
-                        _ => unreachable!(),
-                    };
-                    Lesson {
-                        input: Input::Tile(x, flag),
-                        votes: [y; 3],
-                        count: 1,
-                    }
-                })
-            })
-            .collect()
-    }
-
-    fn hits(&self, key: Key, p: Option<&Program>, work: &mut Work) -> usize {
-        self.panel(key, true)
-            .iter()
-            .filter(|l| p.is_some_and(|f| f.run(&self.maps, l.input, work) == l.label()))
-            .count()
-    }
-
     fn attempt(
         &self,
         index: usize,
@@ -131,31 +77,6 @@ impl Lab {
                 lesson: digest(&lesson),
             },
         )
-    }
-
-    fn schedule(&self, donor: bool) -> Vec<Key> {
-        let offset = if donor { 4 } else { 0 };
-        let family = &self.ids[offset..offset + 4];
-        let mut pairs = vec![];
-        for &a in family {
-            for &b in family {
-                if a != b {
-                    pairs.push((a, b));
-                }
-            }
-        }
-        shuffle(&mut pairs, self.seed * 1000 + 703);
-        let mut out = vec![];
-        for (i, &(a, b)) in pairs.iter().take(10).enumerate() {
-            let mut third = self.ids;
-            shuffle(&mut third, self.seed * 1000 + 704 + i as u64);
-            out.push(Rule::Compose(a, b));
-            for c in third {
-                out.push(Rule::Branch(a, b, c));
-            }
-            out.push(Rule::Branch(a, b, third[0]));
-        }
-        out
     }
 
     fn trajectory(

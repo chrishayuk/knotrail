@@ -1,0 +1,2778 @@
+{
+  "held_exact_by_seed": [
+    [
+      8,
+      61,
+      3,
+      16
+    ],
+    [
+      8,
+      61,
+      3,
+      11
+    ],
+    [
+      8,
+      61,
+      4,
+      14
+    ],
+    [
+      8,
+      61,
+      5,
+      15
+    ],
+    [
+      8,
+      64,
+      4,
+      14
+    ],
+    [
+      8,
+      60,
+      3,
+      18
+    ],
+    [
+      8,
+      61,
+      4,
+      17
+    ],
+    [
+      8,
+      58,
+      1,
+      17
+    ],
+    [
+      8,
+      63,
+      3,
+      15
+    ],
+    [
+      8,
+      62,
+      2,
+      19
+    ],
+    [
+      8,
+      61,
+      4,
+      15
+    ],
+    [
+      8,
+      62,
+      6,
+      13
+    ],
+    [
+      8,
+      63,
+      4,
+      11
+    ],
+    [
+      8,
+      60,
+      3,
+      11
+    ],
+    [
+      8,
+      62,
+      3,
+      19
+    ],
+    [
+      8,
+      60,
+      7,
+      10
+    ],
+    [
+      8,
+      64,
+      4,
+      18
+    ],
+    [
+      8,
+      61,
+      2,
+      19
+    ],
+    [
+      8,
+      62,
+      4,
+      20
+    ],
+    [
+      8,
+      62,
+      6,
+      24
+    ],
+    [
+      8,
+      62,
+      6,
+      16
+    ],
+    [
+      8,
+      63,
+      3,
+      17
+    ],
+    [
+      8,
+      61,
+      5,
+      16
+    ],
+    [
+      8,
+      51,
+      3,
+      20
+    ],
+    [
+      8,
+      61,
+      4,
+      17
+    ],
+    [
+      8,
+      63,
+      4,
+      21
+    ],
+    [
+      8,
+      60,
+      3,
+      12
+    ],
+    [
+      8,
+      63,
+      4,
+      17
+    ],
+    [
+      8,
+      60,
+      4,
+      12
+    ],
+    [
+      8,
+      62,
+      4,
+      16
+    ],
+    [
+      8,
+      61,
+      4,
+      14
+    ],
+    [
+      8,
+      62,
+      5,
+      16
+    ]
+  ],
+  "rules": 3117568,
+  "schedules": 6912,
+  "platform": "macOS-27.0.1-arm64-arm-64bit",
+  "machine": "arm64",
+  "measurements": [
+    {
+      "stages": 1,
+      "repeats": 6000,
+      "work": {
+        "scan": {
+          "certificates": 16,
+          "trials": 76,
+          "queries": 33,
+          "primitives": 349
+        },
+        "core": {
+          "certificates": 16,
+          "trials": 76,
+          "queries": 33,
+          "primitives": 349
+        },
+        "dense": {
+          "certificates": 16,
+          "trials": 76,
+          "queries": 33,
+          "primitives": 349
+        },
+        "fresh": {
+          "certificates": 16,
+          "trials": 76,
+          "queries": 33,
+          "primitives": 349
+        }
+      },
+      "summary": {
+        "scan": {
+          "cpu_us": 10.9375,
+          "ratio_scan": 1.0,
+          "wins_scan": 0,
+          "ratio_fresh": 1.0155599209813964
+        },
+        "core": {
+          "cpu_us": 12.3335,
+          "ratio_scan": 1.1549196700983626,
+          "wins_scan": 0,
+          "ratio_fresh": 1.1623821252182003
+        },
+        "dense": {
+          "cpu_us": 15.446,
+          "ratio_scan": 1.3897419471375352,
+          "wins_scan": 0,
+          "ratio_fresh": 1.3855088775178355
+        },
+        "fresh": {
+          "cpu_us": 11.1725,
+          "ratio_scan": 0.9847596855082426,
+          "wins_scan": 8,
+          "ratio_fresh": 1.0
+        }
+      },
+      "samples": [
+        {
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 11.984,
+            "wall_us": 12.156
+          },
+          "core": {
+            "arm": "core",
+            "cpu_us": 14.161,
+            "wall_us": 14.392
+          },
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 11.964,
+            "wall_us": 12.202
+          },
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 15.526,
+            "wall_us": 15.748
+          }
+        },
+        {
+          "core": {
+            "arm": "core",
+            "cpu_us": 14.046,
+            "wall_us": 14.276
+          },
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 14.53,
+            "wall_us": 14.742
+          },
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 12.078,
+            "wall_us": 12.311
+          },
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 11.65,
+            "wall_us": 11.896
+          }
+        },
+        {
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 14.737,
+            "wall_us": 14.955
+          },
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 11.676,
+            "wall_us": 11.935
+          },
+          "core": {
+            "arm": "core",
+            "cpu_us": 12.257,
+            "wall_us": 12.505
+          },
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 11.75,
+            "wall_us": 11.977
+          }
+        },
+        {
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 12.043,
+            "wall_us": 12.27
+          },
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 10.823,
+            "wall_us": 11.055
+          },
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 17.219,
+            "wall_us": 17.446
+          },
+          "core": {
+            "arm": "core",
+            "cpu_us": 12.228,
+            "wall_us": 12.457
+          }
+        },
+        {
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 11.546,
+            "wall_us": 11.778
+          },
+          "core": {
+            "arm": "core",
+            "cpu_us": 13.887,
+            "wall_us": 14.134
+          },
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 10.695,
+            "wall_us": 10.93
+          },
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 16.978,
+            "wall_us": 17.206
+          }
+        },
+        {
+          "core": {
+            "arm": "core",
+            "cpu_us": 12.41,
+            "wall_us": 12.644
+          },
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 16.025,
+            "wall_us": 16.278
+          },
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 11.573,
+            "wall_us": 11.832
+          },
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 10.631,
+            "wall_us": 10.848
+          }
+        },
+        {
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 16.5,
+            "wall_us": 16.727
+          },
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 10.292,
+            "wall_us": 10.493
+          },
+          "core": {
+            "arm": "core",
+            "cpu_us": 12.92,
+            "wall_us": 13.155
+          },
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 11.001,
+            "wall_us": 11.202
+          }
+        },
+        {
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 10.525,
+            "wall_us": 10.749
+          },
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 10.874,
+            "wall_us": 11.086
+          },
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 14.554,
+            "wall_us": 14.764
+          },
+          "core": {
+            "arm": "core",
+            "cpu_us": 11.981,
+            "wall_us": 12.202
+          }
+        },
+        {
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 10.337,
+            "wall_us": 10.561
+          },
+          "core": {
+            "arm": "core",
+            "cpu_us": 12.021,
+            "wall_us": 12.221
+          },
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 10.386,
+            "wall_us": 10.579
+          },
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 14.418,
+            "wall_us": 14.654
+          }
+        },
+        {
+          "core": {
+            "arm": "core",
+            "cpu_us": 11.99,
+            "wall_us": 12.185
+          },
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 14.25,
+            "wall_us": 14.458
+          },
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 10.454,
+            "wall_us": 10.658
+          },
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 11.73,
+            "wall_us": 11.921
+          }
+        },
+        {
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 15.484,
+            "wall_us": 15.691
+          },
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 11.851,
+            "wall_us": 12.043
+          },
+          "core": {
+            "arm": "core",
+            "cpu_us": 11.796,
+            "wall_us": 11.987
+          },
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 10.453,
+            "wall_us": 10.652
+          }
+        },
+        {
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 10.209,
+            "wall_us": 10.391
+          },
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 10.462,
+            "wall_us": 10.655
+          },
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 15.408,
+            "wall_us": 15.592
+          },
+          "core": {
+            "arm": "core",
+            "cpu_us": 13.991,
+            "wall_us": 14.2
+          }
+        }
+      ]
+    },
+    {
+      "stages": 2,
+      "repeats": 2500,
+      "work": {
+        "scan": {
+          "certificates": 32,
+          "trials": 312,
+          "queries": 77,
+          "primitives": 896
+        },
+        "core": {
+          "certificates": 32,
+          "trials": 312,
+          "queries": 77,
+          "primitives": 896
+        },
+        "dense": {
+          "certificates": 32,
+          "trials": 312,
+          "queries": 77,
+          "primitives": 896
+        },
+        "fresh": {
+          "certificates": 32,
+          "trials": 746,
+          "queries": 90,
+          "primitives": 1504
+        }
+      },
+      "summary": {
+        "scan": {
+          "cpu_us": 35.480000000000004,
+          "ratio_scan": 1.0,
+          "wins_scan": 0,
+          "ratio_fresh": 1.385751998681929
+        },
+        "core": {
+          "cpu_us": 43.991,
+          "ratio_scan": 1.2786333702005541,
+          "wins_scan": 0,
+          "ratio_fresh": 1.7235230709937126
+        },
+        "dense": {
+          "cpu_us": 38.4335,
+          "ratio_scan": 1.0980780489799598,
+          "wins_scan": 2,
+          "ratio_fresh": 1.4682570091921638
+        },
+        "fresh": {
+          "cpu_us": 25.509999999999998,
+          "ratio_scan": 0.7217719758036306,
+          "wins_scan": 12,
+          "ratio_fresh": 1.0
+        }
+      },
+      "samples": [
+        {
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 34.603,
+            "wall_us": 35.062
+          },
+          "core": {
+            "arm": "core",
+            "cpu_us": 44.84,
+            "wall_us": 45.324
+          },
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 24.625,
+            "wall_us": 25.088
+          },
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 39.694,
+            "wall_us": 40.203
+          }
+        },
+        {
+          "core": {
+            "arm": "core",
+            "cpu_us": 44.604,
+            "wall_us": 45.159
+          },
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 38.048,
+            "wall_us": 38.629
+          },
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 35.36,
+            "wall_us": 35.91
+          },
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 25.88,
+            "wall_us": 26.355
+          }
+        },
+        {
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 38.819,
+            "wall_us": 39.348
+          },
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 25.14,
+            "wall_us": 25.643
+          },
+          "core": {
+            "arm": "core",
+            "cpu_us": 46.341,
+            "wall_us": 46.803
+          },
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 32.64,
+            "wall_us": 33.185
+          }
+        },
+        {
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 28.155,
+            "wall_us": 28.68
+          },
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 32.754,
+            "wall_us": 33.302
+          },
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 36.689,
+            "wall_us": 37.194
+          },
+          "core": {
+            "arm": "core",
+            "cpu_us": 45.226,
+            "wall_us": 45.753
+          }
+        },
+        {
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 35.606,
+            "wall_us": 36.065
+          },
+          "core": {
+            "arm": "core",
+            "cpu_us": 41.855,
+            "wall_us": 42.387
+          },
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 23.767,
+            "wall_us": 24.265
+          },
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 36.052,
+            "wall_us": 36.595
+          }
+        },
+        {
+          "core": {
+            "arm": "core",
+            "cpu_us": 43.083,
+            "wall_us": 43.653
+          },
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 40.411,
+            "wall_us": 40.974
+          },
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 35.612,
+            "wall_us": 36.109
+          },
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 24.447,
+            "wall_us": 24.947
+          }
+        },
+        {
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 35.355,
+            "wall_us": 35.847
+          },
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 24.402,
+            "wall_us": 24.937
+          },
+          "core": {
+            "arm": "core",
+            "cpu_us": 47.4,
+            "wall_us": 47.897
+          },
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 36.318,
+            "wall_us": 36.829
+          }
+        },
+        {
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 26.94,
+            "wall_us": 27.519
+          },
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 33.311,
+            "wall_us": 33.824
+          },
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 40.166,
+            "wall_us": 40.682
+          },
+          "core": {
+            "arm": "core",
+            "cpu_us": 43.378,
+            "wall_us": 43.956
+          }
+        },
+        {
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 38.172,
+            "wall_us": 38.746
+          },
+          "core": {
+            "arm": "core",
+            "cpu_us": 42.592,
+            "wall_us": 43.208
+          },
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 26.324,
+            "wall_us": 26.919
+          },
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 37.804,
+            "wall_us": 38.282
+          }
+        },
+        {
+          "core": {
+            "arm": "core",
+            "cpu_us": 41.396,
+            "wall_us": 41.986
+          },
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 39.224,
+            "wall_us": 39.785
+          },
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 34.963,
+            "wall_us": 35.563
+          },
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 27.481,
+            "wall_us": 28.052
+          }
+        },
+        {
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 36.053,
+            "wall_us": 36.565
+          },
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 24.587,
+            "wall_us": 25.104
+          },
+          "core": {
+            "arm": "core",
+            "cpu_us": 42.377,
+            "wall_us": 42.928
+          },
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 35.6,
+            "wall_us": 36.197
+          }
+        },
+        {
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 29.997,
+            "wall_us": 30.653
+          },
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 36.446,
+            "wall_us": 37.041
+          },
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 38.964,
+            "wall_us": 39.523
+          },
+          "core": {
+            "arm": "core",
+            "cpu_us": 48.171,
+            "wall_us": 48.679
+          }
+        }
+      ]
+    },
+    {
+      "stages": 4,
+      "repeats": 400,
+      "work": {
+        "scan": {
+          "certificates": 64,
+          "trials": 433,
+          "queries": 137,
+          "primitives": 1982
+        },
+        "core": {
+          "certificates": 64,
+          "trials": 433,
+          "queries": 137,
+          "primitives": 1982
+        },
+        "dense": {
+          "certificates": 64,
+          "trials": 433,
+          "queries": 137,
+          "primitives": 1982
+        },
+        "fresh": {
+          "certificates": 64,
+          "trials": 4992,
+          "queries": 200,
+          "primitives": 11649
+        }
+      },
+      "summary": {
+        "scan": {
+          "cpu_us": 197.7825,
+          "ratio_scan": 1.0,
+          "wins_scan": 0,
+          "ratio_fresh": 2.076333637856991
+        },
+        "core": {
+          "cpu_us": 273.06100000000004,
+          "ratio_scan": 1.4066517173299076,
+          "wins_scan": 0,
+          "ratio_fresh": 2.93658854036257
+        },
+        "dense": {
+          "cpu_us": 126.3135,
+          "ratio_scan": 0.6577622053616891,
+          "wins_scan": 12,
+          "ratio_fresh": 1.3829853141707997
+        },
+        "fresh": {
+          "cpu_us": 94.0775,
+          "ratio_scan": 0.4816182156316438,
+          "wins_scan": 12,
+          "ratio_fresh": 1.0
+        }
+      },
+      "samples": [
+        {
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 199.263,
+            "wall_us": 202.081
+          },
+          "core": {
+            "arm": "core",
+            "cpu_us": 275.432,
+            "wall_us": 278.858
+          },
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 99.61,
+            "wall_us": 102.999
+          },
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 123.945,
+            "wall_us": 127.629
+          }
+        },
+        {
+          "core": {
+            "arm": "core",
+            "cpu_us": 257.178,
+            "wall_us": 260.49
+          },
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 118.422,
+            "wall_us": 121.755
+          },
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 177.697,
+            "wall_us": 180.702
+          },
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 85.252,
+            "wall_us": 88.333
+          }
+        },
+        {
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 141.193,
+            "wall_us": 144.338
+          },
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 102.255,
+            "wall_us": 105.654
+          },
+          "core": {
+            "arm": "core",
+            "cpu_us": 280.525,
+            "wall_us": 283.78
+          },
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 203.025,
+            "wall_us": 206.443
+          }
+        },
+        {
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 86.89,
+            "wall_us": 90.028
+          },
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 195.6,
+            "wall_us": 198.724
+          },
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 133.55,
+            "wall_us": 136.682
+          },
+          "core": {
+            "arm": "core",
+            "cpu_us": 286.343,
+            "wall_us": 289.891
+          }
+        },
+        {
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 189.155,
+            "wall_us": 192.4
+          },
+          "core": {
+            "arm": "core",
+            "cpu_us": 264.41,
+            "wall_us": 267.984
+          },
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 86.895,
+            "wall_us": 90.303
+          },
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 120.365,
+            "wall_us": 123.562
+          }
+        },
+        {
+          "core": {
+            "arm": "core",
+            "cpu_us": 257.758,
+            "wall_us": 261.377
+          },
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 130.635,
+            "wall_us": 133.83
+          },
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 208.547,
+            "wall_us": 212.184
+          },
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 100.408,
+            "wall_us": 104.274
+          }
+        },
+        {
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 126.325,
+            "wall_us": 129.797
+          },
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 95.122,
+            "wall_us": 98.208
+          },
+          "core": {
+            "arm": "core",
+            "cpu_us": 277.743,
+            "wall_us": 280.891
+          },
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 203.017,
+            "wall_us": 206.276
+          }
+        },
+        {
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 104.688,
+            "wall_us": 108.23
+          },
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 196.302,
+            "wall_us": 199.661
+          },
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 145.855,
+            "wall_us": 149.528
+          },
+          "core": {
+            "arm": "core",
+            "cpu_us": 270.69,
+            "wall_us": 274.464
+          }
+        },
+        {
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 179.228,
+            "wall_us": 182.789
+          },
+          "core": {
+            "arm": "core",
+            "cpu_us": 255.01,
+            "wall_us": 258.773
+          },
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 86.347,
+            "wall_us": 89.606
+          },
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 121.473,
+            "wall_us": 124.542
+          }
+        },
+        {
+          "core": {
+            "arm": "core",
+            "cpu_us": 301.575,
+            "wall_us": 305.155
+          },
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 126.302,
+            "wall_us": 129.643
+          },
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 205.693,
+            "wall_us": 208.956
+          },
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 101.817,
+            "wall_us": 105.566
+          }
+        },
+        {
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 131.885,
+            "wall_us": 135.356
+          },
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 88.147,
+            "wall_us": 91.129
+          },
+          "core": {
+            "arm": "core",
+            "cpu_us": 287.595,
+            "wall_us": 290.968
+          },
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 203.182,
+            "wall_us": 206.239
+          }
+        },
+        {
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 93.033,
+            "wall_us": 96.438
+          },
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 180.975,
+            "wall_us": 183.786
+          },
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 124.647,
+            "wall_us": 127.835
+          },
+          "core": {
+            "arm": "core",
+            "cpu_us": 256.835,
+            "wall_us": 259.828
+          }
+        }
+      ]
+    },
+    {
+      "stages": 8,
+      "repeats": 80,
+      "work": {
+        "scan": {
+          "certificates": 128,
+          "trials": 771,
+          "queries": 275,
+          "primitives": 5199
+        },
+        "core": {
+          "certificates": 128,
+          "trials": 771,
+          "queries": 275,
+          "primitives": 5199
+        },
+        "dense": {
+          "certificates": 128,
+          "trials": 771,
+          "queries": 275,
+          "primitives": 5199
+        },
+        "fresh": {
+          "certificates": 128,
+          "trials": 15953,
+          "queries": 419,
+          "primitives": 38689
+        }
+      },
+      "summary": {
+        "scan": {
+          "cpu_us": 653.7625,
+          "ratio_scan": 1.0,
+          "wins_scan": 0,
+          "ratio_fresh": 2.570503730685434
+        },
+        "core": {
+          "cpu_us": 835.3185,
+          "ratio_scan": 1.286362782207554,
+          "wins_scan": 0,
+          "ratio_fresh": 3.2946576815279087
+        },
+        "dense": {
+          "cpu_us": 363.106,
+          "ratio_scan": 0.5559945949046439,
+          "wins_scan": 12,
+          "ratio_fresh": 1.4314580280264924
+        },
+        "fresh": {
+          "cpu_us": 252.52499999999998,
+          "ratio_scan": 0.3890290961281393,
+          "wins_scan": 12,
+          "ratio_fresh": 1.0
+        }
+      },
+      "samples": [
+        {
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 627.413,
+            "wall_us": 641.27
+          },
+          "core": {
+            "arm": "core",
+            "cpu_us": 838.775,
+            "wall_us": 854.913
+          },
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 266.975,
+            "wall_us": 284.825
+          },
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 365.6,
+            "wall_us": 385.099
+          }
+        },
+        {
+          "core": {
+            "arm": "core",
+            "cpu_us": 867.025,
+            "wall_us": 887.355
+          },
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 356.125,
+            "wall_us": 373.685
+          },
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 698.025,
+            "wall_us": 715.128
+          },
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 287.537,
+            "wall_us": 304.591
+          }
+        },
+        {
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 398.25,
+            "wall_us": 416.462
+          },
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 263.538,
+            "wall_us": 283.076
+          },
+          "core": {
+            "arm": "core",
+            "cpu_us": 865.0,
+            "wall_us": 884.77
+          },
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 653.325,
+            "wall_us": 667.45
+          }
+        },
+        {
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 281.225,
+            "wall_us": 298.83
+          },
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 723.513,
+            "wall_us": 742.75
+          },
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 381.225,
+            "wall_us": 396.777
+          },
+          "core": {
+            "arm": "core",
+            "cpu_us": 831.862,
+            "wall_us": 848.683
+          }
+        },
+        {
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 630.087,
+            "wall_us": 647.141
+          },
+          "core": {
+            "arm": "core",
+            "cpu_us": 821.375,
+            "wall_us": 835.495
+          },
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 246.25,
+            "wall_us": 259.843
+          },
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 359.025,
+            "wall_us": 374.543
+          }
+        },
+        {
+          "core": {
+            "arm": "core",
+            "cpu_us": 824.55,
+            "wall_us": 840.135
+          },
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 345.4,
+            "wall_us": 359.275
+          },
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 638.487,
+            "wall_us": 651.728
+          },
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 244.0,
+            "wall_us": 259.215
+          }
+        },
+        {
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 367.7,
+            "wall_us": 388.782
+          },
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 248.0,
+            "wall_us": 265.792
+          },
+          "core": {
+            "arm": "core",
+            "cpu_us": 822.45,
+            "wall_us": 838.527
+          },
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 711.275,
+            "wall_us": 763.771
+          }
+        },
+        {
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 283.513,
+            "wall_us": 318.22
+          },
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 654.2,
+            "wall_us": 676.481
+          },
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 409.338,
+            "wall_us": 426.151
+          },
+          "core": {
+            "arm": "core",
+            "cpu_us": 910.237,
+            "wall_us": 928.345
+          }
+        },
+        {
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 702.55,
+            "wall_us": 721.55
+          },
+          "core": {
+            "arm": "core",
+            "cpu_us": 881.138,
+            "wall_us": 900.694
+          },
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 254.45,
+            "wall_us": 270.515
+          },
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 409.675,
+            "wall_us": 424.126
+          }
+        },
+        {
+          "core": {
+            "arm": "core",
+            "cpu_us": 925.537,
+            "wall_us": 944.255
+          },
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 345.8,
+            "wall_us": 362.104
+          },
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 674.187,
+            "wall_us": 690.139
+          },
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 247.763,
+            "wall_us": 262.741
+          }
+        },
+        {
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 354.575,
+            "wall_us": 370.516
+          },
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 249.013,
+            "wall_us": 265.566
+          },
+          "core": {
+            "arm": "core",
+            "cpu_us": 823.5,
+            "wall_us": 840.036
+          },
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 642.7,
+            "wall_us": 660.528
+          }
+        },
+        {
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 250.6,
+            "wall_us": 267.417
+          },
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 643.613,
+            "wall_us": 660.804
+          },
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 360.612,
+            "wall_us": 378.92
+          },
+          "core": {
+            "arm": "core",
+            "cpu_us": 820.5,
+            "wall_us": 836.563
+          }
+        }
+      ]
+    },
+    {
+      "stages": 10,
+      "repeats": 40,
+      "work": {
+        "scan": {
+          "certificates": 143,
+          "trials": 2017,
+          "queries": 358,
+          "primitives": 7317
+        },
+        "core": {
+          "certificates": 143,
+          "trials": 2017,
+          "queries": 358,
+          "primitives": 7317
+        },
+        "dense": {
+          "certificates": 143,
+          "trials": 2017,
+          "queries": 358,
+          "primitives": 7317
+        },
+        "fresh": {
+          "certificates": 160,
+          "trials": 33805,
+          "queries": 594,
+          "primitives": 74909
+        }
+      },
+      "summary": {
+        "scan": {
+          "cpu_us": 1414.1750000000002,
+          "ratio_scan": 1.0,
+          "wins_scan": 0,
+          "ratio_fresh": 2.9720749379223443
+        },
+        "core": {
+          "cpu_us": 1672.4125,
+          "ratio_scan": 1.1999415407537475,
+          "wins_scan": 0,
+          "ratio_fresh": 3.5553900672375978
+        },
+        "dense": {
+          "cpu_us": 632.8125,
+          "ratio_scan": 0.455007665768268,
+          "wins_scan": 12,
+          "ratio_fresh": 1.3669199922117354
+        },
+        "fresh": {
+          "cpu_us": 464.875,
+          "ratio_scan": 0.3364682205604888,
+          "wins_scan": 12,
+          "ratio_fresh": 1.0
+        }
+      },
+      "samples": [
+        {
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 1358.15,
+            "wall_us": 1388.263
+          },
+          "core": {
+            "arm": "core",
+            "cpu_us": 1616.575,
+            "wall_us": 1652.156
+          },
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 460.575,
+            "wall_us": 498.854
+          },
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 620.625,
+            "wall_us": 650.98
+          }
+        },
+        {
+          "core": {
+            "arm": "core",
+            "cpu_us": 1772.25,
+            "wall_us": 1805.603
+          },
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 615.45,
+            "wall_us": 648.011
+          },
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 1402.075,
+            "wall_us": 1434.186
+          },
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 505.2,
+            "wall_us": 542.133
+          }
+        },
+        {
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 645.425,
+            "wall_us": 681.595
+          },
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 485.875,
+            "wall_us": 522.783
+          },
+          "core": {
+            "arm": "core",
+            "cpu_us": 1662.175,
+            "wall_us": 1693.996
+          },
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 1370.075,
+            "wall_us": 1404.088
+          }
+        },
+        {
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 469.175,
+            "wall_us": 501.461
+          },
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 1426.275,
+            "wall_us": 1459.022
+          },
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 690.975,
+            "wall_us": 728.089
+          },
+          "core": {
+            "arm": "core",
+            "cpu_us": 1624.0,
+            "wall_us": 1662.089
+          }
+        },
+        {
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 1366.4,
+            "wall_us": 1400.718
+          },
+          "core": {
+            "arm": "core",
+            "cpu_us": 1622.325,
+            "wall_us": 1657.785
+          },
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 447.075,
+            "wall_us": 478.382
+          },
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 619.05,
+            "wall_us": 647.847
+          }
+        },
+        {
+          "core": {
+            "arm": "core",
+            "cpu_us": 1682.65,
+            "wall_us": 1707.621
+          },
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 618.475,
+            "wall_us": 652.27
+          },
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 1474.6,
+            "wall_us": 1510.328
+          },
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 497.625,
+            "wall_us": 535.189
+          }
+        },
+        {
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 645.0,
+            "wall_us": 676.804
+          },
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 451.025,
+            "wall_us": 481.176
+          },
+          "core": {
+            "arm": "core",
+            "cpu_us": 1720.925,
+            "wall_us": 1757.97
+          },
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 1499.025,
+            "wall_us": 1535.742
+          }
+        },
+        {
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 449.1,
+            "wall_us": 480.994
+          },
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 1466.85,
+            "wall_us": 1499.992
+          },
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 686.75,
+            "wall_us": 721.584
+          },
+          "core": {
+            "arm": "core",
+            "cpu_us": 1799.925,
+            "wall_us": 1834.325
+          }
+        },
+        {
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 1380.9,
+            "wall_us": 1418.983
+          },
+          "core": {
+            "arm": "core",
+            "cpu_us": 1752.6,
+            "wall_us": 1787.739
+          },
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 481.1,
+            "wall_us": 514.676
+          },
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 675.625,
+            "wall_us": 707.534
+          }
+        },
+        {
+          "core": {
+            "arm": "core",
+            "cpu_us": 1649.6,
+            "wall_us": 1686.953
+          },
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 656.1,
+            "wall_us": 689.029
+          },
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 1363.75,
+            "wall_us": 1398.226
+          },
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 457.5,
+            "wall_us": 490.75
+          }
+        },
+        {
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 609.725,
+            "wall_us": 640.622
+          },
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 451.925,
+            "wall_us": 483.733
+          },
+          "core": {
+            "arm": "core",
+            "cpu_us": 1627.325,
+            "wall_us": 1654.936
+          },
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 1492.925,
+            "wall_us": 1523.898
+          }
+        },
+        {
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 544.325,
+            "wall_us": 576.453
+          },
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 1442.8,
+            "wall_us": 1472.407
+          },
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 597.125,
+            "wall_us": 627.198
+          },
+          "core": {
+            "arm": "core",
+            "cpu_us": 1786.85,
+            "wall_us": 1825.235
+          }
+        }
+      ]
+    },
+    {
+      "stages": 25,
+      "repeats": 15,
+      "work": {
+        "scan": {
+          "certificates": 329,
+          "trials": 7404,
+          "queries": 1023,
+          "primitives": 22416
+        },
+        "core": {
+          "certificates": 329,
+          "trials": 7404,
+          "queries": 1023,
+          "primitives": 22416
+        },
+        "dense": {
+          "certificates": 329,
+          "trials": 7404,
+          "queries": 1023,
+          "primitives": 22416
+        },
+        "fresh": {
+          "certificates": 400,
+          "trials": 87057,
+          "queries": 1515,
+          "primitives": 193569
+        }
+      },
+      "summary": {
+        "scan": {
+          "cpu_us": 4878.8665,
+          "ratio_scan": 1.0,
+          "wins_scan": 0,
+          "ratio_fresh": 4.221015943854823
+        },
+        "core": {
+          "cpu_us": 4612.3330000000005,
+          "ratio_scan": 0.9140491063795553,
+          "wins_scan": 11,
+          "ratio_fresh": 3.8699998859745266
+        },
+        "dense": {
+          "cpu_us": 1475.1335,
+          "ratio_scan": 0.29833224382322976,
+          "wins_scan": 12,
+          "ratio_fresh": 1.246890799969696
+        },
+        "fresh": {
+          "cpu_us": 1191.1335,
+          "ratio_scan": 0.2369102544265761,
+          "wins_scan": 12,
+          "ratio_fresh": 1.0
+        }
+      },
+      "samples": [
+        {
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 5302.2,
+            "wall_us": 5381.228
+          },
+          "core": {
+            "arm": "core",
+            "cpu_us": 5059.333,
+            "wall_us": 5160.956
+          },
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 1236.867,
+            "wall_us": 1327.797
+          },
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 1494.733,
+            "wall_us": 1577.619
+          }
+        },
+        {
+          "core": {
+            "arm": "core",
+            "cpu_us": 4410.467,
+            "wall_us": 4499.025
+          },
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 1491.4,
+            "wall_us": 1585.483
+          },
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 4848.867,
+            "wall_us": 4934.414
+          },
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 1145.8,
+            "wall_us": 1220.611
+          }
+        },
+        {
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 1418.0,
+            "wall_us": 1499.222
+          },
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 1147.8,
+            "wall_us": 1230.419
+          },
+          "core": {
+            "arm": "core",
+            "cpu_us": 4430.467,
+            "wall_us": 4522.253
+          },
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 4851.667,
+            "wall_us": 4939.108
+          }
+        },
+        {
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 1132.467,
+            "wall_us": 1212.931
+          },
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 4773.467,
+            "wall_us": 4849.819
+          },
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 1436.2,
+            "wall_us": 1516.067
+          },
+          "core": {
+            "arm": "core",
+            "cpu_us": 4558.933,
+            "wall_us": 4643.306
+          }
+        },
+        {
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 4877.933,
+            "wall_us": 4962.958
+          },
+          "core": {
+            "arm": "core",
+            "cpu_us": 4924.133,
+            "wall_us": 5013.094
+          },
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 1249.733,
+            "wall_us": 1339.853
+          },
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 1603.2,
+            "wall_us": 1689.861
+          }
+        },
+        {
+          "core": {
+            "arm": "core",
+            "cpu_us": 4865.2,
+            "wall_us": 4947.825
+          },
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 1427.8,
+            "wall_us": 1503.206
+          },
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 5501.533,
+            "wall_us": 5586.464
+          },
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 1242.267,
+            "wall_us": 1325.722
+          }
+        },
+        {
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 1594.8,
+            "wall_us": 1684.325
+          },
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 1331.867,
+            "wall_us": 1424.425
+          },
+          "core": {
+            "arm": "core",
+            "cpu_us": 4665.733,
+            "wall_us": 4749.961
+          },
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 4879.8,
+            "wall_us": 4963.225
+          }
+        },
+        {
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 1152.2,
+            "wall_us": 1241.0
+          },
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 4811.133,
+            "wall_us": 4899.325
+          },
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 1419.333,
+            "wall_us": 1499.6
+          },
+          "core": {
+            "arm": "core",
+            "cpu_us": 4374.933,
+            "wall_us": 4456.7
+          }
+        },
+        {
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 4779.467,
+            "wall_us": 4874.131
+          },
+          "core": {
+            "arm": "core",
+            "cpu_us": 4372.8,
+            "wall_us": 4461.192
+          },
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 1127.0,
+            "wall_us": 1207.1
+          },
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 1413.733,
+            "wall_us": 1488.639
+          }
+        },
+        {
+          "core": {
+            "arm": "core",
+            "cpu_us": 4916.733,
+            "wall_us": 4999.789
+          },
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 1611.333,
+            "wall_us": 1704.036
+          },
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 5350.667,
+            "wall_us": 5773.758
+          },
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 1300.133,
+            "wall_us": 1391.475
+          }
+        },
+        {
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 1458.867,
+            "wall_us": 1541.606
+          },
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 1138.4,
+            "wall_us": 1234.675
+          },
+          "core": {
+            "arm": "core",
+            "cpu_us": 4736.933,
+            "wall_us": 4817.669
+          },
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 5249.867,
+            "wall_us": 5346.478
+          }
+        },
+        {
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 1230.067,
+            "wall_us": 1322.667
+          },
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 4984.867,
+            "wall_us": 5074.111
+          },
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 1668.267,
+            "wall_us": 1757.219
+          },
+          "core": {
+            "arm": "core",
+            "cpu_us": 4486.0,
+            "wall_us": 4571.517
+          }
+        }
+      ]
+    },
+    {
+      "stages": 50,
+      "repeats": 7,
+      "work": {
+        "scan": {
+          "certificates": 602,
+          "trials": 20361,
+          "queries": 2130,
+          "primitives": 52662
+        },
+        "core": {
+          "certificates": 602,
+          "trials": 20361,
+          "queries": 2130,
+          "primitives": 52662
+        },
+        "dense": {
+          "certificates": 602,
+          "trials": 20361,
+          "queries": 2130,
+          "primitives": 52662
+        },
+        "fresh": {
+          "certificates": 800,
+          "trials": 185741,
+          "queries": 3050,
+          "primitives": 410926
+        }
+      },
+      "summary": {
+        "scan": {
+          "cpu_us": 15079.786,
+          "ratio_scan": 1.0,
+          "wins_scan": 0,
+          "ratio_fresh": 6.077986985085564
+        },
+        "core": {
+          "cpu_us": 10304.2855,
+          "ratio_scan": 0.6833361969246032,
+          "wins_scan": 12,
+          "ratio_fresh": 4.194058850421944
+        },
+        "dense": {
+          "cpu_us": 2897.214,
+          "ratio_scan": 0.1970446867564839,
+          "wins_scan": 12,
+          "ratio_fresh": 1.2216474364890733
+        },
+        "fresh": {
+          "cpu_us": 2396.2855,
+          "ratio_scan": 0.16452923252857293,
+          "wins_scan": 12,
+          "ratio_fresh": 1.0
+        }
+      },
+      "samples": [
+        {
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 14553.143,
+            "wall_us": 14700.988
+          },
+          "core": {
+            "arm": "core",
+            "cpu_us": 10215.571,
+            "wall_us": 10406.179
+          },
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 2381.286,
+            "wall_us": 2565.893
+          },
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 2870.0,
+            "wall_us": 3090.667
+          }
+        },
+        {
+          "core": {
+            "arm": "core",
+            "cpu_us": 10033.714,
+            "wall_us": 10252.143
+          },
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 2921.571,
+            "wall_us": 3099.601
+          },
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 14530.429,
+            "wall_us": 14720.649
+          },
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 2544.857,
+            "wall_us": 2768.5
+          }
+        },
+        {
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 3368.286,
+            "wall_us": 3570.696
+          },
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 2750.286,
+            "wall_us": 2959.071
+          },
+          "core": {
+            "arm": "core",
+            "cpu_us": 11046.143,
+            "wall_us": 11266.762
+          },
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 15550.857,
+            "wall_us": 15753.53
+          }
+        },
+        {
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 2604.857,
+            "wall_us": 2787.661
+          },
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 16130.429,
+            "wall_us": 16320.744
+          },
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 3402.857,
+            "wall_us": 3583.47
+          },
+          "core": {
+            "arm": "core",
+            "cpu_us": 10975.714,
+            "wall_us": 11163.113
+          }
+        },
+        {
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 14501.714,
+            "wall_us": 14680.696
+          },
+          "core": {
+            "arm": "core",
+            "cpu_us": 9934.857,
+            "wall_us": 10135.119
+          },
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 2379.857,
+            "wall_us": 2574.548
+          },
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 2956.571,
+            "wall_us": 3141.149
+          }
+        },
+        {
+          "core": {
+            "arm": "core",
+            "cpu_us": 9927.857,
+            "wall_us": 10126.101
+          },
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 2867.714,
+            "wall_us": 3079.845
+          },
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 14565.714,
+            "wall_us": 14762.893
+          },
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 2402.857,
+            "wall_us": 2596.756
+          }
+        },
+        {
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 2876.571,
+            "wall_us": 3056.036
+          },
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 2326.143,
+            "wall_us": 2528.339
+          },
+          "core": {
+            "arm": "core",
+            "cpu_us": 10432.429,
+            "wall_us": 10616.72
+          },
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 15381.429,
+            "wall_us": 15587.738
+          }
+        },
+        {
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 2643.286,
+            "wall_us": 2822.494
+          },
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 16021.0,
+            "wall_us": 16222.827
+          },
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 3230.857,
+            "wall_us": 3418.423
+          },
+          "core": {
+            "arm": "core",
+            "cpu_us": 11025.0,
+            "wall_us": 11215.19
+          }
+        },
+        {
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 15427.429,
+            "wall_us": 15651.857
+          },
+          "core": {
+            "arm": "core",
+            "cpu_us": 10393.0,
+            "wall_us": 10607.262
+          },
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 2389.714,
+            "wall_us": 2581.048
+          },
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 2917.857,
+            "wall_us": 3103.369
+          }
+        },
+        {
+          "core": {
+            "arm": "core",
+            "cpu_us": 10068.286,
+            "wall_us": 10206.762
+          },
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 2824.857,
+            "wall_us": 2999.28
+          },
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 14381.0,
+            "wall_us": 14563.012
+          },
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 2372.143,
+            "wall_us": 2562.619
+          }
+        },
+        {
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 2826.286,
+            "wall_us": 3009.452
+          },
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 2305.0,
+            "wall_us": 2467.631
+          },
+          "core": {
+            "arm": "core",
+            "cpu_us": 10032.857,
+            "wall_us": 10171.006
+          },
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 14778.143,
+            "wall_us": 15000.274
+          }
+        },
+        {
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 2734.857,
+            "wall_us": 2940.798
+          },
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 16361.571,
+            "wall_us": 16566.554
+          },
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 2873.429,
+            "wall_us": 3060.756
+          },
+          "core": {
+            "arm": "core",
+            "cpu_us": 10903.571,
+            "wall_us": 11080.577
+          }
+        }
+      ]
+    },
+    {
+      "stages": 100,
+      "repeats": 4,
+      "work": {
+        "scan": {
+          "certificates": 980,
+          "trials": 53567,
+          "queries": 4061,
+          "primitives": 124695
+        },
+        "core": {
+          "certificates": 980,
+          "trials": 53567,
+          "queries": 4061,
+          "primitives": 124695
+        },
+        "dense": {
+          "certificates": 980,
+          "trials": 53567,
+          "queries": 4061,
+          "primitives": 124695
+        },
+        "fresh": {
+          "certificates": 1600,
+          "trials": 382960,
+          "queries": 6184,
+          "primitives": 845062
+        }
+      },
+      "summary": {
+        "scan": {
+          "cpu_us": 49195.125,
+          "ratio_scan": 1.0,
+          "wins_scan": 0,
+          "ratio_fresh": 9.408801181905678
+        },
+        "core": {
+          "cpu_us": 20793.0,
+          "ratio_scan": 0.4240942198442793,
+          "wins_scan": 12,
+          "ratio_fresh": 4.069771728938951
+        },
+        "dense": {
+          "cpu_us": 5782.75,
+          "ratio_scan": 0.11885998679076058,
+          "wins_scan": 12,
+          "ratio_fresh": 1.1453600008925942
+        },
+        "fresh": {
+          "cpu_us": 5242.75,
+          "ratio_scan": 0.10628352622185794,
+          "wins_scan": 12,
+          "ratio_fresh": 1.0
+        }
+      },
+      "samples": [
+        {
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 51563.75,
+            "wall_us": 51859.979
+          },
+          "core": {
+            "arm": "core",
+            "cpu_us": 20569.0,
+            "wall_us": 20951.688
+          },
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 5476.25,
+            "wall_us": 5882.323
+          },
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 6021.75,
+            "wall_us": 6392.458
+          }
+        },
+        {
+          "core": {
+            "arm": "core",
+            "cpu_us": 21669.0,
+            "wall_us": 22031.979
+          },
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 5401.5,
+            "wall_us": 5729.479
+          },
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 46574.5,
+            "wall_us": 46895.125
+          },
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 4840.0,
+            "wall_us": 5152.844
+          }
+        },
+        {
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 6461.5,
+            "wall_us": 6831.021
+          },
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 5427.5,
+            "wall_us": 5781.239
+          },
+          "core": {
+            "arm": "core",
+            "cpu_us": 21017.0,
+            "wall_us": 21409.833
+          },
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 50552.25,
+            "wall_us": 50887.74
+          }
+        },
+        {
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 5547.5,
+            "wall_us": 5903.99
+          },
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 51029.0,
+            "wall_us": 51383.75
+          },
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 6348.5,
+            "wall_us": 6726.375
+          },
+          "core": {
+            "arm": "core",
+            "cpu_us": 22067.0,
+            "wall_us": 22803.781
+          }
+        },
+        {
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 49105.75,
+            "wall_us": 49484.615
+          },
+          "core": {
+            "arm": "core",
+            "cpu_us": 19751.75,
+            "wall_us": 20135.927
+          },
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 4764.5,
+            "wall_us": 5109.167
+          },
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 5471.5,
+            "wall_us": 5817.136
+          }
+        },
+        {
+          "core": {
+            "arm": "core",
+            "cpu_us": 21660.0,
+            "wall_us": 22005.521
+          },
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 5538.25,
+            "wall_us": 5865.375
+          },
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 49555.0,
+            "wall_us": 49904.979
+          },
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 5297.75,
+            "wall_us": 5703.136
+          }
+        },
+        {
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 6342.75,
+            "wall_us": 6687.417
+          },
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 5503.25,
+            "wall_us": 5861.552
+          },
+          "core": {
+            "arm": "core",
+            "cpu_us": 22293.75,
+            "wall_us": 22643.083
+          },
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 49284.5,
+            "wall_us": 49656.198
+          }
+        },
+        {
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 5187.75,
+            "wall_us": 5511.792
+          },
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 48773.75,
+            "wall_us": 49110.583
+          },
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 5518.0,
+            "wall_us": 5865.76
+          },
+          "core": {
+            "arm": "core",
+            "cpu_us": 19655.25,
+            "wall_us": 19991.188
+          }
+        },
+        {
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 51377.5,
+            "wall_us": 51710.833
+          },
+          "core": {
+            "arm": "core",
+            "cpu_us": 20470.75,
+            "wall_us": 20785.75
+          },
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 5612.25,
+            "wall_us": 5958.833
+          },
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 6170.5,
+            "wall_us": 6510.573
+          }
+        },
+        {
+          "core": {
+            "arm": "core",
+            "cpu_us": 21999.5,
+            "wall_us": 22384.812
+          },
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 5810.75,
+            "wall_us": 6163.531
+          },
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 48658.25,
+            "wall_us": 49016.156
+          },
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 5069.0,
+            "wall_us": 5424.698
+          }
+        },
+        {
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 5543.0,
+            "wall_us": 5866.375
+          },
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 4662.5,
+            "wall_us": 4971.906
+          },
+          "core": {
+            "arm": "core",
+            "cpu_us": 20365.0,
+            "wall_us": 20667.365
+          },
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 46189.5,
+            "wall_us": 46540.417
+          }
+        },
+        {
+          "fresh": {
+            "arm": "fresh",
+            "cpu_us": 4726.0,
+            "wall_us": 5065.052
+          },
+          "scan": {
+            "arm": "scan",
+            "cpu_us": 48645.25,
+            "wall_us": 48974.219
+          },
+          "dense": {
+            "arm": "dense",
+            "cpu_us": 5754.75,
+            "wall_us": 6113.198
+          },
+          "core": {
+            "arm": "core",
+            "cpu_us": 19512.0,
+            "wall_us": 19883.875
+          }
+        }
+      ]
+    }
+  ]
+}

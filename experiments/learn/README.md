@@ -70,3 +70,5 @@ shasum -a 256 -c SHA256SUMS
 See REPRODUCE.md in that clone for all seven programmes. The bundled `reuse.json` test is the clean condition, seed 1 and m=16 from `evidence/v09/reuse/final/new.tsv`. For empty, experienced and irrelevant libraries, store the ordered task ID and negative evaluation count when found, otherwise null. The two other test fixtures are the unmodified ARCH-006 plans. The library contains no historical learner implementation.
 
 The [BENCH-013 through 020 follow-up](EXTENDED.md) covers computational cost, long histories, selective references and an offline interactive replay.
+
+[Indexed discovery and promotion](DISCOVERY-RESULTS.md) covers BENCH-021 through 028, cold reference replay and the paired thousand-stage follow-up.

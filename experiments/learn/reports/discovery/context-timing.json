@@ -1,0 +1,501 @@
+{
+  "held_exact_by_seed": [
+    [
+      8,
+      61,
+      3,
+      16
+    ],
+    [
+      8,
+      61,
+      3,
+      11
+    ],
+    [
+      8,
+      61,
+      4,
+      14
+    ],
+    [
+      8,
+      61,
+      5,
+      15
+    ],
+    [
+      8,
+      64,
+      4,
+      14
+    ],
+    [
+      8,
+      60,
+      3,
+      18
+    ],
+    [
+      8,
+      61,
+      4,
+      17
+    ],
+    [
+      8,
+      58,
+      1,
+      17
+    ],
+    [
+      8,
+      63,
+      3,
+      15
+    ],
+    [
+      8,
+      62,
+      2,
+      19
+    ],
+    [
+      8,
+      61,
+      4,
+      15
+    ],
+    [
+      8,
+      62,
+      6,
+      13
+    ],
+    [
+      8,
+      63,
+      4,
+      11
+    ],
+    [
+      8,
+      60,
+      3,
+      11
+    ],
+    [
+      8,
+      62,
+      3,
+      19
+    ],
+    [
+      8,
+      60,
+      7,
+      10
+    ],
+    [
+      8,
+      64,
+      4,
+      18
+    ],
+    [
+      8,
+      61,
+      2,
+      19
+    ],
+    [
+      8,
+      62,
+      4,
+      20
+    ],
+    [
+      8,
+      62,
+      6,
+      24
+    ],
+    [
+      8,
+      62,
+      6,
+      16
+    ],
+    [
+      8,
+      63,
+      3,
+      17
+    ],
+    [
+      8,
+      61,
+      5,
+      16
+    ],
+    [
+      8,
+      51,
+      3,
+      20
+    ],
+    [
+      8,
+      61,
+      4,
+      17
+    ],
+    [
+      8,
+      63,
+      4,
+      21
+    ],
+    [
+      8,
+      60,
+      3,
+      12
+    ],
+    [
+      8,
+      63,
+      4,
+      17
+    ],
+    [
+      8,
+      60,
+      4,
+      12
+    ],
+    [
+      8,
+      62,
+      4,
+      16
+    ],
+    [
+      8,
+      61,
+      4,
+      14
+    ],
+    [
+      8,
+      62,
+      5,
+      16
+    ]
+  ],
+  "rules": 3117568,
+  "schedules": 6912,
+  "context": {
+    "platform": "macOS-27.0.1-arm64-arm-64bit",
+    "totals": {
+      "recent": {
+        "cpu_ms": 77.2895,
+        "exact": 12240,
+        "prior_visits": 0,
+        "extra_primitives": 0,
+        "search_primitives": 1014757,
+        "cpu_vs_indexed": 0.8852423822461333
+      },
+      "indexed": {
+        "cpu_ms": 85.173,
+        "exact": 15451,
+        "prior_visits": 285815,
+        "extra_primitives": 61804,
+        "search_primitives": 618153,
+        "cpu_vs_indexed": 1.0
+      },
+      "context": {
+        "cpu_ms": 329.6245,
+        "exact": 15451,
+        "prior_visits": 7493690,
+        "extra_primitives": 29974760,
+        "search_primitives": 618153,
+        "cpu_vs_indexed": 3.815752434091111
+      },
+      "exhaustive": {
+        "cpu_ms": 93.9685,
+        "exact": 16000,
+        "prior_visits": 0,
+        "extra_primitives": 0,
+        "search_primitives": 15952455,
+        "cpu_vs_indexed": 1.0841488279609224
+      }
+    },
+    "samples": [
+      {
+        "recent": {
+          "arm": "recent",
+          "cpu_us": 79142.0,
+          "wall_us": 80722.417
+        },
+        "indexed": {
+          "arm": "indexed",
+          "cpu_us": 89705.0,
+          "wall_us": 91172.917
+        },
+        "exhaustive": {
+          "arm": "exhaustive",
+          "cpu_us": 97121.0,
+          "wall_us": 98697.208
+        },
+        "context": {
+          "arm": "context",
+          "cpu_us": 336238.0,
+          "wall_us": 338582.291
+        }
+      },
+      {
+        "indexed": {
+          "arm": "indexed",
+          "cpu_us": 87640.0,
+          "wall_us": 89082.709
+        },
+        "context": {
+          "arm": "context",
+          "cpu_us": 322178.0,
+          "wall_us": 324075.917
+        },
+        "recent": {
+          "arm": "recent",
+          "cpu_us": 69316.0,
+          "wall_us": 70498.334
+        },
+        "exhaustive": {
+          "arm": "exhaustive",
+          "cpu_us": 93723.0,
+          "wall_us": 95280.166
+        }
+      },
+      {
+        "context": {
+          "arm": "context",
+          "cpu_us": 316672.0,
+          "wall_us": 318449.541
+        },
+        "exhaustive": {
+          "arm": "exhaustive",
+          "cpu_us": 86969.0,
+          "wall_us": 88453.208
+        },
+        "indexed": {
+          "arm": "indexed",
+          "cpu_us": 89649.0,
+          "wall_us": 91164.625
+        },
+        "recent": {
+          "arm": "recent",
+          "cpu_us": 77823.0,
+          "wall_us": 79130.333
+        }
+      },
+      {
+        "exhaustive": {
+          "arm": "exhaustive",
+          "cpu_us": 95214.0,
+          "wall_us": 96824.125
+        },
+        "recent": {
+          "arm": "recent",
+          "cpu_us": 77837.0,
+          "wall_us": 79456.75
+        },
+        "context": {
+          "arm": "context",
+          "cpu_us": 342217.0,
+          "wall_us": 344265.708
+        },
+        "indexed": {
+          "arm": "indexed",
+          "cpu_us": 90059.0,
+          "wall_us": 91164.25
+        }
+      },
+      {
+        "recent": {
+          "arm": "recent",
+          "cpu_us": 78310.0,
+          "wall_us": 79738.959
+        },
+        "indexed": {
+          "arm": "indexed",
+          "cpu_us": 87106.0,
+          "wall_us": 88658.125
+        },
+        "exhaustive": {
+          "arm": "exhaustive",
+          "cpu_us": 93745.0,
+          "wall_us": 95178.042
+        },
+        "context": {
+          "arm": "context",
+          "cpu_us": 308946.0,
+          "wall_us": 310771.875
+        }
+      },
+      {
+        "indexed": {
+          "arm": "indexed",
+          "cpu_us": 78924.0,
+          "wall_us": 80473.208
+        },
+        "context": {
+          "arm": "context",
+          "cpu_us": 302404.0,
+          "wall_us": 303948.292
+        },
+        "recent": {
+          "arm": "recent",
+          "cpu_us": 68772.0,
+          "wall_us": 70194.458
+        },
+        "exhaustive": {
+          "arm": "exhaustive",
+          "cpu_us": 85682.0,
+          "wall_us": 87135.167
+        }
+      },
+      {
+        "context": {
+          "arm": "context",
+          "cpu_us": 334566.0,
+          "wall_us": 336106.416
+        },
+        "exhaustive": {
+          "arm": "exhaustive",
+          "cpu_us": 96392.0,
+          "wall_us": 97674.75
+        },
+        "indexed": {
+          "arm": "indexed",
+          "cpu_us": 92145.0,
+          "wall_us": 93484.166
+        },
+        "recent": {
+          "arm": "recent",
+          "cpu_us": 80339.0,
+          "wall_us": 81406.625
+        }
+      },
+      {
+        "exhaustive": {
+          "arm": "exhaustive",
+          "cpu_us": 91852.0,
+          "wall_us": 93441.583
+        },
+        "recent": {
+          "arm": "recent",
+          "cpu_us": 78287.0,
+          "wall_us": 81733.625
+        },
+        "context": {
+          "arm": "context",
+          "cpu_us": 352292.0,
+          "wall_us": 354052.417
+        },
+        "indexed": {
+          "arm": "indexed",
+          "cpu_us": 77783.0,
+          "wall_us": 79142.791
+        }
+      },
+      {
+        "recent": {
+          "arm": "recent",
+          "cpu_us": 69533.0,
+          "wall_us": 71127.875
+        },
+        "indexed": {
+          "arm": "indexed",
+          "cpu_us": 78282.0,
+          "wall_us": 79812.167
+        },
+        "exhaustive": {
+          "arm": "exhaustive",
+          "cpu_us": 92818.0,
+          "wall_us": 94275.916
+        },
+        "context": {
+          "arm": "context",
+          "cpu_us": 324683.0,
+          "wall_us": 326318.167
+        }
+      },
+      {
+        "indexed": {
+          "arm": "indexed",
+          "cpu_us": 81211.0,
+          "wall_us": 82545.125
+        },
+        "context": {
+          "arm": "context",
+          "cpu_us": 345541.0,
+          "wall_us": 347422.459
+        },
+        "recent": {
+          "arm": "recent",
+          "cpu_us": 75924.0,
+          "wall_us": 77416.042
+        },
+        "exhaustive": {
+          "arm": "exhaustive",
+          "cpu_us": 98353.0,
+          "wall_us": 99850.666
+        }
+      },
+      {
+        "context": {
+          "arm": "context",
+          "cpu_us": 342377.0,
+          "wall_us": 344021.625
+        },
+        "exhaustive": {
+          "arm": "exhaustive",
+          "cpu_us": 94192.0,
+          "wall_us": 95646.25
+        },
+        "indexed": {
+          "arm": "indexed",
+          "cpu_us": 83240.0,
+          "wall_us": 84768.959
+        },
+        "recent": {
+          "arm": "recent",
+          "cpu_us": 76756.0,
+          "wall_us": 78357.625
+        }
+      },
+      {
+        "exhaustive": {
+          "arm": "exhaustive",
+          "cpu_us": 94939.0,
+          "wall_us": 96652.75
+        },
+        "recent": {
+          "arm": "recent",
+          "cpu_us": 74421.0,
+          "wall_us": 76045.208
+        },
+        "context": {
+          "arm": "context",
+          "cpu_us": 310656.0,
+          "wall_us": 312557.5
+        },
+        "indexed": {
+          "arm": "indexed",
+          "cpu_us": 79961.0,
+          "wall_us": 81437.75
+        }
+      }
+    ]
+  }
+}

@@ -49,7 +49,13 @@ pub struct Acquisition {
 
 pub type Library = Vec<Rc<Program>>;
 
-fn schedule(rules: Vec<Rule>, memory: &Library, arm: Arm, seed: u64, work: &mut Cost) -> Vec<Rule> {
+pub(super) fn schedule(
+    rules: Vec<Rule>,
+    memory: &Library,
+    arm: Arm,
+    seed: u64,
+    work: &mut Cost,
+) -> Vec<Rule> {
     if memory.is_empty() {
         return rules;
     }
@@ -81,7 +87,7 @@ fn schedule(rules: Vec<Rule>, memory: &Library, arm: Arm, seed: u64, work: &mut 
     pairs.into_iter().map(|(_, r)| r).collect()
 }
 
-fn compile(stage: usize, rule: Rule, memory: &Library, cost: &mut Cost) -> Program {
+pub(super) fn compile(stage: usize, rule: Rule, memory: &Library, cost: &mut Cost) -> Program {
     let parent = memory
         .iter()
         .rev()
@@ -116,16 +122,28 @@ pub fn discover(
         priority_scores: if memory.is_empty() { 0 } else { all.len() },
         ..Cost::default()
     };
+    let ordered = schedule(all, memory, arm, seed, &mut work);
+    evaluate(ordered, limit, arm, maps, evidence, work, |rule, w| {
+        compile(stage, rule, memory, w)
+    })
+}
+
+pub(super) fn evaluate(
+    ordered: Vec<Rule>,
+    limit: usize,
+    arm: Arm,
+    maps: &Maps,
+    evidence: &[Lesson],
+    mut work: Cost,
+    mut build: impl FnMut(Rule, &mut Cost) -> Program,
+) -> (Option<Rc<Program>>, Acquisition) {
     let mut cache: Vec<usize> = vec![];
     let mut accepted = None;
     let mut first = None;
     let mut matches = 0;
-    for rule in schedule(all, memory, arm, seed, &mut work)
-        .into_iter()
-        .take(limit)
-    {
+    for rule in ordered.into_iter().take(limit) {
         work.candidates += 1;
-        let candidate = compile(stage, rule, memory, &mut work);
+        let candidate = build(rule, &mut work);
         if cache.iter().any(|&i| {
             work.cached_rows += 1;
             let row = evidence[i];
