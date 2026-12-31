@@ -275,7 +275,7 @@ In four damaged files in which a page of parts was there twice, `load` with `Ver
 
 ### Features
 
-`knotrail_feature` names what a reader or writer has to understand. This version writes `sessions`, version 1, need `write`, once a session is saved. With the experimental feature `dense` it can write `dense`, version 1, need `read`, see [the dense form of a pack](dense-format.md).
+`knotrail_feature` names what a reader or writer has to understand. This version writes `sessions`, version 1, need `write`, once a session is saved. With the experimental feature `dense` it can write `dense`, `no-incoming` and `no-owners`, each version 1, need `read`, see [the dense form of a pack](dense-format.md).
 
 | Column | Type | Content |
 |---|---|---|

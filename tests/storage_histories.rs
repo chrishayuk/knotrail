@@ -556,6 +556,8 @@ impl World {
     /// Keep this repository, and damaged copies of it, each with what this
     /// code says about it.
     fn export(&self, to: &Path, name: &str) {
+        #[cfg(feature = "dense")]
+        self.export_bare(&to.join(format!("{name}-bare")));
         let keep = |name: &str, damage: &mut dyn FnMut(&Path)| {
             let dir = to.join(name);
             fs::create_dir(&dir).unwrap();
@@ -606,6 +608,38 @@ impl World {
         {
             keep(&format!("{name}-{n}"), &mut |dir| damage(how, dir, r));
         }
+    }
+}
+#[cfg(feature = "dense")]
+impl World {
+    /// In the dense form and without its indexes. Another reader can follow every edit of
+    /// it all the same.
+    fn export_bare(&self, dir: &Path) {
+        let bare = self.repo.backup(&self.scratch.0.join("bare")).unwrap();
+        let mut bare = bare;
+        let store = bare.load(Verify::Now).unwrap();
+        bare.compact_dense(&store, &[], LIMIT).unwrap();
+        for derived in Derived::ALL {
+            assert_eq!(bare.drop_index(derived).unwrap().len(), 1);
+        }
+        for path in bare.unreferenced().unwrap() {
+            fs::remove_file(path).unwrap();
+        }
+        let store = bare.load(Verify::Now).unwrap();
+        for tip in self.model.heads.values() {
+            audit(&store, *tip).unwrap();
+        }
+        drop(bare);
+        fs::create_dir(dir).unwrap();
+        for path in fs::read_dir(&self.scratch.0).unwrap() {
+            let path = path.unwrap().path();
+            let file = path.file_name().unwrap().to_str().unwrap();
+            let rest = file.strip_prefix("bare").filter(|rest| *rest != "-shm");
+            if let Some(rest) = rest {
+                fs::rename(&path, dir.join(format!("graph{rest}"))).unwrap();
+            }
+        }
+        fs::write(dir.join("expected"), self.model.text()).unwrap();
     }
 }
 fn damage(how: &str, dir: &Path, r: &mut Random) {

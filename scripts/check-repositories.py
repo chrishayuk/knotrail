@@ -32,7 +32,9 @@ FORMAT = 2
 COMPLETE = 1
 PART = 4032
 # Names of the features that this reader understands.
-KNOWN = {"dense": 1}
+KNOWN = {"dense": 1, "no-incoming": 1, "no-owners": 1}
+# Those that say which map a repository leaves out.
+WITHOUT = {"no-incoming": "R", "no-owners": "E"}
 # The lists that have a sum. The last one is there with the feature of that name.
 SUMS = {
     "heads": ("knotrail_head", "branch, tip, commits"),
@@ -162,6 +164,8 @@ def read_repository(database):
                 require(len(found) == count, "another number of objects")
                 objects.update(found)
         rows = tables.execute("SELECT branch, tip, commits FROM knotrail_head").fetchall()
+        features = tables.execute("SELECT name FROM knotrail_feature").fetchall()
+    left_out = "".join(WITHOUT.get(name, "") for name, in features)
     heads = {branch: tip for branch, tip, _ in rows}
     graphs, commits = {}, {}
     for _, tip, count in rows:
@@ -169,7 +173,7 @@ def read_repository(database):
         require(len(history) == count, "another number of commits")
         for pin, commit in history.items():
             if pin not in commits:
-                graphs[pin], _ = reader.check_commit(objects, commit, graphs)
+                graphs[pin], _ = reader.check_commit(objects, commit, graphs, left_out)
                 commits[pin] = commit, graphs[pin]
     return heads, commits
 

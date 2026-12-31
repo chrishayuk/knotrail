@@ -1,6 +1,6 @@
 # The dense form of a pack
 
-**An experiment.** Only `Repository::compact_dense` writes it, with the feature `dense`. The next version can write something else.
+**An experiment.** Only `Repository::compact_dense`, `import_dense`, `build_index` and large commits to a repository that has such packs write it, with the feature `dense`. The next version can write something else.
 
 A pack in this form has the same objects as one of the form in [the format of ordered2](ordered2-format.md), under the same digests. Only its bytes on disk are others: several chunks of one map share a block, in which equal things stand together as columns. A reader makes the bytes of each object again as that page describes them, and compares the digest. So nothing in a block has to be believed.
 
@@ -9,6 +9,21 @@ All numbers are little-endian. Only the numbers of a near, distances, shifts and
 ## In a repository
 
 The table `knotrail_feature` has the row `dense`, version 1, need `read`, while a dense pack is there. A dense pack without it is refused. The row without such a pack is allowed. A program that does not know the feature refuses the repository by that name. Segments in the database are never dense. Dense and usual packs can lie side by side. Row and name of a pack are as for others: `pin` is the pin below, `length` the size of the file, and `objects` the number of its objects.
+
+### Indexes that are left out
+
+The maps `R` and `E` follow from `F`. A repository can leave the chunks of either out, and says so with a feature of version 1, need `read`:
+
+| Feature | What can be absent |
+|---|---|
+| `no-incoming` | Any chunk of `R`, for any commit |
+| `no-owners` | Any chunk of `E`, for any commit |
+
+The state of a commit names the roots of all four maps as always, so no identity depends on this. Whoever builds an index has to get the root that the commit names. Some chunks can be there although the feature says that they need not be. Without the feature a missing chunk is damage.
+
+The writer here gives each index a pack of its own. Then an index goes with the row of its pack, and a damaged one can be dropped and built again. A reader must not rely on this.
+
+A change of uses needs both indexes. A reader that has the whole graph in memory can still replay every edit and compare all four roots. That is how `scripts/check-repositories.py` checks a repository without them.
 
 ## The file
 
@@ -127,4 +142,4 @@ The pin covers the directory. A changed directory is noticed before anything cou
 
 There are no changes against older chunks in this version, so nothing here can take more than that. If a later version has them, a limit for the length of such a chain comes with it.
 
-`Repository::damaged_blocks` names the pack, the block and every object that is lost. Nothing repairs a pack. The way back is a backup, whose objects have the same identities. The foot and the feature row leave room for a later version with parity blocks.
+`Repository::damaged_blocks` names the pack, the block and every object that is lost. Nothing repairs a pack. The way back is a backup, whose objects have the same identities. Only for a pack that holds nothing but an index there is another way: `drop_index` and `build_index`. The foot and the feature row leave room for a later version with parity blocks.
