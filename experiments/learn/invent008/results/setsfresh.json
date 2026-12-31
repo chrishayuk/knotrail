@@ -1,0 +1,613 @@
+{
+  "base_attempts": 0,
+  "base_visits": 0,
+  "bodies": [],
+  "edit_visits": 7876979,
+  "feedback": true,
+  "ok": true,
+  "pin": "9ca6fd6fcd9371efd3eae8dc3b0f7d794ad65860f3a1f0297e6de8b5d5d4cdc0",
+  "promote": false,
+  "sets": true,
+  "share": true,
+  "steps": [
+    {
+      "catalogue": null,
+      "edits": [
+        {
+          "connect": [
+            0,
+            0
+          ],
+          "id": 1000001,
+          "kind": "X",
+          "op": "create",
+          "recur": false
+        },
+        {
+          "connect": [
+            0,
+            0
+          ],
+          "id": 1000002,
+          "kind": "Y",
+          "op": "create",
+          "recur": false
+        },
+        {
+          "connect": [
+            1000001,
+            1000002
+          ],
+          "id": 1000003,
+          "kind": "Gate",
+          "op": "create",
+          "recur": false
+        }
+      ],
+      "matches": 4232,
+      "operators": [
+        "Gate",
+        "Union",
+        "Except",
+        "Meet",
+        "Move"
+      ],
+      "prior_matches": 0,
+      "probes": 1,
+      "route": "edits",
+      "selected": {
+        "body": 1000003,
+        "cost": 147,
+        "root": 1,
+        "held": {
+          "cases": 256,
+          "correct": 256,
+          "refused": 0,
+          "work": 768
+        },
+        "cuts": []
+      },
+      "unique": 1330,
+      "visits": 1322753,
+      "work": {
+        "duplicate": 21426,
+        "offered": 0,
+        "partial": 0,
+        "probes": 0,
+        "tried": 26987,
+        "visits": 1322753
+      },
+      "name": "one"
+    },
+    {
+      "catalogue": null,
+      "edits": [
+        {
+          "id": 1000001,
+          "op": "share"
+        },
+        {
+          "id": 1000002,
+          "op": "share"
+        },
+        {
+          "id": 1000003,
+          "op": "share"
+        }
+      ],
+      "matches": 4232,
+      "operators": [
+        "Gate",
+        "Union",
+        "Except",
+        "Meet",
+        "Move"
+      ],
+      "prior_matches": 0,
+      "probes": 1,
+      "route": "edits",
+      "selected": {
+        "body": 1000003,
+        "cost": 147,
+        "root": 2,
+        "held": {
+          "cases": 256,
+          "correct": 256,
+          "refused": 0,
+          "work": 768
+        },
+        "cuts": []
+      },
+      "unique": 1330,
+      "visits": 1322753,
+      "work": {
+        "duplicate": 21426,
+        "offered": 0,
+        "partial": 0,
+        "probes": 0,
+        "tried": 26987,
+        "visits": 1322753
+      },
+      "name": "two"
+    },
+    {
+      "catalogue": null,
+      "edits": [
+        {
+          "id": 1000001,
+          "op": "share"
+        },
+        {
+          "id": 1000002,
+          "op": "share"
+        },
+        {
+          "connect": [
+            1000001,
+            1000002
+          ],
+          "id": 1000004,
+          "kind": "Union",
+          "op": "create",
+          "recur": false
+        }
+      ],
+      "matches": 10424,
+      "operators": [
+        "Gate",
+        "Union",
+        "Except",
+        "Meet",
+        "Move"
+      ],
+      "prior_matches": 0,
+      "probes": 1,
+      "route": "edits",
+      "selected": {
+        "body": 1000004,
+        "cost": 147,
+        "root": 3,
+        "held": {
+          "cases": 256,
+          "correct": 256,
+          "refused": 0,
+          "work": 768
+        },
+        "cuts": []
+      },
+      "unique": 1330,
+      "visits": 1916878,
+      "work": {
+        "duplicate": 27359,
+        "offered": 0,
+        "partial": 0,
+        "probes": 0,
+        "tried": 39112,
+        "visits": 1916878
+      },
+      "name": "union"
+    },
+    {
+      "catalogue": null,
+      "edits": [
+        {
+          "id": 1000001,
+          "op": "share"
+        },
+        {
+          "id": 1000002,
+          "op": "share"
+        },
+        {
+          "id": 1000004,
+          "op": "share"
+        },
+        {
+          "id": 1000001,
+          "op": "share"
+        },
+        {
+          "id": 1000002,
+          "op": "share"
+        },
+        {
+          "connect": [
+            1000001,
+            1000002
+          ],
+          "id": 1000005,
+          "kind": "Meet",
+          "op": "create",
+          "recur": false
+        },
+        {
+          "connect": [
+            1000004,
+            1000005
+          ],
+          "id": 1000006,
+          "kind": "Except",
+          "op": "create",
+          "recur": false
+        }
+      ],
+      "matches": 3,
+      "operators": [
+        "Gate",
+        "Union",
+        "Except",
+        "Meet",
+        "Move"
+      ],
+      "prior_matches": 0,
+      "probes": 1,
+      "route": "edits",
+      "selected": {
+        "body": 1000006,
+        "cost": 343,
+        "root": 4,
+        "held": {
+          "cases": 256,
+          "correct": 256,
+          "refused": 0,
+          "work": 1792
+        },
+        "cuts": []
+      },
+      "unique": 1330,
+      "visits": 604168,
+      "work": {
+        "duplicate": 10990,
+        "offered": 0,
+        "partial": 0,
+        "probes": 0,
+        "tried": 12322,
+        "visits": 604168
+      },
+      "name": "exclusive"
+    },
+    {
+      "catalogue": null,
+      "edits": [
+        {
+          "id": 1000001,
+          "op": "share"
+        },
+        {
+          "id": 1000002,
+          "op": "share"
+        },
+        {
+          "id": 1000005,
+          "op": "share"
+        },
+        {
+          "id": 1000002,
+          "op": "share"
+        },
+        {
+          "connect": [
+            1000005,
+            1000002
+          ],
+          "id": 1000007,
+          "kind": "Move",
+          "op": "create",
+          "recur": false
+        }
+      ],
+      "matches": 116,
+      "operators": [
+        "Gate",
+        "Union",
+        "Except",
+        "Meet",
+        "Move"
+      ],
+      "prior_matches": 0,
+      "probes": 1,
+      "route": "edits",
+      "selected": {
+        "body": 1000007,
+        "cost": 245,
+        "root": 5,
+        "held": {
+          "cases": 256,
+          "correct": 221,
+          "refused": 0,
+          "work": 1280
+        },
+        "refused_inputs": [],
+        "example": [
+          3,
+          5,
+          [
+            {
+              "feedback": false,
+              "id": 1000001,
+              "local": 1,
+              "operator": null,
+              "ordered": [],
+              "value": 1
+            },
+            {
+              "feedback": false,
+              "id": 1000002,
+              "local": 1,
+              "operator": null,
+              "ordered": [],
+              "value": 255
+            },
+            {
+              "feedback": false,
+              "id": 1000005,
+              "local": 1,
+              "operator": null,
+              "ordered": [
+                1000001,
+                1000002
+              ],
+              "value": 1
+            },
+            {
+              "id": 1000002,
+              "reuse": true,
+              "value": 255
+            },
+            {
+              "feedback": false,
+              "id": 1000007,
+              "local": 1,
+              "operator": null,
+              "ordered": [
+                1000005,
+                1000002
+              ],
+              "value": 3
+            }
+          ]
+        ],
+        "cuts": []
+      },
+      "unique": 1330,
+      "visits": 604168,
+      "work": {
+        "duplicate": 10877,
+        "offered": 0,
+        "partial": 0,
+        "probes": 0,
+        "tried": 12322,
+        "visits": 604168
+      },
+      "name": "propagate"
+    },
+    {
+      "catalogue": null,
+      "edits": [
+        {
+          "id": 1000001,
+          "op": "share"
+        },
+        {
+          "id": 1000002,
+          "op": "share"
+        },
+        {
+          "connect": [
+            1000001,
+            1000002
+          ],
+          "id": 1000008,
+          "kind": "Except",
+          "op": "create",
+          "recur": false
+        },
+        {
+          "id": 1000002,
+          "op": "share"
+        },
+        {
+          "connect": [
+            1000008,
+            1000002
+          ],
+          "id": 1000009,
+          "kind": "Gate",
+          "op": "create",
+          "recur": false
+        }
+      ],
+      "matches": 66,
+      "operators": [
+        "Gate",
+        "Union",
+        "Except",
+        "Meet",
+        "Move"
+      ],
+      "prior_matches": 0,
+      "probes": 1,
+      "route": "edits",
+      "selected": {
+        "body": 1000009,
+        "cost": 245,
+        "root": 6,
+        "held": {
+          "cases": 256,
+          "correct": 256,
+          "refused": 0,
+          "work": 1280
+        },
+        "cuts": []
+      },
+      "unique": 1330,
+      "visits": 604168,
+      "work": {
+        "duplicate": 10927,
+        "offered": 0,
+        "partial": 0,
+        "probes": 0,
+        "tried": 12322,
+        "visits": 604168
+      },
+      "name": "branch_chain"
+    },
+    {
+      "catalogue": null,
+      "edits": [
+        {
+          "id": 1000001,
+          "op": "share"
+        },
+        {
+          "id": 1000002,
+          "op": "share"
+        },
+        {
+          "id": 1000005,
+          "op": "share"
+        },
+        {
+          "id": 1000001,
+          "op": "share"
+        },
+        {
+          "connect": [
+            1000005,
+            1000001
+          ],
+          "id": 1000010,
+          "kind": "Gate",
+          "op": "create",
+          "recur": false
+        }
+      ],
+      "matches": 96,
+      "operators": [
+        "Gate",
+        "Union",
+        "Except",
+        "Meet",
+        "Move"
+      ],
+      "prior_matches": 0,
+      "probes": 1,
+      "route": "edits",
+      "selected": {
+        "body": 1000010,
+        "cost": 245,
+        "root": 7,
+        "held": {
+          "cases": 256,
+          "correct": 256,
+          "refused": 0,
+          "work": 1280
+        },
+        "cuts": []
+      },
+      "unique": 1330,
+      "visits": 604168,
+      "work": {
+        "duplicate": 10897,
+        "offered": 0,
+        "partial": 0,
+        "probes": 0,
+        "tried": 12322,
+        "visits": 604168
+      },
+      "name": "overlap"
+    },
+    {
+      "catalogue": null,
+      "edits": [
+        {
+          "id": 1000001,
+          "op": "share"
+        },
+        {
+          "id": 1000002,
+          "op": "share"
+        },
+        {
+          "connect": [
+            1000001,
+            1000002
+          ],
+          "id": 1000011,
+          "kind": "Move",
+          "op": "create",
+          "recur": true
+        }
+      ],
+      "matches": 1479,
+      "operators": [
+        "Gate",
+        "Union",
+        "Except",
+        "Meet",
+        "Move"
+      ],
+      "prior_matches": 0,
+      "probes": 1,
+      "route": "edits",
+      "selected": {
+        "body": 1000011,
+        "cost": 180,
+        "root": 8,
+        "held": {
+          "cases": 256,
+          "correct": 256,
+          "refused": 0,
+          "work": 1096
+        },
+        "refused_inputs": [],
+        "example": [
+          255,
+          10,
+          [
+            {
+              "feedback": false,
+              "id": 1000001,
+              "local": 1,
+              "operator": null,
+              "ordered": [],
+              "value": 1
+            },
+            {
+              "feedback": false,
+              "id": 1000002,
+              "local": 1,
+              "operator": null,
+              "ordered": [],
+              "value": 255
+            },
+            {
+              "feedback": true,
+              "id": 1000011,
+              "local": 8,
+              "operator": null,
+              "ordered": [
+                1000001,
+                1000002
+              ],
+              "value": 255
+            }
+          ]
+        ],
+        "cuts": []
+      },
+      "unique": 1330,
+      "visits": 897923,
+      "work": {
+        "duplicate": 15509,
+        "offered": 0,
+        "partial": 0,
+        "probes": 0,
+        "tried": 18317,
+        "visits": 897923
+      },
+      "name": "outside"
+    }
+  ],
+  "visits": 7876979
+}

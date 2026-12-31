@@ -1,0 +1,148 @@
+{
+  "source": {
+    "program": {
+      "after": "966156ef7d196c550973daf058423f548caa395c8502b51f982111997cd72896",
+      "before": "df86d1d2afd30e86e5a30d99a23b4b213a61e2943e18a22f6456bb2bff701159",
+      "local": true,
+      "ok": true,
+      "operator": "",
+      "pin": "f229e1f71e443b8e1f91910b8377436079ea56fb7aa0ef4ea2dc7ff3301bf549",
+      "ports": [
+        1,
+        0
+      ],
+      "program": 1000005
+    },
+    "trial_visits": 2940,
+    "tried": 10
+  },
+  "decoy": {
+    "program": {
+      "after": "659f281c2619b9cab977b6bcb95229581397fd75faff6e4b38f8c1d7fec537bb",
+      "before": "df86d1d2afd30e86e5a30d99a23b4b213a61e2943e18a22f6456bb2bff701159",
+      "local": true,
+      "ok": true,
+      "operator": "edit_meet",
+      "pin": "1e70506cd55c488f132a15c0a80971ac7d786fdb0d08e8fe12e395618179af84",
+      "ports": [
+        0,
+        1
+      ],
+      "program": 1000005
+    },
+    "trial_visits": 4410,
+    "tried": 15
+  },
+  "transfer": {
+    "fresh": {
+      "first": {
+        "body": 1000003,
+        "kind": "edit_branch",
+        "route": "substitute",
+        "sibling_errors": 42,
+        "target_errors": 30
+      },
+      "selected": {
+        "body": 1000004,
+        "content": "551a3e4a94970f99142b7e55447254689d4939fd5a687796d6f66fb827f175be",
+        "pin": "97f73392ee2c6ca08778f74fc05f90237032e162372524eb854fa92fd0dbfa3f",
+        "route": "duplicate_redirect"
+      },
+      "visits": 4116,
+      "tried": 14,
+      "held": 256
+    },
+    "inherited": {
+      "first": {
+        "body": 1000004,
+        "kind": "edit_except",
+        "route": "transferred",
+        "sibling_errors": 0,
+        "target_errors": 0
+      },
+      "selected": {
+        "body": 1000004,
+        "content": "551a3e4a94970f99142b7e55447254689d4939fd5a687796d6f66fb827f175be",
+        "pin": "97f73392ee2c6ca08778f74fc05f90237032e162372524eb854fa92fd0dbfa3f",
+        "route": "transferred"
+      },
+      "visits": 294,
+      "tried": 1,
+      "held": 256
+    },
+    "other": {
+      "first": {
+        "body": 1000004,
+        "kind": "edit_meet",
+        "route": "transferred",
+        "sibling_errors": 0,
+        "target_errors": 42
+      },
+      "selected": {
+        "body": 1000004,
+        "content": "551a3e4a94970f99142b7e55447254689d4939fd5a687796d6f66fb827f175be",
+        "pin": "97f73392ee2c6ca08778f74fc05f90237032e162372524eb854fa92fd0dbfa3f",
+        "route": "duplicate_redirect"
+      },
+      "visits": 4410,
+      "tried": 15,
+      "held": 256
+    }
+  },
+  "misleading": {
+    "fresh": {
+      "first": {
+        "body": 1000003,
+        "kind": "edit_branch",
+        "route": "substitute",
+        "sibling_errors": 42,
+        "target_errors": 24
+      },
+      "selected": {
+        "body": 1000004,
+        "content": "545e5f41eea663e4b67d9add58dde2b66da9eba4bac17351f199fefbd96ade63",
+        "pin": "9122e90def5b07cd7eaa7b6538a0a57a6f392c63c9e6bc111261c90f66d03115",
+        "route": "duplicate_redirect"
+      },
+      "visits": 4410,
+      "tried": 15,
+      "held": 256
+    },
+    "inherited": {
+      "first": {
+        "body": 1000004,
+        "kind": "edit_except",
+        "route": "transferred",
+        "sibling_errors": 0,
+        "target_errors": 42
+      },
+      "selected": {
+        "body": 1000004,
+        "content": "545e5f41eea663e4b67d9add58dde2b66da9eba4bac17351f199fefbd96ade63",
+        "pin": "9122e90def5b07cd7eaa7b6538a0a57a6f392c63c9e6bc111261c90f66d03115",
+        "route": "duplicate_redirect"
+      },
+      "visits": 4410,
+      "tried": 15,
+      "held": 256
+    },
+    "other": {
+      "first": {
+        "body": 1000004,
+        "kind": "edit_meet",
+        "route": "transferred",
+        "sibling_errors": 0,
+        "target_errors": 0
+      },
+      "selected": {
+        "body": 1000004,
+        "content": "545e5f41eea663e4b67d9add58dde2b66da9eba4bac17351f199fefbd96ade63",
+        "pin": "9122e90def5b07cd7eaa7b6538a0a57a6f392c63c9e6bc111261c90f66d03115",
+        "route": "transferred"
+      },
+      "visits": 294,
+      "tried": 1,
+      "held": 256
+    }
+  }
+}

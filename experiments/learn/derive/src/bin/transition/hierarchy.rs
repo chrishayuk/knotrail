@@ -2,6 +2,8 @@
 use super::*;
 #[path = "adaptive.rs"]
 mod adaptive;
+#[path = "edits.rs"]
+mod edits;
 #[path = "lifetime.rs"]
 mod lifetime;
 use std::{collections::BTreeSet, time::Instant};
@@ -35,6 +37,23 @@ fn features(s: &Search) -> Vec<Machine> {
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
 pub(super) enum Query {
+    Editfit {
+        tasks: Vec<Vec<i64>>,
+        sets: bool,
+        promote: bool,
+        share: bool,
+        feedback: bool,
+    },
+    Capture {
+        pin: String,
+        root: Id,
+    },
+    Specialise {
+        prior: Option<edits::Prior>,
+        pin: String,
+        root: Id,
+        answers: Vec<i64>,
+    },
     Adaptive {
         tasks: Vec<Vec<i64>>,
         strategy: adaptive::Policy,
@@ -462,6 +481,9 @@ fn evaluate(
     strict: bool,
 ) -> Result<J> {
     let n = g.get(root)?.record;
+    if n.label == "binding" || n.label.starts_with("edit_") {
+        return edits::read(g, root, inputs, cut, content);
+    }
     if n.label == "attach" {
         return adaptive::evaluate_join(g, root, inputs, cut, content);
     }
@@ -582,6 +604,20 @@ fn evaluate(
 }
 pub(super) fn process(path: &Path, q: Query) -> Result<J> {
     match q {
+        Query::Editfit {
+            tasks,
+            sets,
+            promote,
+            share,
+            feedback,
+        } => edits::fit(path, tasks, sets, promote, share, feedback),
+        Query::Capture { pin, root } => edits::capture(path, pin, root),
+        Query::Specialise {
+            pin,
+            root,
+            answers,
+            prior,
+        } => edits::revise(path, pin, root, answers, prior),
         Query::Adaptive {
             tasks,
             strategy,
