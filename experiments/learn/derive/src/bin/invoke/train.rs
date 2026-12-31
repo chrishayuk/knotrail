@@ -50,7 +50,7 @@ impl Operations for Fit {
                 .ok_or("missing evidence")
         };
         match c.node.record.label {
-            "policy" => Ok(None),
+            "policy" | "example" | "scope" | "configuration" => Ok(None),
             "score" => {
                 let mut exact = 0;
                 for i in (0..c.inputs.len()).step_by(2) {
