@@ -1,0 +1,890 @@
+{
+  "exact_preservation": [
+    {
+      "policy": [
+        28,
+        32,
+        40,
+        52,
+        48,
+        44,
+        52
+      ],
+      "protected": [
+        "0",
+        "0",
+        "0",
+        "0"
+      ]
+    },
+    {
+      "policy": [
+        28,
+        32,
+        40,
+        52,
+        48,
+        44,
+        44
+      ],
+      "protected": [
+        "0",
+        "0",
+        "203960736147/1600000000000000",
+        "2026598541757808193/6400000000000000000000"
+      ]
+    },
+    {
+      "policy": [
+        28,
+        32,
+        40,
+        52,
+        48,
+        44,
+        48
+      ],
+      "protected": [
+        "0",
+        "0",
+        "0",
+        "0"
+      ]
+    },
+    {
+      "policy": [
+        28,
+        32,
+        40,
+        52,
+        48,
+        44,
+        56
+      ],
+      "protected": [
+        "0",
+        "0",
+        "2146443937547/1600000000000000",
+        "31493680210355528193/6400000000000000000000"
+      ]
+    },
+    {
+      "policy": [
+        28,
+        32,
+        40,
+        52,
+        48,
+        44,
+        60
+      ],
+      "protected": [
+        "0",
+        "0",
+        "203960736147/1600000000000000",
+        "2026598541757808193/6400000000000000000000"
+      ]
+    },
+    {
+      "policy": [
+        28,
+        32,
+        40,
+        52,
+        48,
+        60,
+        52
+      ],
+      "protected": [
+        "0",
+        "0",
+        "0",
+        "0"
+      ]
+    }
+  ],
+  "stream": {
+    "0": [
+      {
+        "plan0": 64,
+        "cost": 35724376.25599999,
+        "net": -30169100.326831564,
+        "observed": -35569688.75599999,
+        "approved": 4,
+        "damage": 4,
+        "good": 0
+      },
+      {
+        "plan0": 64,
+        "cost": 36161380.804,
+        "net": -17096337.206313606,
+        "observed": -36699662.05399999,
+        "approved": 16,
+        "damage": 2,
+        "good": 14
+      },
+      {
+        "plan0": 64,
+        "cost": 35663198.71600001,
+        "net": -35663198.71600001,
+        "observed": -35663198.71600001
+      }
+    ],
+    "1": [
+      {
+        "plan1": 64,
+        "cost": 35988316.622,
+        "net": -30433040.69283158,
+        "observed": -35833629.122,
+        "approved": 4,
+        "damage": 4,
+        "good": 0
+      },
+      {
+        "plan1": 64,
+        "cost": 36759729.374000005,
+        "net": -9485512.24453678,
+        "observed": -31567541.874,
+        "approved": 23,
+        "damage": 2,
+        "good": 21
+      },
+      {
+        "plan1": 64,
+        "cost": 35900286.620000005,
+        "net": -35900286.620000005,
+        "observed": -35900286.620000005
+      }
+    ],
+    "2": [
+      {
+        "plan2": 64,
+        "cost": 39205732.304000005,
+        "net": -13882596.747147623,
+        "observed": -57451044.80400001,
+        "approved": 18,
+        "damage": 9,
+        "good": 9
+      },
+      {
+        "plan2": 64,
+        "cost": 39027964.820000015,
+        "net": -22013442.256138757,
+        "observed": -50101402.32000001,
+        "approved": 12,
+        "damage": 11,
+        "good": 1
+      },
+      {
+        "plan2": 64,
+        "cost": 39186358.25800001,
+        "net": -24882625.900188006,
+        "observed": -42579327.008,
+        "approved": 10,
+        "damage": 2,
+        "good": 8
+      }
+    ],
+    "3": [
+      {
+        "plan3": 64,
+        "cost": 36418893.29400001,
+        "net": -15370345.975888768,
+        "observed": -45437643.293999985,
+        "approved": 15,
+        "damage": 9,
+        "good": 6
+      },
+      {
+        "plan3": 64,
+        "cost": 36437882.16999998,
+        "net": -13923612.675582152,
+        "observed": -47993350.91999999,
+        "approved": 17,
+        "damage": 12,
+        "good": 5
+      },
+      {
+        "plan3": 64,
+        "cost": 36369926.504,
+        "net": -22321662.572352745,
+        "observed": -36096489.004,
+        "approved": 10,
+        "damage": 6,
+        "good": 4
+      }
+    ],
+    "greedy": [
+      {
+        "plan0": 33,
+        "cost": 36061762.972,
+        "net": -27676906.26138599,
+        "observed": -38872700.472,
+        "plan1": 23,
+        "plan2": 4,
+        "plan3": 4,
+        "approved": 6,
+        "damage": 5,
+        "good": 1
+      },
+      {
+        "plan0": 14,
+        "cost": 37075237.84199999,
+        "net": -15724955.4422236,
+        "observed": -44063519.09199999,
+        "plan1": 31,
+        "approved": 17,
+        "damage": 6,
+        "good": 11,
+        "plan3": 6,
+        "plan2": 13
+      },
+      {
+        "plan1": 32,
+        "cost": 36883233.21399999,
+        "net": -32612890.633400943,
+        "observed": -35301201.96399999,
+        "plan3": 16,
+        "approved": 3,
+        "damage": 1,
+        "good": 2,
+        "plan2": 16
+      }
+    ],
+    "periodic": [
+      {
+        "plan0": 16,
+        "cost": 36871072.213999994,
+        "net": -21382046.48319927,
+        "observed": -43342947.21400002,
+        "plan1": 16,
+        "plan2": 16,
+        "plan3": 16,
+        "approved": 11,
+        "damage": 6,
+        "good": 5
+      },
+      {
+        "plan0": 16,
+        "cost": 37094906.30800001,
+        "net": -15888889.355600769,
+        "observed": -43591000.05799999,
+        "plan1": 16,
+        "plan2": 16,
+        "approved": 16,
+        "damage": 10,
+        "good": 6,
+        "plan3": 16
+      },
+      {
+        "plan0": 16,
+        "cost": 36880770.65200001,
+        "net": -25558201.868075605,
+        "observed": -42673739.401999995,
+        "plan1": 16,
+        "plan2": 16,
+        "plan3": 16,
+        "approved": 8,
+        "damage": 3,
+        "good": 5
+      }
+    ],
+    "chosen": [
+      {
+        "plan0": 26,
+        "cost": 36333166.174,
+        "net": -25114483.02379832,
+        "observed": -38880041.174,
+        "plan1": 22,
+        "plan2": 8,
+        "plan3": 8,
+        "approved": 8,
+        "damage": 5,
+        "good": 3
+      },
+      {
+        "plan0": 26,
+        "cost": 36784408.43399999,
+        "net": -10269314.653415611,
+        "observed": -41546127.18399999,
+        "approved": 21,
+        "damage": 8,
+        "good": 13,
+        "plan3": 6,
+        "plan1": 23,
+        "plan2": 9
+      },
+      {
+        "plan0": 36,
+        "cost": 36061658.49200001,
+        "net": -31843258.728262316,
+        "observed": -37573377.24200001,
+        "plan3": 5,
+        "plan2": 4,
+        "approved": 3,
+        "damage": 2,
+        "good": 1,
+        "plan1": 19
+      }
+    ]
+  },
+  "fixed": {
+    "128": {
+      "sign": {
+        "qualified": 55,
+        "valid": 18,
+        "false": 37,
+        "damage": 37,
+        "eligible": 96,
+        "missed": 78,
+        "screened_out": 6741,
+        "harm_signal": 484,
+        "wrong_harm_signal": 78,
+        "unresolved": 0,
+        "valid_zero": 18
+      },
+      "exact": {
+        "qualified": 0,
+        "valid": 0,
+        "false": 0,
+        "damage": 0,
+        "eligible": 96,
+        "missed": 96,
+        "screened_out": 6741,
+        "harm_signal": 197,
+        "wrong_harm_signal": 0,
+        "unresolved": 342,
+        "valid_zero": 0
+      },
+      "bayes": {
+        "qualified": 0,
+        "valid": 0,
+        "false": 0,
+        "damage": 0,
+        "eligible": 96,
+        "missed": 96,
+        "screened_out": 6741,
+        "harm_signal": 218,
+        "wrong_harm_signal": 0,
+        "unresolved": 321,
+        "valid_zero": 0
+      },
+      "bound0": {
+        "qualified": 0,
+        "valid": 0,
+        "false": 0,
+        "damage": 0,
+        "eligible": 96,
+        "missed": 96,
+        "screened_out": 6741,
+        "harm_signal": 148,
+        "wrong_harm_signal": 0,
+        "unresolved": 391,
+        "valid_zero": 0
+      },
+      "bound1": {
+        "qualified": 0,
+        "valid": 0,
+        "false": 0,
+        "damage": 0,
+        "eligible": 192,
+        "missed": 192,
+        "screened_out": 6741,
+        "harm_signal": 137,
+        "wrong_harm_signal": 0,
+        "unresolved": 402,
+        "valid_zero": 0
+      },
+      "bound2": {
+        "qualified": 0,
+        "valid": 0,
+        "false": 0,
+        "damage": 0,
+        "eligible": 304,
+        "missed": 304,
+        "screened_out": 6741,
+        "harm_signal": 131,
+        "wrong_harm_signal": 0,
+        "unresolved": 408,
+        "valid_zero": 0
+      }
+    },
+    "640": {
+      "sign": {
+        "qualified": 23,
+        "valid": 12,
+        "false": 11,
+        "damage": 11,
+        "eligible": 96,
+        "missed": 84,
+        "screened_out": 6813,
+        "harm_signal": 444,
+        "wrong_harm_signal": 84,
+        "unresolved": 0,
+        "valid_zero": 12
+      },
+      "exact": {
+        "qualified": 0,
+        "valid": 0,
+        "false": 0,
+        "damage": 0,
+        "eligible": 96,
+        "missed": 96,
+        "screened_out": 6813,
+        "harm_signal": 191,
+        "wrong_harm_signal": 0,
+        "unresolved": 276,
+        "valid_zero": 0
+      },
+      "bayes": {
+        "qualified": 0,
+        "valid": 0,
+        "false": 0,
+        "damage": 0,
+        "eligible": 96,
+        "missed": 96,
+        "screened_out": 6813,
+        "harm_signal": 197,
+        "wrong_harm_signal": 0,
+        "unresolved": 270,
+        "valid_zero": 0
+      },
+      "bound0": {
+        "qualified": 0,
+        "valid": 0,
+        "false": 0,
+        "damage": 0,
+        "eligible": 96,
+        "missed": 96,
+        "screened_out": 6813,
+        "harm_signal": 168,
+        "wrong_harm_signal": 0,
+        "unresolved": 299,
+        "valid_zero": 0
+      },
+      "bound1": {
+        "qualified": 0,
+        "valid": 0,
+        "false": 0,
+        "damage": 0,
+        "eligible": 192,
+        "missed": 192,
+        "screened_out": 6813,
+        "harm_signal": 155,
+        "wrong_harm_signal": 0,
+        "unresolved": 312,
+        "valid_zero": 0
+      },
+      "bound2": {
+        "qualified": 0,
+        "valid": 0,
+        "false": 0,
+        "damage": 0,
+        "eligible": 304,
+        "missed": 304,
+        "screened_out": 6813,
+        "harm_signal": 146,
+        "wrong_harm_signal": 0,
+        "unresolved": 321,
+        "valid_zero": 0
+      }
+    },
+    "2048": {
+      "sign": {
+        "qualified": 16,
+        "valid": 12,
+        "false": 4,
+        "damage": 4,
+        "eligible": 96,
+        "missed": 84,
+        "screened_out": 6812,
+        "harm_signal": 452,
+        "wrong_harm_signal": 84,
+        "unresolved": 0,
+        "valid_zero": 12
+      },
+      "exact": {
+        "qualified": 0,
+        "valid": 0,
+        "false": 0,
+        "damage": 0,
+        "eligible": 96,
+        "missed": 96,
+        "screened_out": 6812,
+        "harm_signal": 279,
+        "wrong_harm_signal": 0,
+        "unresolved": 189,
+        "valid_zero": 0
+      },
+      "bayes": {
+        "qualified": 0,
+        "valid": 0,
+        "false": 0,
+        "damage": 0,
+        "eligible": 96,
+        "missed": 96,
+        "screened_out": 6812,
+        "harm_signal": 283,
+        "wrong_harm_signal": 0,
+        "unresolved": 185,
+        "valid_zero": 0
+      },
+      "bound0": {
+        "qualified": 0,
+        "valid": 0,
+        "false": 0,
+        "damage": 0,
+        "eligible": 96,
+        "missed": 96,
+        "screened_out": 6812,
+        "harm_signal": 198,
+        "wrong_harm_signal": 0,
+        "unresolved": 270,
+        "valid_zero": 0
+      },
+      "bound1": {
+        "qualified": 1,
+        "valid": 1,
+        "false": 0,
+        "damage": 0,
+        "eligible": 192,
+        "missed": 191,
+        "screened_out": 6812,
+        "harm_signal": 171,
+        "wrong_harm_signal": 0,
+        "unresolved": 296,
+        "valid_zero": 1
+      },
+      "bound2": {
+        "qualified": 39,
+        "valid": 39,
+        "false": 0,
+        "damage": 0,
+        "eligible": 304,
+        "missed": 265,
+        "screened_out": 6812,
+        "harm_signal": 169,
+        "wrong_harm_signal": 0,
+        "unresolved": 260,
+        "valid_zero": 32
+      }
+    }
+  },
+  "sequential": {
+    "exact": {
+      "qualified": 0,
+      "valid": 0,
+      "false": 0,
+      "damage": 0,
+      "eligible": 96,
+      "missed": 96,
+      "screened_out": 6756,
+      "harm_signal": 309,
+      "wrong_harm_signal": 0,
+      "unresolved": 215,
+      "valid_zero": 0,
+      "roots": 3786240,
+      "at_128": 5016,
+      "at_640": 1060,
+      "at_2048": 1204
+    },
+    "bound0": {
+      "qualified": 0,
+      "valid": 0,
+      "false": 0,
+      "damage": 0,
+      "eligible": 96,
+      "missed": 96,
+      "screened_out": 6766,
+      "harm_signal": 227,
+      "wrong_harm_signal": 0,
+      "unresolved": 287,
+      "valid_zero": 0,
+      "roots": 4740864,
+      "at_128": 4367,
+      "at_640": 1267,
+      "at_2048": 1646
+    },
+    "bound1": {
+      "qualified": 0,
+      "valid": 0,
+      "false": 0,
+      "damage": 0,
+      "eligible": 192,
+      "missed": 192,
+      "screened_out": 6766,
+      "harm_signal": 215,
+      "wrong_harm_signal": 0,
+      "unresolved": 299,
+      "valid_zero": 0,
+      "roots": 5010432,
+      "at_128": 4231,
+      "at_640": 1261,
+      "at_2048": 1788
+    },
+    "bound2": {
+      "qualified": 22,
+      "valid": 22,
+      "false": 0,
+      "damage": 0,
+      "eligible": 304,
+      "missed": 282,
+      "screened_out": 6770,
+      "harm_signal": 211,
+      "wrong_harm_signal": 0,
+      "unresolved": 277,
+      "valid_zero": 19,
+      "roots": 4915584,
+      "at_128": 4111,
+      "at_640": 1492,
+      "at_2048": 1677
+    }
+  },
+  "target": {
+    "uniform": {
+      "calls": 928432,
+      "distinctions": 107352,
+      "damages": 99738,
+      "uses": 13535136,
+      "excluded": 1933240,
+      "all_distinctions": 843147,
+      "challenge_bill": 2980067.008,
+      "by_panel": [
+        6828,
+        6710,
+        6601,
+        6787,
+        7234,
+        6283,
+        6459,
+        6697,
+        6882,
+        6642,
+        6552,
+        6109,
+        7171,
+        6704,
+        7476,
+        6217
+      ],
+      "review": {
+        "qualified": 3,
+        "valid": 2,
+        "false": 1,
+        "damage": 1,
+        "eligible": 12,
+        "missed": 10,
+        "screened_out": 0,
+        "harm_signal": 13,
+        "wrong_harm_signal": 10,
+        "unresolved": 0,
+        "valid_zero": 2
+      },
+      "review_exact": {
+        "qualified": 0,
+        "valid": 0,
+        "false": 0,
+        "damage": 0,
+        "eligible": 12,
+        "missed": 12,
+        "screened_out": 0,
+        "harm_signal": 1,
+        "wrong_harm_signal": 0,
+        "unresolved": 15,
+        "valid_zero": 0
+      },
+      "changed_choices": 7
+    },
+    "reachable": {
+      "calls": 928432,
+      "distinctions": 141291,
+      "damages": 129337,
+      "uses": 12538486,
+      "excluded": 1933240,
+      "all_distinctions": 843147,
+      "challenge_bill": 2970100.508,
+      "by_panel": [
+        8772,
+        8612,
+        8195,
+        8653,
+        9406,
+        8662,
+        8418,
+        8956,
+        8730,
+        8684,
+        8395,
+        8847,
+        9753,
+        9057,
+        9595,
+        8556
+      ],
+      "review": {
+        "qualified": 2,
+        "valid": 0,
+        "false": 2,
+        "damage": 2,
+        "eligible": 7,
+        "missed": 7,
+        "screened_out": 0,
+        "harm_signal": 14,
+        "wrong_harm_signal": 7,
+        "unresolved": 0,
+        "valid_zero": 0
+      },
+      "review_exact": {
+        "qualified": 0,
+        "valid": 0,
+        "false": 0,
+        "damage": 0,
+        "eligible": 7,
+        "missed": 7,
+        "screened_out": 0,
+        "harm_signal": 2,
+        "wrong_harm_signal": 0,
+        "unresolved": 14,
+        "valid_zero": 0
+      },
+      "changed_choices": 9
+    },
+    "learned": {
+      "calls": 928432,
+      "distinctions": 329700,
+      "damages": 305795,
+      "uses": 8963742,
+      "excluded": 1933240,
+      "all_distinctions": 843147,
+      "challenge_bill": 2934353.068,
+      "by_panel": [
+        20372,
+        19923,
+        20038,
+        20531,
+        20655,
+        21034,
+        20952,
+        20575,
+        19620,
+        20038,
+        20305,
+        20826,
+        21711,
+        20375,
+        21554,
+        21191
+      ],
+      "review": {
+        "qualified": 4,
+        "valid": 2,
+        "false": 2,
+        "damage": 2,
+        "eligible": 9,
+        "missed": 7,
+        "screened_out": 0,
+        "harm_signal": 12,
+        "wrong_harm_signal": 7,
+        "unresolved": 0,
+        "valid_zero": 2
+      },
+      "review_exact": {
+        "qualified": 0,
+        "valid": 0,
+        "false": 0,
+        "damage": 0,
+        "eligible": 9,
+        "missed": 9,
+        "screened_out": 0,
+        "harm_signal": 4,
+        "wrong_harm_signal": 0,
+        "unresolved": 12,
+        "valid_zero": 0
+      },
+      "changed_choices": 7
+    },
+    "possible_calls": 7454720
+  },
+  "bill": 554247426,
+  "independent": {
+    "sign": {
+      "qualified": 4,
+      "valid": 3,
+      "false": 1,
+      "damage": 1,
+      "eligible": 13,
+      "missed": 10,
+      "screened_out": 0,
+      "harm_signal": 12,
+      "wrong_harm_signal": 10,
+      "unresolved": 0,
+      "valid_zero": 3
+    },
+    "exact": {
+      "qualified": 0,
+      "valid": 0,
+      "false": 0,
+      "damage": 0,
+      "eligible": 13,
+      "missed": 13,
+      "screened_out": 0,
+      "harm_signal": 1,
+      "wrong_harm_signal": 0,
+      "unresolved": 15,
+      "valid_zero": 0
+    },
+    "bayes": {
+      "qualified": 0,
+      "valid": 0,
+      "false": 0,
+      "damage": 0,
+      "eligible": 13,
+      "missed": 13,
+      "screened_out": 0,
+      "harm_signal": 1,
+      "wrong_harm_signal": 0,
+      "unresolved": 15,
+      "valid_zero": 0
+    },
+    "bound0": {
+      "qualified": 0,
+      "valid": 0,
+      "false": 0,
+      "damage": 0,
+      "eligible": 13,
+      "missed": 13,
+      "screened_out": 0,
+      "harm_signal": 0,
+      "wrong_harm_signal": 0,
+      "unresolved": 16,
+      "valid_zero": 0
+    },
+    "bound1": {
+      "qualified": 0,
+      "valid": 0,
+      "false": 0,
+      "damage": 0,
+      "eligible": 13,
+      "missed": 13,
+      "screened_out": 0,
+      "harm_signal": 0,
+      "wrong_harm_signal": 0,
+      "unresolved": 16,
+      "valid_zero": 0
+    },
+    "bound2": {
+      "qualified": 4,
+      "valid": 4,
+      "false": 0,
+      "damage": 0,
+      "eligible": 16,
+      "missed": 12,
+      "screened_out": 0,
+      "harm_signal": 0,
+      "wrong_harm_signal": 0,
+      "unresolved": 12,
+      "valid_zero": 3
+    }
+  },
+  "diagnostic_full_cost": 141941859.296
+}

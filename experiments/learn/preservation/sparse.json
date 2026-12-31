@@ -1,0 +1,578 @@
+[
+  {
+    "count": 1,
+    "layout": "close",
+    "base": "7b06fc31aa4f26f819c15dfa2688d824b9523495ee1bcb0cf73c0d3d37f285f2",
+    "edited": {
+      "load_us": 61471,
+      "pin": "541d804375f3c1431443cd2db9b708e79d5a0a81641768be0be19b167acf81fe",
+      "prepare_us": 65,
+      "prior": "9fac79543cae94f0cf622b04f199d2d0afc912071a20264fe5c2dca0ec3d60e7",
+      "publish_us": 10892,
+      "segment": 8592,
+      "validate_us": 20
+    },
+    "growth": 12288,
+    "restored": {
+      "load_us": 59594,
+      "pin": "1cfe0e2a492ab3925d450eb17ff96ccb093fe23f9bb859cc9da744fe6b0a08ac",
+      "prepare_us": 41,
+      "prior": "918cec3bc2e8b62dc88c60e930d79086b4ab102645ea64ce3ad2902c128f8b51",
+      "publish_us": 10545,
+      "segment": 304,
+      "validate_us": 4
+    }
+  },
+  {
+    "count": 1,
+    "layout": "close",
+    "base": "7b06fc31aa4f26f819c15dfa2688d824b9523495ee1bcb0cf73c0d3d37f285f2",
+    "edited": {
+      "load_us": 72231,
+      "pin": "541d804375f3c1431443cd2db9b708e79d5a0a81641768be0be19b167acf81fe",
+      "prepare_us": 60,
+      "prior": "9fac79543cae94f0cf622b04f199d2d0afc912071a20264fe5c2dca0ec3d60e7",
+      "publish_us": 12134,
+      "segment": 8592,
+      "validate_us": 6
+    },
+    "growth": 12288,
+    "restored": {
+      "load_us": 68677,
+      "pin": "1cfe0e2a492ab3925d450eb17ff96ccb093fe23f9bb859cc9da744fe6b0a08ac",
+      "prepare_us": 51,
+      "prior": "918cec3bc2e8b62dc88c60e930d79086b4ab102645ea64ce3ad2902c128f8b51",
+      "publish_us": 10984,
+      "segment": 304,
+      "validate_us": 6
+    }
+  },
+  {
+    "count": 1,
+    "layout": "close",
+    "base": "7b06fc31aa4f26f819c15dfa2688d824b9523495ee1bcb0cf73c0d3d37f285f2",
+    "edited": {
+      "load_us": 99438,
+      "pin": "541d804375f3c1431443cd2db9b708e79d5a0a81641768be0be19b167acf81fe",
+      "prepare_us": 128,
+      "prior": "9fac79543cae94f0cf622b04f199d2d0afc912071a20264fe5c2dca0ec3d60e7",
+      "publish_us": 16655,
+      "segment": 8592,
+      "validate_us": 12
+    },
+    "growth": 12288,
+    "restored": {
+      "load_us": 139657,
+      "pin": "1cfe0e2a492ab3925d450eb17ff96ccb093fe23f9bb859cc9da744fe6b0a08ac",
+      "prepare_us": 68,
+      "prior": "918cec3bc2e8b62dc88c60e930d79086b4ab102645ea64ce3ad2902c128f8b51",
+      "publish_us": 15309,
+      "segment": 304,
+      "validate_us": 8
+    }
+  },
+  {
+    "count": 1,
+    "layout": "spread",
+    "base": "7b06fc31aa4f26f819c15dfa2688d824b9523495ee1bcb0cf73c0d3d37f285f2",
+    "edited": {
+      "load_us": 89263,
+      "pin": "541d804375f3c1431443cd2db9b708e79d5a0a81641768be0be19b167acf81fe",
+      "prepare_us": 69,
+      "prior": "9fac79543cae94f0cf622b04f199d2d0afc912071a20264fe5c2dca0ec3d60e7",
+      "publish_us": 12626,
+      "segment": 8592,
+      "validate_us": 9
+    },
+    "growth": 12288,
+    "restored": {
+      "load_us": 91839,
+      "pin": "1cfe0e2a492ab3925d450eb17ff96ccb093fe23f9bb859cc9da744fe6b0a08ac",
+      "prepare_us": 62,
+      "prior": "918cec3bc2e8b62dc88c60e930d79086b4ab102645ea64ce3ad2902c128f8b51",
+      "publish_us": 10975,
+      "segment": 304,
+      "validate_us": 7
+    }
+  },
+  {
+    "count": 1,
+    "layout": "spread",
+    "base": "7b06fc31aa4f26f819c15dfa2688d824b9523495ee1bcb0cf73c0d3d37f285f2",
+    "edited": {
+      "load_us": 71190,
+      "pin": "541d804375f3c1431443cd2db9b708e79d5a0a81641768be0be19b167acf81fe",
+      "prepare_us": 50,
+      "prior": "9fac79543cae94f0cf622b04f199d2d0afc912071a20264fe5c2dca0ec3d60e7",
+      "publish_us": 17887,
+      "segment": 8592,
+      "validate_us": 6
+    },
+    "growth": 12288,
+    "restored": {
+      "load_us": 66108,
+      "pin": "1cfe0e2a492ab3925d450eb17ff96ccb093fe23f9bb859cc9da744fe6b0a08ac",
+      "prepare_us": 46,
+      "prior": "918cec3bc2e8b62dc88c60e930d79086b4ab102645ea64ce3ad2902c128f8b51",
+      "publish_us": 9264,
+      "segment": 304,
+      "validate_us": 5
+    }
+  },
+  {
+    "count": 1,
+    "layout": "spread",
+    "base": "7b06fc31aa4f26f819c15dfa2688d824b9523495ee1bcb0cf73c0d3d37f285f2",
+    "edited": {
+      "load_us": 68551,
+      "pin": "541d804375f3c1431443cd2db9b708e79d5a0a81641768be0be19b167acf81fe",
+      "prepare_us": 88,
+      "prior": "9fac79543cae94f0cf622b04f199d2d0afc912071a20264fe5c2dca0ec3d60e7",
+      "publish_us": 10264,
+      "segment": 8592,
+      "validate_us": 7
+    },
+    "growth": 12288,
+    "restored": {
+      "load_us": 69084,
+      "pin": "1cfe0e2a492ab3925d450eb17ff96ccb093fe23f9bb859cc9da744fe6b0a08ac",
+      "prepare_us": 46,
+      "prior": "918cec3bc2e8b62dc88c60e930d79086b4ab102645ea64ce3ad2902c128f8b51",
+      "publish_us": 11144,
+      "segment": 304,
+      "validate_us": 7
+    }
+  },
+  {
+    "count": 100,
+    "layout": "close",
+    "base": "7b06fc31aa4f26f819c15dfa2688d824b9523495ee1bcb0cf73c0d3d37f285f2",
+    "edited": {
+      "load_us": 72728,
+      "pin": "9dd948271bf697440656f8730d1e59777c22ec15c20733034955c08fe4b5ffe7",
+      "prepare_us": 147,
+      "prior": "9fac79543cae94f0cf622b04f199d2d0afc912071a20264fe5c2dca0ec3d60e7",
+      "publish_us": 10722,
+      "segment": 17272,
+      "validate_us": 94
+    },
+    "growth": 20480,
+    "restored": {
+      "load_us": 71534,
+      "pin": "afb286f06d5cd3dbe9feaf182623600854963236d46b4baf657184f4bfeb5199",
+      "prepare_us": 144,
+      "prior": "01db5d70dcf18780ae5c140fd2543b34e7381a6298d8e9f37045c51d6ca8a639",
+      "publish_us": 10160,
+      "segment": 4856,
+      "validate_us": 81
+    }
+  },
+  {
+    "count": 100,
+    "layout": "close",
+    "base": "7b06fc31aa4f26f819c15dfa2688d824b9523495ee1bcb0cf73c0d3d37f285f2",
+    "edited": {
+      "load_us": 68468,
+      "pin": "9dd948271bf697440656f8730d1e59777c22ec15c20733034955c08fe4b5ffe7",
+      "prepare_us": 137,
+      "prior": "9fac79543cae94f0cf622b04f199d2d0afc912071a20264fe5c2dca0ec3d60e7",
+      "publish_us": 11699,
+      "segment": 17272,
+      "validate_us": 79
+    },
+    "growth": 20480,
+    "restored": {
+      "load_us": 68741,
+      "pin": "afb286f06d5cd3dbe9feaf182623600854963236d46b4baf657184f4bfeb5199",
+      "prepare_us": 132,
+      "prior": "01db5d70dcf18780ae5c140fd2543b34e7381a6298d8e9f37045c51d6ca8a639",
+      "publish_us": 11054,
+      "segment": 4856,
+      "validate_us": 75
+    }
+  },
+  {
+    "count": 100,
+    "layout": "close",
+    "base": "7b06fc31aa4f26f819c15dfa2688d824b9523495ee1bcb0cf73c0d3d37f285f2",
+    "edited": {
+      "load_us": 79858,
+      "pin": "9dd948271bf697440656f8730d1e59777c22ec15c20733034955c08fe4b5ffe7",
+      "prepare_us": 168,
+      "prior": "9fac79543cae94f0cf622b04f199d2d0afc912071a20264fe5c2dca0ec3d60e7",
+      "publish_us": 12711,
+      "segment": 17272,
+      "validate_us": 97
+    },
+    "growth": 20480,
+    "restored": {
+      "load_us": 80337,
+      "pin": "afb286f06d5cd3dbe9feaf182623600854963236d46b4baf657184f4bfeb5199",
+      "prepare_us": 184,
+      "prior": "01db5d70dcf18780ae5c140fd2543b34e7381a6298d8e9f37045c51d6ca8a639",
+      "publish_us": 10014,
+      "segment": 4856,
+      "validate_us": 110
+    }
+  },
+  {
+    "count": 100,
+    "layout": "spread",
+    "base": "7b06fc31aa4f26f819c15dfa2688d824b9523495ee1bcb0cf73c0d3d37f285f2",
+    "edited": {
+      "load_us": 71821,
+      "pin": "4adb6078770e3a53e40078a814ac7c06bc9112f828c0bbbebd240fdee6c687e1",
+      "prepare_us": 854,
+      "prior": "9fac79543cae94f0cf622b04f199d2d0afc912071a20264fe5c2dca0ec3d60e7",
+      "publish_us": 12359,
+      "segment": 369904,
+      "validate_us": 158
+    },
+    "growth": 376832,
+    "restored": {
+      "load_us": 69207,
+      "pin": "2f21a3856bfa1dab670533c94cb12c366e29ef6e2816eeae9e2b9fe6d2865c91",
+      "prepare_us": 920,
+      "prior": "b42cb0fd1719004e62c4066b71cd953f11b18e4e6e87101617eea4709011e4a2",
+      "publish_us": 10555,
+      "segment": 4856,
+      "validate_us": 91
+    }
+  },
+  {
+    "count": 100,
+    "layout": "spread",
+    "base": "7b06fc31aa4f26f819c15dfa2688d824b9523495ee1bcb0cf73c0d3d37f285f2",
+    "edited": {
+      "load_us": 90656,
+      "pin": "4adb6078770e3a53e40078a814ac7c06bc9112f828c0bbbebd240fdee6c687e1",
+      "prepare_us": 1054,
+      "prior": "9fac79543cae94f0cf622b04f199d2d0afc912071a20264fe5c2dca0ec3d60e7",
+      "publish_us": 14118,
+      "segment": 369904,
+      "validate_us": 152
+    },
+    "growth": 376832,
+    "restored": {
+      "load_us": 87972,
+      "pin": "2f21a3856bfa1dab670533c94cb12c366e29ef6e2816eeae9e2b9fe6d2865c91",
+      "prepare_us": 976,
+      "prior": "b42cb0fd1719004e62c4066b71cd953f11b18e4e6e87101617eea4709011e4a2",
+      "publish_us": 11497,
+      "segment": 4856,
+      "validate_us": 107
+    }
+  },
+  {
+    "count": 100,
+    "layout": "spread",
+    "base": "7b06fc31aa4f26f819c15dfa2688d824b9523495ee1bcb0cf73c0d3d37f285f2",
+    "edited": {
+      "load_us": 75414,
+      "pin": "4adb6078770e3a53e40078a814ac7c06bc9112f828c0bbbebd240fdee6c687e1",
+      "prepare_us": 917,
+      "prior": "9fac79543cae94f0cf622b04f199d2d0afc912071a20264fe5c2dca0ec3d60e7",
+      "publish_us": 11075,
+      "segment": 369904,
+      "validate_us": 149
+    },
+    "growth": 376832,
+    "restored": {
+      "load_us": 72582,
+      "pin": "2f21a3856bfa1dab670533c94cb12c366e29ef6e2816eeae9e2b9fe6d2865c91",
+      "prepare_us": 824,
+      "prior": "b42cb0fd1719004e62c4066b71cd953f11b18e4e6e87101617eea4709011e4a2",
+      "publish_us": 10734,
+      "segment": 4856,
+      "validate_us": 90
+    }
+  },
+  {
+    "count": 1000,
+    "layout": "close",
+    "base": "7b06fc31aa4f26f819c15dfa2688d824b9523495ee1bcb0cf73c0d3d37f285f2",
+    "edited": {
+      "load_us": 61387,
+      "pin": "ec44146de16fc3a8eda38501b2eb22781085784195eb42061551a34aff66d24a",
+      "prepare_us": 706,
+      "prior": "9fac79543cae94f0cf622b04f199d2d0afc912071a20264fe5c2dca0ec3d60e7",
+      "publish_us": 11642,
+      "segment": 93352,
+      "validate_us": 557
+    },
+    "growth": 98304,
+    "restored": {
+      "load_us": 61503,
+      "pin": "e6df17f3bea2a6bc1079e1968c8066f5c1f97ebbef317bb1e47e8d4363ddef7d",
+      "prepare_us": 720,
+      "prior": "8a7250c726e5220fba1c44097ef4f27140b1690cc11c62ac3d2f130d1af1e00c",
+      "publish_us": 11153,
+      "segment": 46256,
+      "validate_us": 584
+    }
+  },
+  {
+    "count": 1000,
+    "layout": "close",
+    "base": "7b06fc31aa4f26f819c15dfa2688d824b9523495ee1bcb0cf73c0d3d37f285f2",
+    "edited": {
+      "load_us": 63104,
+      "pin": "ec44146de16fc3a8eda38501b2eb22781085784195eb42061551a34aff66d24a",
+      "prepare_us": 759,
+      "prior": "9fac79543cae94f0cf622b04f199d2d0afc912071a20264fe5c2dca0ec3d60e7",
+      "publish_us": 12818,
+      "segment": 93352,
+      "validate_us": 585
+    },
+    "growth": 98304,
+    "restored": {
+      "load_us": 64611,
+      "pin": "e6df17f3bea2a6bc1079e1968c8066f5c1f97ebbef317bb1e47e8d4363ddef7d",
+      "prepare_us": 795,
+      "prior": "8a7250c726e5220fba1c44097ef4f27140b1690cc11c62ac3d2f130d1af1e00c",
+      "publish_us": 10649,
+      "segment": 46256,
+      "validate_us": 627
+    }
+  },
+  {
+    "count": 1000,
+    "layout": "close",
+    "base": "7b06fc31aa4f26f819c15dfa2688d824b9523495ee1bcb0cf73c0d3d37f285f2",
+    "edited": {
+      "load_us": 67415,
+      "pin": "ec44146de16fc3a8eda38501b2eb22781085784195eb42061551a34aff66d24a",
+      "prepare_us": 815,
+      "prior": "9fac79543cae94f0cf622b04f199d2d0afc912071a20264fe5c2dca0ec3d60e7",
+      "publish_us": 11633,
+      "segment": 93352,
+      "validate_us": 654
+    },
+    "growth": 98304,
+    "restored": {
+      "load_us": 67946,
+      "pin": "e6df17f3bea2a6bc1079e1968c8066f5c1f97ebbef317bb1e47e8d4363ddef7d",
+      "prepare_us": 799,
+      "prior": "8a7250c726e5220fba1c44097ef4f27140b1690cc11c62ac3d2f130d1af1e00c",
+      "publish_us": 11247,
+      "segment": 46256,
+      "validate_us": 627
+    }
+  },
+  {
+    "count": 1000,
+    "layout": "spread",
+    "base": "7b06fc31aa4f26f819c15dfa2688d824b9523495ee1bcb0cf73c0d3d37f285f2",
+    "edited": {
+      "load_us": 59374,
+      "pin": "23ede4c1ba56893841c2255c5ba157cc93ab39443cc49ff0eedafe768494d1b0",
+      "prepare_us": 4330,
+      "prior": "9fac79543cae94f0cf622b04f199d2d0afc912071a20264fe5c2dca0ec3d60e7",
+      "publish_us": 17555,
+      "segment": 2165064,
+      "validate_us": 730
+    },
+    "growth": 2207744,
+    "restored": {
+      "load_us": 59387,
+      "pin": "b320d92f06c717ac2f0b611e1620282f16809dfd265e58b4564ed84a6df82adf",
+      "prepare_us": 4283,
+      "prior": "1a4f47a737bc10f2dab218169b68ed6c77a550d6bbd9fb0d7a3c3a531ca6fdaf",
+      "publish_us": 9959,
+      "segment": 46256,
+      "validate_us": 604
+    }
+  },
+  {
+    "count": 1000,
+    "layout": "spread",
+    "base": "7b06fc31aa4f26f819c15dfa2688d824b9523495ee1bcb0cf73c0d3d37f285f2",
+    "edited": {
+      "load_us": 54905,
+      "pin": "23ede4c1ba56893841c2255c5ba157cc93ab39443cc49ff0eedafe768494d1b0",
+      "prepare_us": 4416,
+      "prior": "9fac79543cae94f0cf622b04f199d2d0afc912071a20264fe5c2dca0ec3d60e7",
+      "publish_us": 18351,
+      "segment": 2165064,
+      "validate_us": 734
+    },
+    "growth": 2207744,
+    "restored": {
+      "load_us": 57197,
+      "pin": "b320d92f06c717ac2f0b611e1620282f16809dfd265e58b4564ed84a6df82adf",
+      "prepare_us": 4145,
+      "prior": "1a4f47a737bc10f2dab218169b68ed6c77a550d6bbd9fb0d7a3c3a531ca6fdaf",
+      "publish_us": 11828,
+      "segment": 46256,
+      "validate_us": 604
+    }
+  },
+  {
+    "count": 1000,
+    "layout": "spread",
+    "base": "7b06fc31aa4f26f819c15dfa2688d824b9523495ee1bcb0cf73c0d3d37f285f2",
+    "edited": {
+      "load_us": 60887,
+      "pin": "23ede4c1ba56893841c2255c5ba157cc93ab39443cc49ff0eedafe768494d1b0",
+      "prepare_us": 4602,
+      "prior": "9fac79543cae94f0cf622b04f199d2d0afc912071a20264fe5c2dca0ec3d60e7",
+      "publish_us": 17506,
+      "segment": 2165064,
+      "validate_us": 834
+    },
+    "growth": 2207744,
+    "restored": {
+      "load_us": 59672,
+      "pin": "b320d92f06c717ac2f0b611e1620282f16809dfd265e58b4564ed84a6df82adf",
+      "prepare_us": 4324,
+      "prior": "1a4f47a737bc10f2dab218169b68ed6c77a550d6bbd9fb0d7a3c3a531ca6fdaf",
+      "publish_us": 12862,
+      "segment": 46256,
+      "validate_us": 604
+    }
+  },
+  {
+    "count": 4526,
+    "layout": "close",
+    "base": "7b06fc31aa4f26f819c15dfa2688d824b9523495ee1bcb0cf73c0d3d37f285f2",
+    "edited": {
+      "load_us": 62559,
+      "pin": "6dd9e0dc472273611fe8fab1f04cc935abc09e7bdbad4470aa9470f3972c5e1f",
+      "prepare_us": 3202,
+      "prior": "9fac79543cae94f0cf622b04f199d2d0afc912071a20264fe5c2dca0ec3d60e7",
+      "publish_us": 11931,
+      "segment": 378528,
+      "validate_us": 2661
+    },
+    "growth": 385024,
+    "restored": {
+      "load_us": 59923,
+      "pin": "9f76e06a03a0aca9edd4644a0f4dd8d936172d7dbd5228c8a491f9dbdcd062d9",
+      "prepare_us": 2933,
+      "prior": "2ad355f48695495b5732be541d5791993a4d424ccb9d6283d97aa154d51be3fb",
+      "publish_us": 11132,
+      "segment": 208456,
+      "validate_us": 2511
+    }
+  },
+  {
+    "count": 4526,
+    "layout": "close",
+    "base": "7b06fc31aa4f26f819c15dfa2688d824b9523495ee1bcb0cf73c0d3d37f285f2",
+    "edited": {
+      "load_us": 57107,
+      "pin": "6dd9e0dc472273611fe8fab1f04cc935abc09e7bdbad4470aa9470f3972c5e1f",
+      "prepare_us": 2791,
+      "prior": "9fac79543cae94f0cf622b04f199d2d0afc912071a20264fe5c2dca0ec3d60e7",
+      "publish_us": 12158,
+      "segment": 378528,
+      "validate_us": 2348
+    },
+    "growth": 385024,
+    "restored": {
+      "load_us": 56484,
+      "pin": "9f76e06a03a0aca9edd4644a0f4dd8d936172d7dbd5228c8a491f9dbdcd062d9",
+      "prepare_us": 2676,
+      "prior": "2ad355f48695495b5732be541d5791993a4d424ccb9d6283d97aa154d51be3fb",
+      "publish_us": 11228,
+      "segment": 208456,
+      "validate_us": 2242
+    }
+  },
+  {
+    "count": 4526,
+    "layout": "close",
+    "base": "7b06fc31aa4f26f819c15dfa2688d824b9523495ee1bcb0cf73c0d3d37f285f2",
+    "edited": {
+      "load_us": 56296,
+      "pin": "6dd9e0dc472273611fe8fab1f04cc935abc09e7bdbad4470aa9470f3972c5e1f",
+      "prepare_us": 2742,
+      "prior": "9fac79543cae94f0cf622b04f199d2d0afc912071a20264fe5c2dca0ec3d60e7",
+      "publish_us": 12804,
+      "segment": 378528,
+      "validate_us": 2263
+    },
+    "growth": 385024,
+    "restored": {
+      "load_us": 55572,
+      "pin": "9f76e06a03a0aca9edd4644a0f4dd8d936172d7dbd5228c8a491f9dbdcd062d9",
+      "prepare_us": 2645,
+      "prior": "2ad355f48695495b5732be541d5791993a4d424ccb9d6283d97aa154d51be3fb",
+      "publish_us": 11466,
+      "segment": 208456,
+      "validate_us": 2205
+    }
+  },
+  {
+    "count": 4526,
+    "layout": "spread",
+    "base": "7b06fc31aa4f26f819c15dfa2688d824b9523495ee1bcb0cf73c0d3d37f285f2",
+    "edited": {
+      "load_us": 62621,
+      "pin": "ee79701b602b1e48d52a4f7469ba841da7711289794abe1cb8414ed3aec489d3",
+      "prepare_us": 11998,
+      "prior": "9fac79543cae94f0cf622b04f199d2d0afc912071a20264fe5c2dca0ec3d60e7",
+      "publish_us": 34841,
+      "segment": 4314736,
+      "validate_us": 2994
+    },
+    "growth": 4399104,
+    "restored": {
+      "load_us": 72578,
+      "pin": "7165e125123c97fc10827280c7bdaf476a8cb75be035ed94f82b0db4ddd573ba",
+      "prepare_us": 12815,
+      "prior": "2223d74270953c83df42c83e170b541413f5c6bdce60ccb4b09b6f0c9c06261f",
+      "publish_us": 13486,
+      "segment": 208456,
+      "validate_us": 3245
+    }
+  },
+  {
+    "count": 4526,
+    "layout": "spread",
+    "base": "7b06fc31aa4f26f819c15dfa2688d824b9523495ee1bcb0cf73c0d3d37f285f2",
+    "edited": {
+      "load_us": 59426,
+      "pin": "ee79701b602b1e48d52a4f7469ba841da7711289794abe1cb8414ed3aec489d3",
+      "prepare_us": 11350,
+      "prior": "9fac79543cae94f0cf622b04f199d2d0afc912071a20264fe5c2dca0ec3d60e7",
+      "publish_us": 32908,
+      "segment": 4314736,
+      "validate_us": 2971
+    },
+    "growth": 4399104,
+    "restored": {
+      "load_us": 61255,
+      "pin": "7165e125123c97fc10827280c7bdaf476a8cb75be035ed94f82b0db4ddd573ba",
+      "prepare_us": 10817,
+      "prior": "2223d74270953c83df42c83e170b541413f5c6bdce60ccb4b09b6f0c9c06261f",
+      "publish_us": 13121,
+      "segment": 208456,
+      "validate_us": 3413
+    }
+  },
+  {
+    "count": 4526,
+    "layout": "spread",
+    "base": "7b06fc31aa4f26f819c15dfa2688d824b9523495ee1bcb0cf73c0d3d37f285f2",
+    "edited": {
+      "load_us": 55460,
+      "pin": "ee79701b602b1e48d52a4f7469ba841da7711289794abe1cb8414ed3aec489d3",
+      "prepare_us": 10576,
+      "prior": "9fac79543cae94f0cf622b04f199d2d0afc912071a20264fe5c2dca0ec3d60e7",
+      "publish_us": 30685,
+      "segment": 4314736,
+      "validate_us": 2727
+    },
+    "growth": 4399104,
+    "restored": {
+      "load_us": 58468,
+      "pin": "7165e125123c97fc10827280c7bdaf476a8cb75be035ed94f82b0db4ddd573ba",
+      "prepare_us": 10174,
+      "prior": "2223d74270953c83df42c83e170b541413f5c6bdce60ccb4b09b6f0c9c06261f",
+      "publish_us": 12239,
+      "segment": 208456,
+      "validate_us": 2509
+    }
+  }
+]
