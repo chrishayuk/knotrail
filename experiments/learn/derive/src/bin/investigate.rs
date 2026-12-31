@@ -349,3 +349,7 @@ fn main() -> Result<()> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "invent/timing.rs"]
+mod timing;

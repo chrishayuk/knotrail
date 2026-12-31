@@ -1,0 +1,389 @@
+{
+  "zero": {
+    "replays": [
+      {
+        "pin": "753469152b6a433c25c5a68b8b104c0d2edc0be4ca940cd9f931f5489a415852",
+        "selected": [],
+        "statuses": [
+          "inconsistent"
+        ],
+        "values": [
+          null
+        ]
+      },
+      {
+        "pin": "2fc079c6eae6e16cf092baf2b8961fe906a57090f2602e6209afc749b40ecb6f",
+        "selected": [
+          [
+            "s"
+          ]
+        ],
+        "statuses": [
+          "ok",
+          "ok"
+        ],
+        "values": [
+          16,
+          13
+        ]
+      }
+    ],
+    "neutral": 22,
+    "grouped": {
+      "pooled": {
+        "selected": [
+          []
+        ],
+        "direct_folds": [
+          {
+            "cells": 1,
+            "gain": 0.0,
+            "invoked": 0,
+            "keys": []
+          }
+        ]
+      },
+      "context": {
+        "selected": [
+          [
+            0
+          ]
+        ],
+        "direct_folds": [
+          {
+            "cells": 1,
+            "gain": 0.0,
+            "invoked": 0,
+            "keys": []
+          },
+          {
+            "cells": 2,
+            "gain": 2.0,
+            "invoked": 5,
+            "keys": [
+              0
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "change": {
+    "right": 24,
+    "abstain": 24
+  },
+  "stop": {
+    "pooled": {
+      "net": 12.0,
+      "queries": 96,
+      "keys": [
+        []
+      ]
+    },
+    "context": {
+      "net": 24.0,
+      "queries": 48,
+      "keys": [
+        [
+          0
+        ]
+      ]
+    },
+    "random_net": 6.0,
+    "fixed_field_net": 24.0,
+    "oracle": 27.0
+  },
+  "authority": {
+    "events": [
+      {
+        "choice": "same",
+        "disagreement": false,
+        "event": "1",
+        "group_overlap": false,
+        "votes": [
+          {
+            "choice": "same",
+            "keys": [
+              0
+            ],
+            "offers": [
+              {
+                "estimate": [
+                  1.0,
+                  12
+                ],
+                "offer": "same"
+              }
+            ],
+            "reason": "positive"
+          },
+          {
+            "choice": "same",
+            "keys": [
+              1
+            ],
+            "offers": [
+              {
+                "estimate": [
+                  1.0,
+                  12
+                ],
+                "offer": "same"
+              }
+            ],
+            "reason": "positive"
+          }
+        ]
+      },
+      {
+        "choice": null,
+        "disagreement": true,
+        "event": "2",
+        "group_overlap": false,
+        "votes": [
+          {
+            "choice": "same",
+            "keys": [
+              0
+            ],
+            "offers": [
+              {
+                "estimate": [
+                  1.0,
+                  12
+                ],
+                "offer": "same"
+              }
+            ],
+            "reason": "positive"
+          },
+          {
+            "choice": null,
+            "keys": [
+              1
+            ],
+            "offers": [
+              {
+                "estimate": [
+                  -1.0,
+                  12
+                ],
+                "offer": "same"
+              }
+            ],
+            "reason": "nonpositive"
+          }
+        ]
+      },
+      {
+        "choice": null,
+        "disagreement": false,
+        "event": "3",
+        "group_overlap": false,
+        "votes": [
+          {
+            "choice": null,
+            "keys": [
+              0
+            ],
+            "offers": [
+              {
+                "estimate": [
+                  -1.0,
+                  12
+                ],
+                "offer": "same"
+              }
+            ],
+            "reason": "nonpositive"
+          },
+          {
+            "choice": null,
+            "keys": [
+              1
+            ],
+            "offers": [
+              {
+                "estimate": [
+                  -1.0,
+                  12
+                ],
+                "offer": "same"
+              }
+            ],
+            "reason": "nonpositive"
+          }
+        ]
+      },
+      {
+        "choice": null,
+        "disagreement": false,
+        "event": "4",
+        "group_overlap": false,
+        "votes": [
+          {
+            "choice": null,
+            "keys": [
+              0
+            ],
+            "offers": [
+              {
+                "estimate": null,
+                "offer": "same"
+              }
+            ],
+            "reason": "unsupported"
+          },
+          {
+            "choice": null,
+            "keys": [
+              1
+            ],
+            "offers": [
+              {
+                "estimate": null,
+                "offer": "same"
+              }
+            ],
+            "reason": "unsupported"
+          }
+        ]
+      },
+      {
+        "choice": null,
+        "disagreement": false,
+        "event": "5",
+        "group_overlap": false,
+        "votes": [
+          {
+            "choice": null,
+            "keys": [
+              0
+            ],
+            "offers": [
+              {
+                "estimate": null,
+                "offer": "same"
+              }
+            ],
+            "reason": "unsupported"
+          },
+          {
+            "choice": null,
+            "keys": [
+              1
+            ],
+            "offers": [
+              {
+                "estimate": null,
+                "offer": "same"
+              }
+            ],
+            "reason": "unsupported"
+          }
+        ]
+      },
+      {
+        "choice": null,
+        "disagreement": false,
+        "event": "6",
+        "group_overlap": false,
+        "votes": [
+          {
+            "choice": null,
+            "keys": [
+              0
+            ],
+            "offers": [
+              {
+                "estimate": [
+                  1.0,
+                  12
+                ],
+                "offer": "same"
+              },
+              {
+                "estimate": [
+                  1.0,
+                  12
+                ],
+                "offer": "other"
+              }
+            ],
+            "reason": "tie"
+          },
+          {
+            "choice": null,
+            "keys": [
+              1
+            ],
+            "offers": [
+              {
+                "estimate": [
+                  1.0,
+                  12
+                ],
+                "offer": "same"
+              },
+              {
+                "estimate": [
+                  1.0,
+                  12
+                ],
+                "offer": "other"
+              }
+            ],
+            "reason": "tie"
+          }
+        ]
+      }
+    ],
+    "groups": 12,
+    "mode": "context",
+    "offers": 24,
+    "ok": true,
+    "pin": "51d7616551d090ef3a9644e16ebeebc7a5b7ceb9da5e2ae98f045ee9c8494ea3",
+    "scope": "direct_groups_only",
+    "scores": [
+      {
+        "cells": 1,
+        "gain": 0.0,
+        "invoked": 0,
+        "keys": []
+      },
+      {
+        "cells": 2,
+        "gain": 12.0,
+        "invoked": 12,
+        "keys": [
+          0
+        ]
+      },
+      {
+        "cells": 2,
+        "gain": 12.0,
+        "invoked": 12,
+        "keys": [
+          1
+        ]
+      },
+      {
+        "cells": 2,
+        "gain": 12.0,
+        "invoked": 12,
+        "keys": [
+          0,
+          1
+        ]
+      }
+    ],
+    "selected": [
+      [
+        0
+      ],
+      [
+        1
+      ]
+    ]
+  }
+}

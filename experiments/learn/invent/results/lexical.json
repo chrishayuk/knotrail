@@ -1,0 +1,48 @@
+{
+  "context": {
+    "selected": [
+      []
+    ],
+    "pin": "1011d7b06bce445b7c9762cba9fd616404bbf191d8bdf390050a800957bbaaac",
+    "invoked": 149,
+    "gain": 3,
+    "loss": 5,
+    "net": -2,
+    "disagree": 0,
+    "controls": {
+      "changed": "s920.0.1",
+      "unaffected": 159,
+      "restored": true
+    }
+  },
+  "pooled": {
+    "selected": [
+      []
+    ],
+    "pin": "cf47e1bc3b09c85d323f1bf2a50174f925d409d2474f3e150145c1c11c0663f4",
+    "invoked": 149,
+    "gain": 3,
+    "loss": 5,
+    "net": -2,
+    "disagree": 0,
+    "controls": {
+      "changed": "s920.0.1",
+      "unaffected": 159,
+      "restored": true
+    }
+  },
+  "fixed_hindsight": {
+    "a0": -2,
+    "a1": -7,
+    "a2": -6,
+    "a3": -21,
+    "a4": -20,
+    "a5": -3,
+    "a6": 2,
+    "a7": -32,
+    "a8": -35,
+    "a9": -40,
+    "a10": -42
+  },
+  "oracle_gain": 41
+}
