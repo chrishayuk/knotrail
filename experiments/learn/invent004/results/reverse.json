@@ -1,0 +1,52 @@
+{
+  "lessons": [
+    [
+      2,
+      2,
+      4
+    ],
+    [
+      3,
+      2,
+      9
+    ],
+    [
+      2,
+      3,
+      8
+    ],
+    [
+      3,
+      3,
+      27
+    ]
+  ],
+  "steps": [
+    {
+      "direct": {
+        "candidates": 1304172,
+        "fitted": 0,
+        "graphs": 1960,
+        "total": 0,
+        "visits": 38711662
+      },
+      "eligible": [],
+      "fitted": 8,
+      "generation": {
+        "candidates": 1304172,
+        "fitted": 1304172,
+        "graphs": 1960,
+        "total": 673986,
+        "visits": 150399496
+      },
+      "ok": true,
+      "per_helper": 415824,
+      "retained": 719,
+      "signatures": 0,
+      "tested": 298977456,
+      "total": 0,
+      "visits": 10113560187
+    }
+  ],
+  "last_equal": true
+}

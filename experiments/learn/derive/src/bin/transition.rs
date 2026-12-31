@@ -11,6 +11,8 @@ use std::{
 };
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 type Program = Vec<Step>;
+#[path = "transition/invention.rs"]
+mod invention;
 #[derive(Clone, Copy, Debug, Default, Serialize)]
 struct Step {
     op: usize,
@@ -63,6 +65,9 @@ fn run(
                     None,
                     None,
                 );
+                if let Some(log) = trace.as_mut() {
+                    log.push(json!({"site":pc,"step":t,"args":[operand,r[dst]],"answer":answer,"visits":work}));
+                }
                 nested += work;
                 answer
             }
@@ -89,6 +94,8 @@ struct Stats {
 #[derive(Default)]
 struct Search {
     stats: Stats,
+    last_equal: bool,
+    indirect: bool,
     prior: Option<(Program, usize, i64)>,
     seed: i64,
     groups: BTreeMap<Vec<i64>, (usize, Program, i64)>,
@@ -140,20 +147,26 @@ impl Search {
             .groups
             .entry(out)
             .or_insert_with(|| (work, p.to_vec(), self.seed));
-        if work < e.0 {
+        if work < e.0 || (self.last_equal && work == e.0) {
             *e = (work, p.to_vec(), self.seed)
         }
     }
-    fn label(&mut self, p: &mut [Step], i: usize, mask: usize) {
+    fn label(
+        &mut self,
+        p: &mut [Step],
+        i: usize,
+        mask: usize,
+        visit: &mut impl FnMut(&mut Self, &[Step]),
+    ) {
         if i == p.len() {
-            self.test(p);
+            visit(self, p);
             return;
         }
         for d in 0..3 {
             p[i].dst = d;
             if mask >> i & 1 != 0 {
                 p[i].op = 0;
-                self.label(p, i + 1, mask);
+                self.label(p, i + 1, mask, visit);
             } else {
                 for op in 1..=(3 + usize::from(self.prior.is_some())) {
                     p[i].op = op;
@@ -162,13 +175,13 @@ impl Search {
                             continue;
                         }
                         p[i].src = z;
-                        self.label(p, i + 1, mask)
+                        self.label(p, i + 1, mask, visit)
                     }
                 }
             }
         }
     }
-    fn enumerate(&mut self, n: usize) {
+    fn enumerate(&mut self, n: usize, visit: &mut impl FnMut(&mut Self, &[Step])) {
         for mask in 0usize..1 << n {
             for mut code in 0..(n + 1).pow(n as u32 + mask.count_ones()) {
                 let mut p = vec![Step::default(); n];
@@ -212,7 +225,7 @@ impl Search {
                     continue;
                 }
                 self.stats.graphs += 1;
-                self.label(&mut p, 0, mask);
+                self.label(&mut p, 0, mask, visit);
             }
         }
     }
@@ -289,7 +302,7 @@ fn save(path: &Path, p: &[Step], s: &Search, seed: i64, parent: Option<&str>) ->
         edits.push(Edit::PutNode(
             id,
             Body::new(
-                "lesson",
+                if s.indirect { "outer_lesson" } else { "lesson" },
                 id,
                 &[
                     ("x", Value::Int(x)),
@@ -363,6 +376,9 @@ fn load(g: &Graph<'_>, base: Id) -> Result<(Program, usize, i64)> {
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "lowercase", deny_unknown_fields)]
 enum Request {
+    Study {
+        query: invention::Study,
+    },
     Fit {
         lessons: Vec<[i64; 3]>,
         pool: Vec<[i64; 2]>,
@@ -386,6 +402,7 @@ enum Request {
 }
 fn process(path: &Path, r: Request) -> Result<J> {
     match r {
+        Request::Study { query } => invention::process(path, query),
         Request::Fit {
             lessons,
             pool,
@@ -432,7 +449,7 @@ fn process(path: &Path, r: Request) -> Result<J> {
             for seed in 0..=i64::from(both_seeds) {
                 s.seed = seed;
                 for n in 1..=size {
-                    s.enumerate(n)
+                    s.enumerate(n, &mut Search::test)
                 }
             }
             let mut result = json!({"ok":true,"stats":s.stats,"signatures":s.groups.len(),"ops":&OPS[..4+usize::from(parent.is_some())],"parent":parent});
@@ -503,6 +520,8 @@ fn process(path: &Path, r: Request) -> Result<J> {
                     )
                 })
                 .collect::<Vec<_>>();
+            // Preserve the original INVENT-002 first-trace contract.
+            trace.retain(J::is_array);
             Ok(
                 json!({"ok":true,"pin":pin,"content":hex(g.state()),"program":p,"seed":seed,"answers":answers,"first_trace":trace}),
             )

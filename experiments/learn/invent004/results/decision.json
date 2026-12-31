@@ -1,0 +1,762 @@
+{
+  "tasks": [
+    {
+      "singles": [
+        {
+          "candidates": 1719996,
+          "visits": 61352046,
+          "ok": 1,
+          "correct": 24
+        },
+        {
+          "candidates": 1719996,
+          "visits": 51601622,
+          "ok": 0,
+          "correct": null
+        },
+        {
+          "candidates": 1719996,
+          "visits": 50966734,
+          "ok": 0,
+          "correct": null
+        },
+        {
+          "candidates": 1719996,
+          "visits": 51012256,
+          "ok": 0,
+          "correct": null
+        },
+        {
+          "candidates": 1719996,
+          "visits": 54190884,
+          "ok": 0,
+          "correct": null
+        },
+        {
+          "candidates": 1719996,
+          "visits": 53149910,
+          "ok": 0,
+          "correct": null
+        },
+        {
+          "candidates": 1719996,
+          "visits": 52091206,
+          "ok": 0,
+          "correct": null
+        },
+        {
+          "candidates": 1719996,
+          "visits": 51601622,
+          "ok": 0,
+          "correct": null
+        }
+      ],
+      "stats": {
+        "none": [
+          0,
+          38711662.0
+        ],
+        "random": [
+          1,
+          53245785.0
+        ],
+        "recent": [
+          1,
+          53245785.0
+        ],
+        "all_shared": [
+          8,
+          53344626.0
+        ],
+        "all_full": [
+          8,
+          154984646.0
+        ],
+        "oracle": [
+          8,
+          61352046.0
+        ],
+        "contextA": [
+          0,
+          53149910.0
+        ],
+        "learnedA": [
+          8,
+          61352046.0
+        ],
+        "diversityA": [
+          4,
+          57771465.0
+        ],
+        "contextB": [
+          1,
+          53245785.0
+        ],
+        "learnedB": [
+          0,
+          53280031.75
+        ],
+        "diversityB": [
+          4,
+          57771465.0
+        ]
+      }
+    },
+    {
+      "singles": [
+        {
+          "candidates": 1719996,
+          "visits": 61103123,
+          "ok": 1,
+          "correct": 100
+        },
+        {
+          "candidates": 1719996,
+          "visits": 51431683,
+          "ok": 0,
+          "correct": null
+        },
+        {
+          "candidates": 1719996,
+          "visits": 50877917,
+          "ok": 0,
+          "correct": null
+        },
+        {
+          "candidates": 1719996,
+          "visits": 50949641,
+          "ok": 0,
+          "correct": null
+        },
+        {
+          "candidates": 1719996,
+          "visits": 53916643,
+          "ok": 0,
+          "correct": null
+        },
+        {
+          "candidates": 1719996,
+          "visits": 52971105,
+          "ok": 0,
+          "correct": null
+        },
+        {
+          "candidates": 1719996,
+          "visits": 51434709,
+          "ok": 0,
+          "correct": null
+        },
+        {
+          "candidates": 1719996,
+          "visits": 51431683,
+          "ok": 0,
+          "correct": null
+        }
+      ],
+      "stats": {
+        "none": [
+          0,
+          38667309.0
+        ],
+        "random": [
+          1,
+          53014563.0
+        ],
+        "recent": [
+          1,
+          53014563.0
+        ],
+        "all_shared": [
+          8,
+          53114120.0
+        ],
+        "all_full": [
+          8,
+          153445341.0
+        ],
+        "oracle": [
+          8,
+          61103123.0
+        ],
+        "contextA": [
+          0,
+          52971105.0
+        ],
+        "learnedA": [
+          8,
+          61103123.0
+        ],
+        "diversityA": [
+          4,
+          57509883.0
+        ],
+        "contextB": [
+          1,
+          53014563.0
+        ],
+        "learnedB": [
+          0,
+          53089297.25
+        ],
+        "diversityB": [
+          4,
+          57509883.0
+        ]
+      }
+    },
+    {
+      "singles": [
+        {
+          "candidates": 1719996,
+          "visits": 61556635,
+          "ok": 1,
+          "correct": 100
+        },
+        {
+          "candidates": 1719996,
+          "visits": 51406467,
+          "ok": 0,
+          "correct": null
+        },
+        {
+          "candidates": 1719996,
+          "visits": 50870899,
+          "ok": 0,
+          "correct": null
+        },
+        {
+          "candidates": 1719996,
+          "visits": 50945405,
+          "ok": 0,
+          "correct": null
+        },
+        {
+          "candidates": 1719996,
+          "visits": 53846873,
+          "ok": 0,
+          "correct": null
+        },
+        {
+          "candidates": 1719996,
+          "visits": 52764259,
+          "ok": 0,
+          "correct": null
+        },
+        {
+          "candidates": 1719996,
+          "visits": 51441633,
+          "ok": 0,
+          "correct": null
+        },
+        {
+          "candidates": 1719996,
+          "visits": 51406467,
+          "ok": 0,
+          "correct": null
+        }
+      ],
+      "stats": {
+        "none": [
+          0,
+          38663591.0
+        ],
+        "random": [
+          1,
+          53029829.75
+        ],
+        "recent": [
+          1,
+          53029829.75
+        ],
+        "all_shared": [
+          8,
+          53124996.0
+        ],
+        "all_full": [
+          8,
+          153593501.0
+        ],
+        "oracle": [
+          8,
+          61556635.0
+        ],
+        "contextA": [
+          0,
+          52764259.0
+        ],
+        "learnedA": [
+          8,
+          61556635.0
+        ],
+        "diversityA": [
+          4,
+          57701754.0
+        ],
+        "contextB": [
+          1,
+          53029829.75
+        ],
+        "learnedB": [
+          0,
+          52899585.75
+        ],
+        "diversityB": [
+          4,
+          57701754.0
+        ]
+      }
+    },
+    {
+      "singles": [
+        {
+          "candidates": 1719996,
+          "visits": 60921098,
+          "ok": 0,
+          "correct": null
+        },
+        {
+          "candidates": 1719996,
+          "visits": 51403806,
+          "ok": 0,
+          "correct": null
+        },
+        {
+          "candidates": 1719996,
+          "visits": 50870198,
+          "ok": 0,
+          "correct": null
+        },
+        {
+          "candidates": 1719996,
+          "visits": 50944864,
+          "ok": 0,
+          "correct": null
+        },
+        {
+          "candidates": 1719996,
+          "visits": 53834174,
+          "ok": 1,
+          "correct": 100
+        },
+        {
+          "candidates": 1719996,
+          "visits": 52665934,
+          "ok": 1,
+          "correct": 100
+        },
+        {
+          "candidates": 1719996,
+          "visits": 51397420,
+          "ok": 0,
+          "correct": null
+        },
+        {
+          "candidates": 1719996,
+          "visits": 51403806,
+          "ok": 0,
+          "correct": null
+        }
+      ],
+      "stats": {
+        "none": [
+          0,
+          38663050.0
+        ],
+        "random": [
+          2,
+          52930162.5
+        ],
+        "recent": [
+          2,
+          52930162.5
+        ],
+        "all_shared": [
+          8,
+          53026423.0
+        ],
+        "all_full": [
+          8,
+          152799950.0
+        ],
+        "oracle": [
+          8,
+          52665934.0
+        ],
+        "contextA": [
+          8,
+          52665934.0
+        ],
+        "learnedA": [
+          0,
+          60921098.0
+        ],
+        "diversityA": [
+          4,
+          57377636.0
+        ],
+        "contextB": [
+          2,
+          52930162.5
+        ],
+        "learnedB": [
+          8,
+          52811964.0
+        ],
+        "diversityB": [
+          4,
+          57377636.0
+        ]
+      }
+    },
+    {
+      "singles": [
+        {
+          "candidates": 1719996,
+          "visits": 60926162,
+          "ok": 0,
+          "correct": null
+        },
+        {
+          "candidates": 1719996,
+          "visits": 51403806,
+          "ok": 0,
+          "correct": null
+        },
+        {
+          "candidates": 1719996,
+          "visits": 50870198,
+          "ok": 0,
+          "correct": null
+        },
+        {
+          "candidates": 1719996,
+          "visits": 50944864,
+          "ok": 0,
+          "correct": null
+        },
+        {
+          "candidates": 1719996,
+          "visits": 53840063,
+          "ok": 1,
+          "correct": 100
+        },
+        {
+          "candidates": 1719996,
+          "visits": 53153487,
+          "ok": 1,
+          "correct": 100
+        },
+        {
+          "candidates": 1719996,
+          "visits": 51416052,
+          "ok": 1,
+          "correct": 100
+        },
+        {
+          "candidates": 1719996,
+          "visits": 51403806,
+          "ok": 0,
+          "correct": null
+        }
+      ],
+      "stats": {
+        "none": [
+          0,
+          38663050.0
+        ],
+        "random": [
+          3,
+          52994804.75
+        ],
+        "recent": [
+          3,
+          52994804.75
+        ],
+        "all_shared": [
+          8,
+          53086739.0
+        ],
+        "all_full": [
+          8,
+          153317088.0
+        ],
+        "oracle": [
+          8,
+          51416052.0
+        ],
+        "contextA": [
+          8,
+          53153487.0
+        ],
+        "learnedA": [
+          0,
+          60926162.0
+        ],
+        "diversityA": [
+          4,
+          57383112.5
+        ],
+        "contextB": [
+          3,
+          52994804.75
+        ],
+        "learnedB": [
+          8,
+          53239309.0
+        ],
+        "diversityB": [
+          4,
+          57383112.5
+        ]
+      }
+    },
+    {
+      "singles": [
+        {
+          "candidates": 1719996,
+          "visits": 60924456,
+          "ok": 0,
+          "correct": null
+        },
+        {
+          "candidates": 1719996,
+          "visits": 51403818,
+          "ok": 0,
+          "correct": null
+        },
+        {
+          "candidates": 1719996,
+          "visits": 50870210,
+          "ok": 0,
+          "correct": null
+        },
+        {
+          "candidates": 1719996,
+          "visits": 50944876,
+          "ok": 0,
+          "correct": null
+        },
+        {
+          "candidates": 1719996,
+          "visits": 53820934,
+          "ok": 0,
+          "correct": null
+        },
+        {
+          "candidates": 1719996,
+          "visits": 52692342,
+          "ok": 0,
+          "correct": null
+        },
+        {
+          "candidates": 1719996,
+          "visits": 51398574,
+          "ok": 0,
+          "correct": null
+        },
+        {
+          "candidates": 1719996,
+          "visits": 51403818,
+          "ok": 0,
+          "correct": null
+        }
+      ],
+      "stats": {
+        "none": [
+          0,
+          38663062.0
+        ],
+        "random": [
+          0,
+          52932378.5
+        ],
+        "recent": [
+          0,
+          52932378.5
+        ],
+        "all_shared": [
+          0,
+          53028204.0
+        ],
+        "all_full": [
+          0,
+          152817594.0
+        ],
+        "oracle": [
+          0,
+          50870210.0
+        ],
+        "contextA": [
+          0,
+          52692342.0
+        ],
+        "learnedA": [
+          0,
+          60924456.0
+        ],
+        "diversityA": [
+          0,
+          57372695.0
+        ],
+        "contextB": [
+          0,
+          52932378.5
+        ],
+        "learnedB": [
+          0,
+          52833416.0
+        ],
+        "diversityB": [
+          0,
+          57372695.0
+        ]
+      }
+    }
+  ],
+  "summary": {
+    "none": {
+      "success": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "total": 0,
+      "visits": 232031724.0
+    },
+    "random": {
+      "success": [
+        1,
+        1,
+        1,
+        2,
+        3,
+        0
+      ],
+      "total": 8,
+      "visits": 318147523.5
+    },
+    "recent": {
+      "success": [
+        1,
+        1,
+        1,
+        2,
+        3,
+        0
+      ],
+      "total": 8,
+      "visits": 318147523.5
+    },
+    "all_shared": {
+      "success": [
+        8,
+        8,
+        8,
+        8,
+        8,
+        0
+      ],
+      "total": 40,
+      "visits": 318725108.0
+    },
+    "all_full": {
+      "success": [
+        8,
+        8,
+        8,
+        8,
+        8,
+        0
+      ],
+      "total": 40,
+      "visits": 920958120.0
+    },
+    "oracle": {
+      "success": [
+        8,
+        8,
+        8,
+        8,
+        8,
+        0
+      ],
+      "total": 40,
+      "visits": 338964000.0
+    },
+    "contextA": {
+      "success": [
+        0,
+        0,
+        0,
+        8,
+        8,
+        0
+      ],
+      "total": 16,
+      "visits": 317397037.0
+    },
+    "learnedA": {
+      "success": [
+        8,
+        8,
+        8,
+        0,
+        0,
+        0
+      ],
+      "total": 24,
+      "visits": 366783520.0
+    },
+    "diversityA": {
+      "success": [
+        4,
+        4,
+        4,
+        4,
+        4,
+        0
+      ],
+      "total": 20,
+      "visits": 345116545.5
+    },
+    "contextB": {
+      "success": [
+        1,
+        1,
+        1,
+        2,
+        3,
+        0
+      ],
+      "total": 8,
+      "visits": 318147523.5
+    },
+    "learnedB": {
+      "success": [
+        0,
+        0,
+        0,
+        8,
+        8,
+        0
+      ],
+      "total": 16,
+      "visits": 318153603.75
+    },
+    "diversityB": {
+      "success": [
+        4,
+        4,
+        4,
+        4,
+        4,
+        0
+      ],
+      "total": 20,
+      "visits": 345116545.5
+    }
+  }
+}

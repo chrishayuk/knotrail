@@ -1,0 +1,357 @@
+[
+  {
+    "ok": true,
+    "ops": [
+      "zero",
+      "copy",
+      "add",
+      "subtract"
+    ],
+    "parent": null,
+    "pin": "cd47b9c696a0229d443faa541a6a0518d093ef55ff429e1f14ba1cf9ae45179b",
+    "pool_visits": 490,
+    "program": [
+      {
+        "dst": 0,
+        "next": [
+          3,
+          1
+        ],
+        "op": 0,
+        "src": 0
+      },
+      {
+        "dst": 0,
+        "next": [
+          2,
+          0
+        ],
+        "op": 3,
+        "src": 5
+      },
+      {
+        "dst": 2,
+        "next": [
+          0,
+          0
+        ],
+        "op": 2,
+        "src": 1
+      }
+    ],
+    "seed": 0,
+    "signatures": 1,
+    "stats": {
+      "candidates": 1304172,
+      "fitted": 8,
+      "graphs": 1960,
+      "total": 8,
+      "visits": 58113022
+    }
+  },
+  {
+    "ok": true,
+    "ops": [
+      "zero",
+      "copy",
+      "add",
+      "subtract"
+    ],
+    "parent": null,
+    "pin": "dd12988b36300fc582d262a9850c5d30fa1529cd88cc8ac77ec5f2efc3ec974c",
+    "pool_visits": 98,
+    "program": [
+      {
+        "dst": 0,
+        "next": [
+          1,
+          0
+        ],
+        "op": 2,
+        "src": 1
+      },
+      {
+        "dst": 2,
+        "next": [
+          2,
+          0
+        ],
+        "op": 1,
+        "src": 0
+      }
+    ],
+    "seed": 0,
+    "signatures": 1,
+    "stats": {
+      "candidates": 1304172,
+      "fitted": 4320,
+      "graphs": 1960,
+      "total": 4320,
+      "visits": 49844659
+    }
+  },
+  {
+    "ok": true,
+    "ops": [
+      "zero",
+      "copy",
+      "add",
+      "subtract"
+    ],
+    "parent": null,
+    "pin": "6fca7a64c357423d3ef59753827a220dc47946f68a5bfc474f6200f7b39adfc1",
+    "pool_visits": 98,
+    "program": [
+      {
+        "dst": 0,
+        "next": [
+          1,
+          0
+        ],
+        "op": 3,
+        "src": 1
+      },
+      {
+        "dst": 2,
+        "next": [
+          2,
+          0
+        ],
+        "op": 1,
+        "src": 0
+      }
+    ],
+    "seed": 0,
+    "signatures": 1,
+    "stats": {
+      "candidates": 1304172,
+      "fitted": 2836,
+      "graphs": 1960,
+      "total": 2836,
+      "visits": 48444153
+    }
+  },
+  {
+    "ok": true,
+    "ops": [
+      "zero",
+      "copy",
+      "add",
+      "subtract"
+    ],
+    "parent": null,
+    "pin": "9d296a4a64888652efeb2a90bb0df1edc44ab403e77a2720af10c32e98f7a9da",
+    "pool_visits": 98,
+    "program": [
+      {
+        "dst": 0,
+        "next": [
+          1,
+          0
+        ],
+        "op": 3,
+        "src": 1
+      },
+      {
+        "dst": 2,
+        "next": [
+          2,
+          0
+        ],
+        "op": 3,
+        "src": 0
+      }
+    ],
+    "seed": 0,
+    "signatures": 1,
+    "stats": {
+      "candidates": 1304172,
+      "fitted": 2836,
+      "graphs": 1960,
+      "total": 2836,
+      "visits": 49443387
+    }
+  },
+  {
+    "ok": true,
+    "ops": [
+      "zero",
+      "copy",
+      "add",
+      "subtract"
+    ],
+    "parent": null,
+    "pin": "177b7fa1c6eb525ca1b052f5c5b690cea744af584b45a03a2a649b427e269081",
+    "pool_visits": 147,
+    "program": [
+      {
+        "dst": 0,
+        "next": [
+          1,
+          0
+        ],
+        "op": 2,
+        "src": 0
+      },
+      {
+        "dst": 0,
+        "next": [
+          2,
+          0
+        ],
+        "op": 2,
+        "src": 1
+      },
+      {
+        "dst": 2,
+        "next": [
+          3,
+          0
+        ],
+        "op": 1,
+        "src": 0
+      }
+    ],
+    "seed": 0,
+    "signatures": 1,
+    "stats": {
+      "candidates": 1304172,
+      "fitted": 228,
+      "graphs": 1960,
+      "total": 228,
+      "visits": 48741399
+    }
+  },
+  {
+    "ok": true,
+    "ops": [
+      "zero",
+      "copy",
+      "add",
+      "subtract"
+    ],
+    "parent": null,
+    "pin": "428ca4e58fb48133e93501ed3d2d6c6a47920d38bde868e5533cc2b4f3f37f7f",
+    "pool_visits": 147,
+    "program": [
+      {
+        "dst": 0,
+        "next": [
+          1,
+          0
+        ],
+        "op": 2,
+        "src": 1
+      },
+      {
+        "dst": 0,
+        "next": [
+          2,
+          0
+        ],
+        "op": 2,
+        "src": 0
+      },
+      {
+        "dst": 2,
+        "next": [
+          3,
+          0
+        ],
+        "op": 1,
+        "src": 0
+      }
+    ],
+    "seed": 0,
+    "signatures": 1,
+    "stats": {
+      "candidates": 1304172,
+      "fitted": 60,
+      "graphs": 1960,
+      "total": 60,
+      "visits": 47269682
+    }
+  },
+  {
+    "ok": true,
+    "ops": [
+      "zero",
+      "copy",
+      "add",
+      "subtract"
+    ],
+    "parent": null,
+    "pin": "d1f5490b3e48d0dbd76a820c201ee6ae996588a020d414f27f9a499f6a894a93",
+    "pool_visits": 98,
+    "program": [
+      {
+        "dst": 0,
+        "next": [
+          1,
+          0
+        ],
+        "op": 2,
+        "src": 0
+      },
+      {
+        "dst": 2,
+        "next": [
+          2,
+          0
+        ],
+        "op": 1,
+        "src": 0
+      }
+    ],
+    "seed": 0,
+    "signatures": 1,
+    "stats": {
+      "candidates": 1304172,
+      "fitted": 3123,
+      "graphs": 1960,
+      "total": 3123,
+      "visits": 58135326
+    }
+  },
+  {
+    "ok": true,
+    "ops": [
+      "zero",
+      "copy",
+      "add",
+      "subtract"
+    ],
+    "parent": null,
+    "pin": "0006849e7db3cff2195d79944260000fe85756f886daddc633e262ba79b288c0",
+    "pool_visits": 98,
+    "program": [
+      {
+        "dst": 0,
+        "next": [
+          1,
+          0
+        ],
+        "op": 2,
+        "src": 1
+      },
+      {
+        "dst": 2,
+        "next": [
+          2,
+          0
+        ],
+        "op": 1,
+        "src": 0
+      }
+    ],
+    "seed": 0,
+    "signatures": 1,
+    "stats": {
+      "candidates": 1304172,
+      "fitted": 4320,
+      "graphs": 1960,
+      "total": 4320,
+      "visits": 40122978
+    }
+  }
+]

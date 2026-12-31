@@ -1,0 +1,226 @@
+{
+  "lessons": [
+    [
+      2,
+      2,
+      6
+    ],
+    [
+      3,
+      2,
+      11
+    ],
+    [
+      2,
+      3,
+      7
+    ],
+    [
+      3,
+      3,
+      12
+    ],
+    [
+      0,
+      1,
+      1
+    ],
+    [
+      1,
+      0,
+      1
+    ],
+    [
+      5,
+      4,
+      29
+    ],
+    [
+      4,
+      5,
+      21
+    ],
+    [
+      0,
+      0,
+      0
+    ]
+  ],
+  "steps": [
+    {
+      "direct": {
+        "candidates": 1304172,
+        "fitted": 0,
+        "graphs": 1960,
+        "total": 0,
+        "visits": 38667309
+      },
+      "eligible": [
+        91,
+        145,
+        159,
+        179,
+        195,
+        207,
+        261,
+        315,
+        330,
+        402,
+        426,
+        468
+      ],
+      "fitted": 2156,
+      "generation": {
+        "candidates": 1304172,
+        "fitted": 1304172,
+        "graphs": 1960,
+        "total": 673986,
+        "visits": 150399496
+      },
+      "next": [
+        0,
+        0
+      ],
+      "ok": true,
+      "per_helper": 415824,
+      "retained": 719,
+      "signatures": 3,
+      "tested": 298977456,
+      "total": 2090,
+      "visits": 10091581592
+    },
+    {
+      "direct": {
+        "candidates": 1304172,
+        "fitted": 0,
+        "graphs": 1960,
+        "total": 0,
+        "visits": 38667309
+      },
+      "eligible": [
+        91,
+        145,
+        159,
+        179,
+        195,
+        207,
+        261,
+        315,
+        330,
+        402,
+        426,
+        468
+      ],
+      "fitted": 2116,
+      "generation": {
+        "candidates": 1304172,
+        "fitted": 1304172,
+        "graphs": 1960,
+        "total": 673986,
+        "visits": 150399496
+      },
+      "helper": "9b1b070d60d88a99b9a7272d3b6738bcfd05c3f5be15516981b573bc16a9ccbc",
+      "ok": true,
+      "per_helper": 415824,
+      "pin": "f41bd44a70c9d5b135624e9e3e659b1b3f27912a2cc500785a56d8355e30ac6c",
+      "retained": 719,
+      "selection": {
+        "caller": [
+          {
+            "dst": 2,
+            "next": [
+              1,
+              0
+            ],
+            "op": 4,
+            "src": 0
+          },
+          {
+            "dst": 2,
+            "next": [
+              2,
+              0
+            ],
+            "op": 2,
+            "src": 1
+          }
+        ],
+        "helper": [
+          {
+            "dst": 0,
+            "next": [
+              3,
+              1
+            ],
+            "op": 0,
+            "src": 0
+          },
+          {
+            "dst": 0,
+            "next": [
+              2,
+              0
+            ],
+            "op": 3,
+            "src": 5
+          },
+          {
+            "dst": 2,
+            "next": [
+              0,
+              0
+            ],
+            "op": 2,
+            "src": 3
+          }
+        ],
+        "index": 195,
+        "init": 0,
+        "pool_visits": 588,
+        "seed": 0
+      },
+      "signatures": 1,
+      "tested": 298977456,
+      "total": 2078,
+      "visits": 10091583658
+    }
+  ],
+  "last_equal": false,
+  "scored": {
+    "helper_product": 16,
+    "helper_total": 256,
+    "correct": 100,
+    "total": 100,
+    "visits": 3750,
+    "cut": [
+      [
+        0,
+        100
+      ]
+    ],
+    "trace": [
+      [
+        0,
+        0,
+        1,
+        [
+          7,
+          7,
+          49
+        ]
+      ],
+      [
+        1,
+        0,
+        2,
+        [
+          7,
+          7,
+          56
+        ]
+      ]
+    ],
+    "content": "4430955979c2263a181b4eba3e20eb1b2cc42c6c72bd04e858747c1a6400918f",
+    "restored": true
+  }
+}

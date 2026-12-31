@@ -1,0 +1,24 @@
+# INVENT-003 and INVENT-004 · local development protocol
+
+The Rust solver receives anonymous scalar lessons. All output comparisons outside the teaching set and classroom probe set belong to the evaluator. No network, natural data or upstream training runs. Reuse the INVENT-002 state machine and Core graphs. No arithmetic search policy in the library.
+
+## Joint synthesis
+
+Run a new empty process and repository for each target. Supply only end-to-end examples. Try the direct three-instruction space first. Also construct a library from scratch by running all possible primitive helpers with no labels, retaining one least-work representative per answer signature on the 0…6 square. Typed register and call semantics, fuel 96 per invocation, two initial seeds 0/1 and a maximum of one anonymous two-input helper with a caller are supplied. Permit up to three instructions each. All reachable instruction connections, including cycles, remain available. No supplied product candidate, trace, update or helper label. Test inside calls by execution, even outside the probe grid. A program must fit every lesson, halt throughout the probe grid, and agree with every remaining signature there to commit. Compare total program lengths, then grid work and stable enumeration order. Report ambiguity. Evaluate the helper separately on 7…22 squared only after commit. Do not prefer a helper because it resembles any intended operation.
+
+First task is power with the four original lessons. Independently restart with x²+y and x²y. Score the first task on 2…7 by 7…10 and polynomials on 7…16 squared. Test cuts, restoration, nontrivial execution, independent replay and reusing a discovered intermediate on a different target. Record limits of bounded nonnegative arithmetic. The helper language, potential subroutine boundary and mapping of ports are supplied.
+
+## Promotion
+
+Build a separate labelled library of eight acquired definitions including product, a redundant definition, distractors and a misleading alternative. Training signal is successful later acquisition incremental to independent primitive search. Compare no offers, all, uniform random, recent, prior contextual evidence, learnt history, hindsight and a cheap static control. Use every cyclic rotation of the catalogue to expose order effects. The question is prospective within the protocol. The investigator knows the design. The policy must never receive any future-task inputs or outputs until its ordering is frozen. The contextual control can only use earlier evidence. Include a reversal of the source task distribution. Score held behaviours, search work and both restricted and unrestricted offers. Keep the evaluation oracle out of policy fitting. An advantage in one curriculum cannot warrant universal promotion.
+
+### Promotion protocol details before decision scoring
+
+Fit 8 separate Core repositories on the 0…6 square. Sources are product, sum, both signed differences, 2x+y, 2(x+y), 2x and a second sum with reverse evidence order. Training panels are anonymous scalar lessons on the 0…4 square with the most recent two contextual examples (2,2) and (3,2) first. No power labels in the promotion history.
+
+* History A gives x²−y, y²−x, xy+x, xy−y, xy+1, xy−1, 4x+y and x+3y.
+* History B gives 2x+3y, 3x+2y, 3x+3y, 4x+3y, 4x+2y, 2x+4y, 6x+4y and 3x+4y.
+
+On each past goal, credit each definition once if a complete single signature becomes possible with its calls when direct bounded search had no total answer. Count credit with equal goal weights and break ties by recency. Compare the previous two-probe exact output ranking, recency, uniform random (exact expectation), static number of different outputs on the acquisition grid, all and no promotion. Rotate acquisition age through all 8 cyclic shifts. Binary success requires an unambiguous acquired program and all fresh targets correct. Freeze the choices for both histories in a process given only their own historical observations, then score on the same future tasks. Use the historic four power lessons. Also measure x²+y, x²y, 2x+5y, 4x+4y and 5x+y with the 0…4 teaching panel. Use the original fresh power panel and the 7…16 square for the other goals. These are tasks known to the experiment designer. No sealed inference.
+
+Give all policies the direct pass and 415,824 additional caller candidate slots. Offering everything shares those slots evenly over definitions in a fixed shuffled candidate order. Report an additional 8× unrestricted all-offers ceiling and a hindsight single-offer oracle. Compare all successful candidate signatures before selecting a lowest grid-work winner. Report visits separately, since equal slots can require different work. Matrix execution is offline and shared across counterfactual schedules. No production policy is proposed.
