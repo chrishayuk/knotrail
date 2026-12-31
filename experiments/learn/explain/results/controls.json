@@ -1,0 +1,47 @@
+{
+  "bfs": {
+    "attempts": 219931,
+    "verified": 3,
+    "steps": 11,
+    "unresolved": 21
+  },
+  "bidirectional": {
+    "attempts": 5402,
+    "verified": 24,
+    "steps": 139
+  },
+  "sequence": {
+    "attempts": 860,
+    "verified": 24,
+    "steps": 144
+  },
+  "lemma": {
+    "attempts": 860,
+    "verified": 24,
+    "steps": 144
+  },
+  "normal": {
+    "equal": 24
+  },
+  "calls": [
+    9,
+    10,
+    10,
+    11
+  ],
+  "checked8": {
+    "cases": 6561,
+    "differences": 512,
+    "example": [
+      {
+        "r0": -16,
+        "r1": -16,
+        "r2": -4,
+        "r5": 4
+      },
+      null,
+      0
+    ]
+  },
+  "negative": 24
+}

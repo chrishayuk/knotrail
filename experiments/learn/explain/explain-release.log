@@ -1,0 +1,203 @@
+Temporary fixtures in /var/folders/s0/jr8xqb3j4knghlz30kw3pfyc0000gn/T/tmp.DjszW1VuMN
+crates/knotrail-learn/src/diversity.rs: OK
+crates/knotrail-learn/src/evidence.rs: OK
+crates/knotrail-learn/src/experiment.rs: OK
+crates/knotrail-learn/src/history.rs: OK
+crates/knotrail-learn/src/history/wire.rs: OK
+crates/knotrail-learn/src/investigation.rs: OK
+crates/knotrail-learn/src/lib.rs: OK
+crates/knotrail-learn/src/measurement.rs: OK
+crates/knotrail-learn/src/replay.rs: OK
+crates/knotrail-learn/Cargo.toml: OK
+crates/knotrail-learn/Cargo.lock: OK
+   Compiling knotrail-learn v0.2.0-alpha.1 (/private/tmp/knotrail-learn-020/crates/knotrail-learn)
+    Finished `release` profile [optimized] target(s) in 3.62s
+     Running unittests src/lib.rs (/private/tmp/learn8-scale/release/deps/knotrail_learn-52b364d5e800d85b)
+     Running tests/contract.rs (/private/tmp/learn8-scale/release/deps/contract-ecdd2be126706469)
+     Running tests/diversity.rs (/private/tmp/learn8-scale/release/deps/diversity-048b52ae0bfbb2e1)
+     Running tests/history.rs (/private/tmp/learn8-scale/release/deps/history-0f116bff077ec017)
+     Running tests/independence.rs (/private/tmp/learn8-scale/release/deps/independence-f238d88afae843ae)
+     Running tests/preview.rs (/private/tmp/learn8-scale/release/deps/preview-0fcc5210118f04ed)
+     Running tests/qualification.rs (/private/tmp/learn8-scale/release/deps/qualification-b319d9a98484da79)
+   Doc-tests knotrail_learn
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.40s
+Cargo.toml: OK
+Cargo.lock: OK
+src/diversity.rs: OK
+src/evidence.rs: OK
+src/experiment.rs: OK
+src/history.rs: OK
+src/investigation.rs: OK
+src/lib.rs: OK
+src/measurement.rs: OK
+src/replay.rs: OK
+src/history/wire.rs: OK
+     Locking 28 packages to latest compatible versions
+      Adding bitflags v2.13.4
+      Adding bumpalo v3.20.4
+      Adding cc v1.16.0
+      Adding fallible-iterator v0.3.0
+      Adding fallible-streaming-iterator v0.1.9
+      Adding find-msvc-tools v0.1.18
+      Adding foldhash v0.2.0
+      Adding hashbrown v0.16.1
+      Adding hashbrown v0.17.2
+      Adding hashlink v0.12.3
+      Adding js-sys v0.3.108
+      Adding libsqlite3-sys v0.38.2
+      Adding pin-project-lite v0.2.19
+      Adding pkg-config v0.3.34
+      Adding rsqlite-vfs v0.1.1
+      Adding rusqlite v0.40.2
+      Adding rustversion v1.0.23
+      Adding shlex v2.0.1
+      Adding smallvec v1.16.8
+      Adding sqlite-wasm-rs v0.5.5
+      Adding thiserror v2.0.27
+      Adding thiserror-impl v2.0.27
+      Adding tokio v1.55.1
+      Adding vcpkg v0.2.15
+      Adding wasm-bindgen v0.2.131
+      Adding wasm-bindgen-macro v0.2.131
+      Adding wasm-bindgen-macro-support v0.2.131
+      Adding wasm-bindgen-shared v0.2.131
+    Checking lexical-history-probe v0.0.0 (/private/var/folders/s0/jr8xqb3j4knghlz30kw3pfyc0000gn/T/tmp.DjszW1VuMN/lex)
+    Finished `release` profile [optimized] target(s) in 0.21s
+   Compiling lexical-history-probe v0.0.0 (/private/var/folders/s0/jr8xqb3j4knghlz30kw3pfyc0000gn/T/tmp.DjszW1VuMN/lex)
+    Finished `release` profile [optimized] target(s) in 0.59s
+   Compiling zero-qualification v0.1.0 (/var/folders/s0/jr8xqb3j4knghlz30kw3pfyc0000gn/T/tmp.DjszW1VuMN/zero)
+    Finished `release` profile [optimized] target(s) in 0.51s
+Lexical and Zero receipts matched
+    Finished `release` profile [optimized] target(s) in 0.02s
+Disposable databases in /var/folders/s0/jr8xqb3j4knghlz30kw3pfyc0000gn/T/tmp.RJUFTsiYjm
+create 1 1 8015 14871 90112 7ee40776af88eb7d7908616bc5f9921c406c04349e783ebf9c8a63a7bd95264a 95a5e347832dc15a645dfa442e4b83b84da3a2d15342eeeb0dbfb154f8d5d937
+bind_us_hot_ns 682 3395959 3726042 3769625
+read 267 3868 4075 4285
+create 1 1 5165 9964 57344 44da15061dbd942a1e3c35563d0d3e3d231778e9f99238dbf551928373fbf1fe 1c64ba380c2da6243880e7c056d04f07ea3c0605a0a04c7f85737416f99722d8
+bind_us_hot_ns 580 10208 10375 12750
+read 149 74 86 116
+create 1 1 5102 10903 57344 7de7b4984a550e332f1919c6628a12c7326c0359867c1b3bdd6144f562bfad7d a292c9094b24141a02d50948f11fc23e4f1729b57b3163fe6380723c6b21d1fe
+bind_us_hot_ns 484 10417 10709 13416
+read 144 75 81 107
+create 100 1000 5582 10178 126976 283dd4d5eb92b0bd042cdd44a288734444a7aec8b192e39edc578da18ae5d421 a292c9094b24141a02d50948f11fc23e4f1729b57b3163fe6380723c6b21d1fe
+bind_us_hot_ns 1165 10000 10291 11958
+read 748 516 587 619
+create 1000 1000 14217 14701 745472 ec28ab09d87ca8d8bba14c10bbb221aff9168f7f7340cbb19630e0b16d24ed43 a292c9094b24141a02d50948f11fc23e4f1729b57b3163fe6380723c6b21d1fe
+bind_us_hot_ns 5624 10375 10750 16042
+read 5332 4751 4850 5197
+create 10000 1000 544417 86943 7168000 b388c79b8a6912beb92190452b9d9b0a7d72d43294fa9ad54f1c9d1f769a453f a292c9094b24141a02d50948f11fc23e4f1729b57b3163fe6380723c6b21d1fe
+bind_us_hot_ns 59860 10209 10958 20792
+read 59144 58555 58805 59155
+create 100000 1000 2395234 721500 78479360 a9e35e76778f4fb05c686d771d57f4a7778db51f0e9013a56c1ff69bab9aef54 a292c9094b24141a02d50948f11fc23e4f1729b57b3163fe6380723c6b21d1fe
+bind_us_hot_ns 634432 10375 10875 20083
+read 658259 622953 639146 646210
+create 1000 1 5622101 79167 12914688 eef8bca20dbd7c1821c17d2fbe4a7ab3234b115bd0abe7fca687364b8bce57b9 a292c9094b24141a02d50948f11fc23e4f1729b57b3163fe6380723c6b21d1fe
+bind_us_hot_ns 51071 9958 10292 20291
+read 46364 43795 44667 47530
+    Finished `release` profile [optimized] target(s) in 0.02s
+     Running unittests src/lib.rs (/private/tmp/learn8-scale/release/deps/learn_publication-0385cd9cb3939858)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/publication.rs (/private/tmp/learn8-scale/release/deps/publication-bdbde44993d27086)
+
+running 9 tests
+test process_worker ... ok
+test projection_cannot_invent_a_grant ... ok
+test head_changed_during_execution_discards_output ... ok
+test frozen_snapshot_does_not_control_a_live_session ... ok
+test bound_inputs_and_independent_permissions ... ok
+test revoked_and_obsolete_authority_cannot_be_republished ... ok
+test competing_writers_publish_at_most_once ... ok
+test session_refuses_native_backup_and_survives_compaction ... ok
+test process_interruption_and_cold_reconstruction ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.62s
+
+   Doc-tests learn_publication
+
+running 1 test
+test src/lib.rs - (line 9) - compile ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+    Finished `release` profile [optimized] target(s) in 0.02s
+     Running tests/publication.rs (/private/tmp/learn8-scale/release/deps/publication-bdbde44993d27086)
+
+running 1 test
+test process_interruption_and_cold_reconstruction ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 8 filtered out; finished in 0.43s
+
+    Finished `release` profile [optimized] target(s) in 0.02s
+     Running tests/publication.rs (/private/tmp/learn8-scale/release/deps/publication-bdbde44993d27086)
+
+running 1 test
+test process_interruption_and_cold_reconstruction ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 8 filtered out; finished in 0.45s
+
+    Finished `release` profile [optimized] target(s) in 0.02s
+     Running tests/publication.rs (/private/tmp/learn8-scale/release/deps/publication-bdbde44993d27086)
+
+running 1 test
+test process_interruption_and_cold_reconstruction ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 8 filtered out; finished in 0.44s
+
+    Finished `release` profile [optimized] target(s) in 0.02s
+     Running tests/publication.rs (/private/tmp/learn8-scale/release/deps/publication-bdbde44993d27086)
+
+running 1 test
+test process_interruption_and_cold_reconstruction ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 8 filtered out; finished in 0.44s
+
+    Finished `release` profile [optimized] target(s) in 0.02s
+     Running tests/publication.rs (/private/tmp/learn8-scale/release/deps/publication-bdbde44993d27086)
+
+running 1 test
+test process_interruption_and_cold_reconstruction ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 8 filtered out; finished in 0.44s
+
+    Finished `release` profile [optimized] target(s) in 0.02s
+     Running tests/publication.rs (/private/tmp/learn8-scale/release/deps/publication-bdbde44993d27086)
+
+running 1 test
+test process_interruption_and_cold_reconstruction ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 8 filtered out; finished in 0.42s
+
+    Finished `release` profile [optimized] target(s) in 0.02s
+     Running tests/publication.rs (/private/tmp/learn8-scale/release/deps/publication-bdbde44993d27086)
+
+running 1 test
+test process_interruption_and_cold_reconstruction ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 8 filtered out; finished in 0.43s
+
+    Finished `release` profile [optimized] target(s) in 0.02s
+     Running tests/publication.rs (/private/tmp/learn8-scale/release/deps/publication-bdbde44993d27086)
+
+running 1 test
+test process_interruption_and_cold_reconstruction ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 8 filtered out; finished in 0.43s
+
+    Finished `release` profile [optimized] target(s) in 0.02s
+     Running tests/publication.rs (/private/tmp/learn8-scale/release/deps/publication-bdbde44993d27086)
+
+running 1 test
+test process_interruption_and_cold_reconstruction ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 8 filtered out; finished in 0.42s
