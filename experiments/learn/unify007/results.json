@@ -1,0 +1,510 @@
+{
+  "controls": {
+    "answers": [
+      [
+        1,
+        510
+      ],
+      [
+        0,
+        510
+      ],
+      [
+        0,
+        510
+      ]
+    ],
+    "calls": [
+      {
+        "definition": 3,
+        "id": 1,
+        "input_nodes": [
+          10000103,
+          10000104
+        ],
+        "input_uses": [
+          160001633,
+          160001634
+        ],
+        "inputs": [
+          30,
+          50
+        ],
+        "producer_use": 160001632,
+        "result_node": 10000102,
+        "status": "value",
+        "value": 1,
+        "visits": 510
+      },
+      {
+        "definition": 3,
+        "id": 2,
+        "input_nodes": [
+          10000106,
+          10000107
+        ],
+        "input_uses": [
+          160001681,
+          160001682
+        ],
+        "inputs": [
+          50,
+          50
+        ],
+        "producer_use": 160001680,
+        "result_node": 10000105,
+        "status": "value",
+        "value": 0,
+        "visits": 510
+      },
+      {
+        "definition": 3,
+        "id": 3,
+        "input_nodes": [
+          10000109,
+          10000110
+        ],
+        "input_uses": [
+          160001729,
+          160001730
+        ],
+        "inputs": [
+          75,
+          50
+        ],
+        "producer_use": 160001728,
+        "result_node": 10000108,
+        "status": "value",
+        "value": 0,
+        "visits": 510
+      },
+      {
+        "definition": 3,
+        "id": 4,
+        "input_nodes": [
+          10000112,
+          10000113
+        ],
+        "input_uses": [
+          160001777,
+          160001778
+        ],
+        "inputs": [
+          31,
+          49
+        ],
+        "producer_use": 160001776,
+        "result_node": 10000111,
+        "status": "value",
+        "value": 1,
+        "visits": 500
+      },
+      {
+        "definition": 3,
+        "id": 5,
+        "input_nodes": [
+          10000115,
+          10000116
+        ],
+        "input_uses": [
+          160001825,
+          160001826
+        ],
+        "inputs": [
+          0,
+          129
+        ],
+        "producer_use": 160001824,
+        "result_node": 10000114,
+        "status": "refused",
+        "value": null,
+        "visits": 9
+      },
+      {
+        "definition": 1,
+        "id": 6,
+        "input_nodes": [
+          10000118,
+          10000119
+        ],
+        "input_uses": [
+          160001873,
+          160001874
+        ],
+        "inputs": [
+          1,
+          2
+        ],
+        "producer_use": 160001872,
+        "result_node": 10000117,
+        "status": "value",
+        "value": 0,
+        "visits": 7
+      }
+    ],
+    "pins": [
+      "1bb1dfb6b12a579110c55b0c56d3050487dc99db28f4a01b1dc2b2fa1c99f469",
+      "70eac2643f088a82f562440f05031627222c781f38f7b6063ffb6e66413d74de",
+      "d5496398e2c5d7bfd2c894b5255ab4e02e4e61766aa21b8ce69a65e3286211be",
+      "bc4b2b82f0b442f90f960ce498aaf4080f06e4f5d1b3d5267b73201b3ceb818a",
+      "e08359f1296153033e51f1547191aa0ab5a8129e38a765f5b49d1722dbf28150",
+      "37d6c3015ef49533e2f1c76d4b834db48c7d6aea189497fa3e59f780b3f84e23"
+    ],
+    "source": "95a5e347832dc15a645dfa442e4b83b84da3a2d15342eeeb0dbfb154f8d5d937",
+    "uses": [
+      {
+        "edge": 160001920,
+        "offer": "q0",
+        "port": 0,
+        "result": 1,
+        "result_node": 10000102,
+        "row": 0,
+        "status": "resolved"
+      },
+      {
+        "edge": 160001936,
+        "offer": "q1",
+        "port": 0,
+        "result": 1,
+        "result_node": 10000102,
+        "row": 1,
+        "status": "resolved"
+      },
+      {
+        "edge": 160001952,
+        "offer": "q2",
+        "port": 0,
+        "result": 2,
+        "result_node": 10000105,
+        "row": 2,
+        "status": "resolved"
+      },
+      {
+        "edge": 160001968,
+        "offer": "q3",
+        "port": 0,
+        "result": 3,
+        "result_node": 10000108,
+        "row": 3,
+        "status": "resolved"
+      },
+      {
+        "edge": 160001984,
+        "offer": "q4",
+        "port": 0,
+        "result": 5,
+        "result_node": 10000114,
+        "row": 4,
+        "status": "refused"
+      },
+      {
+        "edge": 160002000,
+        "offer": "q5",
+        "port": 0,
+        "result": 6,
+        "result_node": 10000117,
+        "row": 5,
+        "status": "resolved"
+      }
+    ]
+  },
+  "history": [
+    {
+      "definition": "sub(x,eq(n0,eq(x,n0)))",
+      "matches": 20,
+      "ops": [
+        "add",
+        "sub",
+        "eq"
+      ],
+      "signatures": 1,
+      "tried": 36020,
+      "visits": 667603
+    },
+    {
+      "definition": "repeat(x,y,apply(acc,acc,sub(x,eq(n0,eq(x,n0)))))",
+      "matches": 6,
+      "ops": [
+        "add",
+        "sub",
+        "eq",
+        "f0"
+      ],
+      "signatures": 1,
+      "tried": 2628,
+      "visits": 34779
+    },
+    {
+      "definition": null,
+      "matches": 0,
+      "ops": [
+        "add",
+        "sub",
+        "eq"
+      ],
+      "signatures": 0,
+      "tried": 36020,
+      "visits": 353432
+    },
+    {
+      "definition": "eq(n0,apply(y,add(x,n1),repeat(x,y,apply(acc,acc,sub(x,eq(n0,eq(x,n0)))))))",
+      "matches": 22,
+      "ops": [
+        "add",
+        "sub",
+        "eq",
+        "f1"
+      ],
+      "signatures": 1,
+      "tried": 84292,
+      "visits": 3624070
+    }
+  ],
+  "panel": {
+    "binding": {
+      "difference": {
+        "granted": 60,
+        "held": 2240,
+        "passed": 35
+      },
+      "relations": {
+        "granted": 60,
+        "held": 2432,
+        "passed": 38
+      },
+      "sets": {
+        "granted": 60,
+        "held": 1472,
+        "passed": 23
+      },
+      "training": "cc3adcdab82abaaa5893b1661d4bbc49f835e48d58a0247acbf1fe9ab9c9153a"
+    },
+    "difference": {
+      "constant_arm": [
+        16,
+        16,
+        6,
+        6,
+        16
+      ],
+      "counts": {
+        "granted": 46,
+        "qualification_visits": 2254,
+        "selected": [
+          [
+            0,
+            1
+          ]
+        ],
+        "success": 33
+      },
+      "cue": {
+        "granted": 60,
+        "qualification_visits": 2940,
+        "selected": [
+          [
+            0
+          ]
+        ],
+        "success": 48
+      },
+      "direct": {
+        "granted": 60,
+        "qualification_visits": 2940,
+        "selected": [
+          [
+            2,
+            5
+          ]
+        ],
+        "success": 35
+      },
+      "native": {
+        "fit_visits": 14900,
+        "granted": 60,
+        "pin": "6bd796dd79bff54d1f9334605168a271aafe0484a363bd9307e3a51393b864fc",
+        "qualification_visits": 2940,
+        "query_visits": 8980,
+        "selected": [
+          [
+            2,
+            5
+          ]
+        ],
+        "success": 35
+      },
+      "oracle": 60,
+      "pooled": {
+        "granted": 0,
+        "qualification_visits": 0,
+        "selected": [
+          []
+        ],
+        "success": 0
+      },
+      "raw": {
+        "granted": 59,
+        "qualification_visits": 2891,
+        "selected": [
+          [
+            0,
+            3
+          ]
+        ],
+        "success": 50
+      },
+      "uniform_expected": 12.0
+    },
+    "relations": {
+      "constant_arm": [
+        16,
+        16,
+        6,
+        6,
+        16
+      ],
+      "counts": {
+        "granted": 33,
+        "qualification_visits": 1617,
+        "selected": [
+          [
+            0,
+            2
+          ]
+        ],
+        "success": 28
+      },
+      "cue": {
+        "granted": 60,
+        "qualification_visits": 2940,
+        "selected": [
+          [
+            0
+          ]
+        ],
+        "success": 48
+      },
+      "direct": {
+        "granted": 60,
+        "qualification_visits": 2940,
+        "selected": [
+          [
+            2,
+            4
+          ]
+        ],
+        "success": 38
+      },
+      "native": {
+        "fit_visits": 13260,
+        "granted": 60,
+        "pin": "ed5f394a388fac902edc1d152c0573678d4c272adfff5ca066dd5cce6bbe4acb",
+        "qualification_visits": 2940,
+        "query_visits": 10620,
+        "selected": [
+          [
+            2,
+            4
+          ]
+        ],
+        "success": 38
+      },
+      "oracle": 60,
+      "pooled": {
+        "granted": 0,
+        "qualification_visits": 0,
+        "selected": [
+          []
+        ],
+        "success": 0
+      },
+      "raw": {
+        "granted": 60,
+        "qualification_visits": 2940,
+        "selected": [
+          [
+            0
+          ]
+        ],
+        "success": 48
+      },
+      "uniform_expected": 12.0
+    },
+    "sets": {
+      "constant_arm": [
+        16,
+        16,
+        6,
+        6,
+        16
+      ],
+      "counts": {
+        "granted": 58,
+        "qualification_visits": 2842,
+        "selected": [
+          [
+            0,
+            2
+          ]
+        ],
+        "success": 22
+      },
+      "cue": {
+        "granted": 60,
+        "qualification_visits": 2940,
+        "selected": [
+          [
+            0
+          ]
+        ],
+        "success": 48
+      },
+      "direct": {
+        "granted": 60,
+        "qualification_visits": 2940,
+        "selected": [
+          [
+            2,
+            4
+          ]
+        ],
+        "success": 23
+      },
+      "native": {
+        "fit_visits": 19600,
+        "granted": 60,
+        "pin": "0288cb017ef51e0f0f8d177f7d116c3175167bd5424f9e379c09afb1c1cddf50",
+        "qualification_visits": 2940,
+        "query_visits": 4280,
+        "selected": [
+          [
+            2,
+            4
+          ]
+        ],
+        "success": 23
+      },
+      "oracle": 60,
+      "pooled": {
+        "granted": 0,
+        "qualification_visits": 0,
+        "selected": [
+          []
+        ],
+        "success": 0
+      },
+      "raw": {
+        "granted": 60,
+        "qualification_visits": 2940,
+        "selected": [
+          [
+            0,
+            3
+          ]
+        ],
+        "success": 50
+      },
+      "uniform_expected": 12.0
+    }
+  }
+}

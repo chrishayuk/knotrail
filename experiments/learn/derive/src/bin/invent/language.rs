@@ -66,7 +66,7 @@ pub fn execute(t: &Term, x: i64, y: i64) -> (Option<i64>, u32) {
     let v = t.eval(x, y, &mut fuel);
     (v, 100_000 - fuel)
 }
-struct Compile;
+struct Compile(Option<Id>);
 impl Operations for Compile {
     type Value = Term;
     type Error = &'static str;
@@ -94,13 +94,17 @@ impl Operations for Compile {
             return Err("wrong arity");
         }
         if op == "definition" {
+            if self.0 == Some(c.node.id) {
+                return Ok(leaf("blocked"));
+            }
             return Ok(args[0].clone());
         }
         Ok(node(op, args))
     }
 }
 pub fn library(g: &Graph<'_>) -> Result<Vec<Entry>> {
-    let mut session = Session::new(Compile, g, Options::DEFAULT).map_err(|e| format!("{e:?}"))?;
+    let mut session =
+        Session::new(Compile(None), g, Options::DEFAULT).map_err(|e| format!("{e:?}"))?;
     session.observe(g, []).map_err(|e| format!("{e:?}"))?;
     let mut entries = vec![];
     for n in g.nodes()? {
@@ -222,4 +226,18 @@ pub fn acquire(t: &Term, lib: &[Entry], examples: &[[i64; 3]]) -> Result<Vec<Edi
         ));
     }
     Ok(edits)
+}
+
+/// Diagnostic compilation after the intact library has been checked.
+#[allow(dead_code)]
+pub fn interrupt(g: &Graph<'_>, id: Id, count: usize) -> Result<Vec<Term>> {
+    if id == 0 || id > count as Id {
+        return Err("cut".into());
+    }
+    let mut session =
+        Session::new(Compile(Some(id)), g, Options::DEFAULT).map_err(|e| format!("{e:?}"))?;
+    session.observe(g, []).map_err(|e| format!("{e:?}"))?;
+    (1..=count as Id)
+        .map(|n| session.value(0, n).cloned().ok_or_else(|| "missing".into()))
+        .collect()
 }

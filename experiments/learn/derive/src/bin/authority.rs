@@ -14,16 +14,16 @@ fn hex(p: Pin) -> String {
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Row {
-    group: String,
-    event: String,
-    arm: String,
-    attrs: Vec<i64>,
-    base: f64,
-    permission: String,
-    pin: String,
-    offer: String,
-    gain: Option<f64>,
+pub(crate) struct Row {
+    pub(crate) group: String,
+    pub(crate) event: String,
+    pub(crate) arm: String,
+    pub(crate) attrs: Vec<i64>,
+    pub(crate) base: f64,
+    pub(crate) permission: String,
+    pub(crate) pin: String,
+    pub(crate) offer: String,
+    pub(crate) gain: Option<f64>,
 }
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "lowercase", deny_unknown_fields)]
@@ -32,7 +32,7 @@ enum Request {
     Read { pin: String },
     Predict { pin: String, rows: Vec<Row> },
 }
-fn validate(rows: &[Row], train: bool) -> R<()> {
+pub(crate) fn validate(rows: &[Row], train: bool) -> R<()> {
     let first = rows.first().ok_or("empty rows")?;
     let mut seen = BTreeSet::new();
     let mut offers = BTreeSet::new();
@@ -146,7 +146,7 @@ fn choose(
         (None, "unsupported")
     }
 }
-fn fit(rows: &[Row], mode: &str) -> R<(Vec<Vec<usize>>, J)> {
+pub(crate) fn fit(rows: &[Row], mode: &str) -> R<(Vec<Vec<usize>>, J)> {
     if !matches!(mode, "context" | "pooled") {
         return Err("mode".into());
     }
@@ -278,36 +278,39 @@ fn replay(path: &Path, pin: &str, queries: Option<Vec<Row>>) -> R<J> {
     }
     report["pin"] = json!(pin);
     if let Some(q) = queries {
-        validate(&q, false)?;
-        if q[0].attrs.len() != width as usize {
-            return Err("attribute arity".into());
-        }
-        let train_groups: BTreeSet<_> = rows.iter().map(|r| &r.group).collect();
-        let tables: Vec<_> = sel.iter().map(|k| table(&rows, k)).collect();
-        let mut events = vec![];
-        for event in q.chunk_by(|a, b| a.event == b.event) {
-            let mut votes = vec![];
-            let mut decisions = BTreeSet::new();
-            for (keys, t) in sel.iter().zip(&tables) {
-                let (i, why) = choose(t, event, keys, false);
-                let source = i.map(|j| &event[j].offer);
-                decisions.insert(source);
-                let offers: Vec<_> = event
-                    .iter()
-                    .map(|r| json!({"offer":r.offer,"estimate":estimate(t,r,keys,false)}))
-                    .collect();
-                votes.push(json!({"keys":keys,"choice":source,"reason":why,"offers":offers}));
-            }
-            let choice = if decisions.len() == 1 {
-                decisions.first().copied().flatten()
-            } else {
-                None
-            };
-            events.push(json!({"event":event[0].event,"choice":choice,"disagreement":decisions.len()>1,"votes":votes,"group_overlap":train_groups.contains(&event[0].group)}));
-        }
-        report["events"] = json!(events);
+        report["events"] = events(&rows, &sel, width as usize, &q)?;
     }
     Ok(report)
+}
+pub(crate) fn events(rows: &[Row], sel: &[Vec<usize>], width: usize, q: &[Row]) -> R<J> {
+    validate(q, false)?;
+    if q[0].attrs.len() != width {
+        return Err("attribute arity".into());
+    }
+    let train_groups: BTreeSet<_> = rows.iter().map(|r| &r.group).collect();
+    let tables: Vec<_> = sel.iter().map(|k| table(rows, k)).collect();
+    let mut events = vec![];
+    for event in q.chunk_by(|a, b| a.event == b.event) {
+        let mut votes = vec![];
+        let mut decisions = BTreeSet::new();
+        for (keys, t) in sel.iter().zip(&tables) {
+            let (i, why) = choose(t, event, keys, false);
+            let source = i.map(|j| &event[j].offer);
+            decisions.insert(source);
+            let offers: Vec<_> = event
+                .iter()
+                .map(|r| json!({"offer":r.offer,"estimate":estimate(t,r,keys,false)}))
+                .collect();
+            votes.push(json!({"keys":keys,"choice":source,"reason":why,"offers":offers}));
+        }
+        let choice = if decisions.len() == 1 {
+            decisions.first().copied().flatten()
+        } else {
+            None
+        };
+        events.push(json!({"event":event[0].event,"choice":choice,"disagreement":decisions.len()>1,"votes":votes,"group_overlap":train_groups.contains(&event[0].group)}));
+    }
+    Ok(json!(events))
 }
 fn process(path: &Path, req: Request) -> R<J> {
     match req {
