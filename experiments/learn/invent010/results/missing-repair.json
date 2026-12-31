@@ -1,0 +1,388 @@
+{
+  "before": "17c8c9f12c0b534690891f499a34aa52c2c69b82ccd8a0f9891e287002535f77",
+  "cost": {
+    "assignments": 16,
+    "cold_input_ops": 59760,
+    "cold_site_calls": 7560,
+    "compared_rows": 48,
+    "conflicts": 0,
+    "index_entries": 0,
+    "input_ops": 19920,
+    "predicate_checks": 504,
+    "probes": 0,
+    "projection_calls": 2392,
+    "raw_offers": 598,
+    "site_calls": 2568,
+    "tested": 8
+  },
+  "ok": true,
+  "pin": "c1dcca0397df327129e1119c962fcb750f03e2bc693bd51b1323ae66e964cfea",
+  "policy": "repair",
+  "prior": "e127f03d97d97099925e9b47cf66b05e603a79cca53c0dcec70a43139f29bb94",
+  "records": [
+    {
+      "accepted": true,
+      "actions": [
+        [
+          26,
+          [
+            1,
+            0
+          ]
+        ]
+      ],
+      "indexed": true,
+      "invoked": [],
+      "nodes": 236,
+      "prior_pass": false,
+      "proposed": [],
+      "protected": 1600386444,
+      "reason": "no_match",
+      "root": 1600281715,
+      "sites": 28,
+      "transaction": {
+        "groups": [
+          1600639953,
+          1600389899,
+          1600322311,
+          1600379858
+        ],
+        "uses": [
+          {
+            "from": [
+              1600920238,
+              1600234425
+            ],
+            "new": 1600275129,
+            "old": 1600339154,
+            "to": [
+              1600234425,
+              1600920238
+            ]
+          }
+        ]
+      },
+      "held_correct": 32
+    },
+    {
+      "accepted": true,
+      "actions": [
+        [
+          19,
+          [
+            1,
+            0
+          ]
+        ]
+      ],
+      "indexed": true,
+      "invoked": [],
+      "nodes": 288,
+      "prior_pass": false,
+      "proposed": [],
+      "protected": 1601840271,
+      "reason": "no_match",
+      "root": 1601735542,
+      "sites": 29,
+      "transaction": {
+        "groups": [
+          1601695162,
+          1601843726,
+          1601387777,
+          1601630813
+        ],
+        "uses": [
+          {
+            "from": [
+              1601671409,
+              1601090325
+            ],
+            "new": 1601283048,
+            "old": 1601195054,
+            "to": [
+              1601090325,
+              1601671409
+            ]
+          }
+        ]
+      },
+      "held_correct": 32
+    },
+    {
+      "accepted": true,
+      "actions": [
+        [
+          19,
+          [
+            1,
+            0
+          ]
+        ]
+      ],
+      "indexed": true,
+      "invoked": [],
+      "nodes": 283,
+      "prior_pass": false,
+      "proposed": [],
+      "protected": 1602324545,
+      "reason": "no_match",
+      "root": 1602219816,
+      "sites": 30,
+      "transaction": {
+        "groups": [
+          1602571360,
+          1602692932,
+          1602861794,
+          1602395696,
+          1602115087
+        ],
+        "uses": [
+          {
+            "from": [
+              1602480019,
+              1602794206
+            ],
+            "new": 1602290967,
+            "old": 1602898935,
+            "to": [
+              1602794206,
+              1602480019
+            ]
+          }
+        ]
+      },
+      "held_correct": 32
+    },
+    {
+      "accepted": true,
+      "actions": [
+        [
+          22,
+          [
+            1,
+            0
+          ]
+        ]
+      ],
+      "indexed": true,
+      "invoked": [],
+      "nodes": 286,
+      "prior_pass": false,
+      "proposed": [],
+      "protected": 1603646651,
+      "reason": "no_match",
+      "root": 1603541922,
+      "sites": 31,
+      "transaction": {
+        "groups": [
+          1603596122,
+          1603754835,
+          1603403615,
+          1603437193
+        ],
+        "uses": [
+          {
+            "from": [
+              1603849415,
+              1603268331
+            ],
+            "new": 1603298886,
+            "old": 1603373060,
+            "to": [
+              1603268331,
+              1603849415
+            ]
+          }
+        ]
+      },
+      "held_correct": 32
+    },
+    {
+      "accepted": true,
+      "actions": [
+        [
+          27,
+          [
+            1,
+            0
+          ]
+        ]
+      ],
+      "indexed": true,
+      "invoked": [],
+      "nodes": 306,
+      "prior_pass": false,
+      "proposed": [],
+      "protected": 1604749150,
+      "reason": "no_match",
+      "root": 1604644421,
+      "sites": 32,
+      "transaction": {
+        "groups": [
+          1604232415,
+          1604762754,
+          1604151223,
+          1604411534,
+          1604539692
+        ],
+        "uses": [
+          {
+            "from": [
+              1604350532,
+              1604664719
+            ],
+            "new": 1604306805,
+            "old": 1604769448,
+            "to": [
+              1604664719,
+              1604350532
+            ]
+          }
+        ]
+      },
+      "held_correct": 32
+    },
+    {
+      "accepted": true,
+      "actions": [
+        [
+          20,
+          [
+            1,
+            0
+          ]
+        ]
+      ],
+      "indexed": true,
+      "invoked": [],
+      "nodes": 315,
+      "prior_pass": false,
+      "proposed": [],
+      "protected": 1605699630,
+      "reason": "no_match",
+      "root": 1605594901,
+      "sites": 33,
+      "transaction": {
+        "groups": [
+          1605774128,
+          1605838261,
+          1605419453,
+          1605405741,
+          1605490172
+        ],
+        "uses": [
+          {
+            "from": [
+              1605236879,
+              1605341608
+            ],
+            "new": 1605314724,
+            "old": 1605446337,
+            "to": [
+              1605341608,
+              1605236879
+            ]
+          }
+        ]
+      },
+      "held_correct": 32
+    },
+    {
+      "accepted": true,
+      "actions": [
+        [
+          31,
+          [
+            1,
+            0
+          ]
+        ]
+      ],
+      "indexed": true,
+      "invoked": [],
+      "nodes": 266,
+      "prior_pass": false,
+      "proposed": [],
+      "protected": 1606575828,
+      "reason": "no_match",
+      "root": 1606471099,
+      "sites": 34,
+      "transaction": {
+        "groups": [
+          1606200963,
+          1606342833,
+          1606055638,
+          1606092779,
+          1606234649,
+          1606427372,
+          1606366370
+        ],
+        "uses": [
+          {
+            "from": [
+              1606957603,
+              1606690706
+            ],
+            "new": 1606322643,
+            "old": 1606795435,
+            "to": [
+              1606690706,
+              1606957603
+            ]
+          }
+        ]
+      },
+      "held_correct": 32
+    },
+    {
+      "accepted": true,
+      "actions": [
+        [
+          30,
+          [
+            1,
+            0
+          ]
+        ]
+      ],
+      "indexed": true,
+      "invoked": [],
+      "nodes": 320,
+      "prior_pass": false,
+      "proposed": [],
+      "protected": 1607239113,
+      "reason": "no_match",
+      "root": 1607134384,
+      "sites": 35,
+      "transaction": {
+        "groups": [
+          1607276470,
+          1607151443,
+          1607519614,
+          1607698625,
+          1607435291,
+          1607029655
+        ],
+        "uses": [
+          {
+            "from": [
+              1607840495,
+              1607154682
+            ],
+            "new": 1607330562,
+            "old": 1607259411,
+            "to": [
+              1607154682,
+              1607840495
+            ]
+          }
+        ]
+      },
+      "held_correct": 32
+    }
+  ],
+  "segments": [
+    567624,
+    124512
+  ]
+}

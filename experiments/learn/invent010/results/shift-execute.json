@@ -1,0 +1,284 @@
+{
+  "before": "24f2adba77ec63b9959c843a883172d99799b038670f4d10bf4d0faec5b83cec",
+  "cost": {
+    "assignments": 0,
+    "cold_input_ops": 48690,
+    "cold_site_calls": 6600,
+    "compared_rows": 8,
+    "conflicts": 0,
+    "index_entries": 0,
+    "input_ops": 16230,
+    "predicate_checks": 440,
+    "probes": 0,
+    "projection_calls": 0,
+    "raw_offers": 0,
+    "site_calls": 2216,
+    "tested": 8
+  },
+  "ok": true,
+  "pin": "58e28c2a2f3f4ac09c0dda82c8e25fa4644e7a0c336704ea358cf144cbe43142",
+  "policy": "execute",
+  "prior": "e127f03d97d97099925e9b47cf66b05e603a79cca53c0dcec70a43139f29bb94",
+  "records": [
+    {
+      "accepted": false,
+      "actions": null,
+      "indexed": false,
+      "invoked": [
+        100,
+        1100
+      ],
+      "nodes": 230,
+      "prior_pass": false,
+      "proposed": [
+        [
+          0,
+          [
+            1,
+            0
+          ]
+        ],
+        [
+          7,
+          [
+            1,
+            1
+          ]
+        ]
+      ],
+      "protected": 1000006670,
+      "reason": "contradicted",
+      "root": 1000901941,
+      "sites": 24,
+      "held_correct": 1
+    },
+    {
+      "accepted": false,
+      "actions": null,
+      "indexed": false,
+      "invoked": [
+        100,
+        1100
+      ],
+      "nodes": 206,
+      "prior_pass": false,
+      "proposed": [
+        [
+          10,
+          [
+            1,
+            0
+          ]
+        ],
+        [
+          17,
+          [
+            1,
+            1
+          ]
+        ]
+      ],
+      "protected": 1001501093,
+      "reason": "contradicted",
+      "root": 1001396364,
+      "sites": 25,
+      "held_correct": 0
+    },
+    {
+      "accepted": false,
+      "actions": null,
+      "indexed": false,
+      "invoked": [
+        100,
+        1100
+      ],
+      "nodes": 239,
+      "prior_pass": false,
+      "proposed": [
+        [
+          22,
+          [
+            1,
+            1
+          ]
+        ],
+        [
+          23,
+          [
+            1,
+            0
+          ]
+        ]
+      ],
+      "protected": 1002965069,
+      "reason": "contradicted",
+      "root": 1002860340,
+      "sites": 26,
+      "held_correct": 0
+    },
+    {
+      "accepted": false,
+      "actions": null,
+      "indexed": false,
+      "invoked": [
+        100,
+        1100
+      ],
+      "nodes": 231,
+      "prior_pass": false,
+      "proposed": [
+        [
+          13,
+          [
+            1,
+            1
+          ]
+        ],
+        [
+          25,
+          [
+            1,
+            0
+          ]
+        ]
+      ],
+      "protected": 1003135156,
+      "reason": "contradicted",
+      "root": 1003030427,
+      "sites": 27,
+      "held_correct": 0
+    },
+    {
+      "accepted": false,
+      "actions": null,
+      "indexed": false,
+      "invoked": [
+        100,
+        1100
+      ],
+      "nodes": 232,
+      "prior_pass": false,
+      "proposed": [
+        [
+          2,
+          [
+            1,
+            1
+          ]
+        ],
+        [
+          24,
+          [
+            1,
+            0
+          ]
+        ]
+      ],
+      "protected": 1004247804,
+      "reason": "contradicted",
+      "root": 1004143075,
+      "sites": 28,
+      "held_correct": 0
+    },
+    {
+      "accepted": false,
+      "actions": null,
+      "indexed": false,
+      "invoked": [
+        100,
+        1100
+      ],
+      "nodes": 249,
+      "prior_pass": false,
+      "proposed": [
+        [
+          24,
+          [
+            1,
+            1
+          ]
+        ],
+        [
+          27,
+          [
+            1,
+            0
+          ]
+        ]
+      ],
+      "protected": 1005036116,
+      "reason": "contradicted",
+      "root": 1005931387,
+      "sites": 29,
+      "held_correct": 0
+    },
+    {
+      "accepted": false,
+      "actions": null,
+      "indexed": false,
+      "invoked": [
+        100,
+        1100
+      ],
+      "nodes": 260,
+      "prior_pass": false,
+      "proposed": [
+        [
+          23,
+          [
+            1,
+            1
+          ]
+        ],
+        [
+          26,
+          [
+            1,
+            0
+          ]
+        ]
+      ],
+      "protected": 1006196054,
+      "reason": "contradicted",
+      "root": 1006091325,
+      "sites": 30,
+      "held_correct": 0
+    },
+    {
+      "accepted": false,
+      "actions": null,
+      "indexed": false,
+      "invoked": [
+        100,
+        1100
+      ],
+      "nodes": 247,
+      "prior_pass": false,
+      "proposed": [
+        [
+          4,
+          [
+            1,
+            1
+          ]
+        ],
+        [
+          26,
+          [
+            1,
+            0
+          ]
+        ]
+      ],
+      "protected": 1007842496,
+      "reason": "contradicted",
+      "root": 1007737767,
+      "sites": 31,
+      "held_correct": 0
+    }
+  ],
+  "segments": [
+    474280,
+    4872
+  ]
+}
