@@ -10,7 +10,11 @@ A **learner** is any program that gets better from examples, like one that spots
 
 To see it work before you install anything, [run the experiment in your browser](https://knotrail.org/learn).
 
-This is version 0.1, an experiment, and its calls may change. It works with Knotrail 0.10.2.
+This is the local 0.2.0-alpha.1 engineering preview for Knotrail 0.10.2. Registry installation still uses the published version. For this preview, use a local path dependency.
+
+The preview adds independent execution and promotion permissions, commit-scoped acquisition records, transitive evidence separation and paired outcomes in [evidence](crate::evidence). Incomplete information produces an unknown result. A disjoint result depends on truthful declarations of upstream dependencies and common origin IDs across folds. Use separate records for label-producing policies and deployed policies. Report permission, invocation, changed behaviour and both utility horizons independently. Execution dependencies remain available through Core.
+
+[investigation](crate::investigation) indexes a finite candidate panel. Supply the panel identity, prior observations, permitted probes, prices and available budget. It reports candidate disagreements without choosing or authorising a question. Indexes are transient and must be rebuilt on panel changes. Limits are 4,096 candidates, 2,048 probes and 8,388,608 mask words. Agreement remains relative to the supplied vocabulary. Neither the arithmetic grammar nor contextual ranking policy ships here.
 
 ## Start here
 
