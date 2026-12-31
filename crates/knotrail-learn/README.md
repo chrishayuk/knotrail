@@ -161,6 +161,21 @@ It has to be a program that you can stop from building on one thing it knows. Yo
 
 Inspect acquisition lineage with `Trace::history()` and discovery eligibility with `Lesson::offers(source)`. Eligibility, execution authority and measured effect are independent. A source being offered alone establishes no causal contribution.
 
+## Kinds of learning
+
+Learning isn't one thing. These are kinds that you can test, with what small learners did in [Knotrail's own benchmark](https://github.com/chrishayuk/knotrail/blob/d2644a26/experiments/learn/BENCHMARKS.md).
+
+| Kind | What it means | What happened |
+|---|---|---|
+| Finding a rule | Work it out from examples | Found 4 of 4, from two examples each |
+| Building on it | Use something you know to learn the next thing sooner | 1 try with an earlier answer, 4 without |
+| Learning without forgetting | Learn something new and keep what you could do before | Replacing a skill gained 11 cases and lost 5. Keeping both lost none, when told which to use |
+| Changing your mind | Notice that an old favourite no longer works | Right on the second idea |
+| Remembering the right things | Keep a short summary that still works when the facts change | Four totals got 0 of 400 later questions wrong. One total got 77 wrong |
+| Using it somewhere new | Apply a rule in a place it has never seen | Right at 4,096 new places |
+
+The learners did the learning, and they are small and made for these tests. This library compares runs. It doesn't supply a way to learn.
+
 ## Compare scores you already have
 
 If you have already run your experiment, `qualify` compares two sets of scores case by case.
