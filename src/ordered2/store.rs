@@ -373,6 +373,18 @@ impl Objects for Store<'_> {
     }
 }
 impl Store<'_> {
+    /// The bytes of an object. What has to be read from outside is not kept.
+    pub(crate) fn once(&self, id: &Pin) -> Result<Cow<'_, [u8]>, Error> {
+        if let Some(body) = self.here(id)? {
+            return Ok(Cow::Borrowed(body));
+        }
+        match self.outside.as_ref().map(|outside| outside.once(id)) {
+            Some(Ok(Some(body))) => Ok(Cow::Owned(body)),
+            Some(Err(e)) => Err(e),
+            // This says why.
+            Some(Ok(None)) | None => self.get(id).map(Cow::Borrowed),
+        }
+    }
     /// An object that need not be read from outside.
     fn here(&self, id: &Pin) -> Result<Option<&[u8]>, Error> {
         let Some((segment, entry)) = self.index.get(id) else {

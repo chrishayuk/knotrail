@@ -7,7 +7,7 @@ use crate::{
     },
     Error, Pin,
 };
-use std::cmp::Ordering;
+use std::{cmp::Ordering, ops::Range};
 
 /// Entries per chunk, bounded so that adversarial keys stay cheap.
 pub(super) const MAX_ENTRIES: usize = 128;
@@ -155,11 +155,16 @@ impl<'a, const W: usize> Chunk<'a, W> {
         Ok(key)
     }
     pub fn value(&self, i: usize) -> Result<&'a [u8], Error> {
-        let values = &self.bytes[self.values as usize..];
+        Ok(&self.bytes[self.span(i)?])
+    }
+    /// Where a value lies in the bytes of this chunk.
+    pub fn span(&self, i: usize) -> Result<Range<usize>, Error> {
+        let first = self.values as usize;
+        let size = self.bytes.len() - first;
         let (start, end) = match (self.ends.width, i) {
             (0, _) => {
-                let size = values.len() / self.len.max(1);
-                (i * size, (i + 1) * size)
+                let each = size / self.len.max(1);
+                (i * each, (i + 1) * each)
             }
             (_, 0) => (0, self.ends.get(self.bytes, 0)? as usize),
             _ => (
@@ -167,7 +172,9 @@ impl<'a, const W: usize> Chunk<'a, W> {
                 self.ends.get(self.bytes, i)? as usize,
             ),
         };
-        values.get(start..end).ok_or(Error::Invalid)
+        (start <= end && end <= size)
+            .then_some(first + start..first + end)
+            .ok_or(Error::Invalid)
     }
     /// Order of a stored key against another, reading no more words than needed.
     fn compare(&self, i: usize, key: &Key<W>) -> Result<Ordering, Error> {

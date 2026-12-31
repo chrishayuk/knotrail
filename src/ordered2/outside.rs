@@ -133,6 +133,10 @@ impl Outside {
         self.known_bytes.fetch_add(body.len(), Relaxed);
         Ok(Some(self.known.keep(id, body)))
     }
+    /// Read something and keep nothing.
+    pub fn once(&self, id: &Pin) -> Result<Option<Vec<u8>>, Error> {
+        self.source.read(id)
+    }
     pub fn length(&self, id: &Pin) -> Result<Option<usize>, Error> {
         match self.known.get(id) {
             Some(body) => Ok(Some(body.len())),
