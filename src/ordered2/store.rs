@@ -373,6 +373,33 @@ impl Objects for Store<'_> {
     }
 }
 impl Store<'_> {
+    /// The bytes of some objects, each with its own outcome. What has to be read from
+    /// outside is not kept.
+    pub(crate) fn once(&self, ids: &[Pin]) -> Vec<Result<Cow<'_, [u8]>, Error>> {
+        let here: Vec<_> = ids.iter().map(|id| self.here(id)).collect();
+        let is_away = |found: &Result<Option<&[u8]>, Error>| *found == Ok(None);
+        let away = ids.iter().zip(&here).filter(|(_, found)| is_away(found));
+        let away: Vec<Pin> = away.map(|(id, _)| *id).collect();
+        let read = self.outside.as_ref().filter(|_| !away.is_empty());
+        let mut read = read
+            .map(|outside| outside.once(&away))
+            .into_iter()
+            .flatten();
+        let mut out = Vec::with_capacity(ids.len());
+        for (id, found) in ids.iter().zip(here) {
+            out.push(match found {
+                Ok(Some(body)) => Ok(Cow::Borrowed(body)),
+                Err(e) => Err(e),
+                Ok(None) => match read.next() {
+                    Some(Ok(Some(body))) => Ok(Cow::Owned(body)),
+                    Some(Err(e)) => Err(e),
+                    // This says why.
+                    Some(Ok(None)) | None => self.get(id).map(Cow::Borrowed),
+                },
+            });
+        }
+        out
+    }
     /// An object that need not be read from outside.
     fn here(&self, id: &Pin) -> Result<Option<&[u8]>, Error> {
         let Some((segment, entry)) = self.index.get(id) else {
