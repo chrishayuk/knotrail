@@ -1,0 +1,7 @@
+# UNIFY-016 · Multiple interpretations
+
+Research only. Build as in ../unify015. Original predictions and fits retain their contract. Run WORKER=/absolute/path/to/bindings python3 -B ../unify016/check.py from derive. The conformance script runs 015 first and should print its expected.json unchanged.
+
+Pass INVENT_DB MODEL_DB and one JSON object per line. Replace "predict" with "audit" for up to 512 unlabelled rows and 262144 root-query cells. Optional cut interrupts an existing definition for execution after cold qualification. The matrix follows roots in the graph's Alternative order and queries in input order. Each groups entry gives the lexicographically ordered signature (null before integers) and its member root IDs. Co-occurrence here is agreement on this pool only. Preserve refusal as null, never a numerical category. No fits gives empty roots, matrix and groups. Keep original multiplicities for a prior over trees. Deduplicating and assuming uniform signatures instead changes that prior.
+
+work reports normal execution. cached reports a second pass, checked cell by cell, with a request-local lookup by definition and ordered argument values, including refusals. Hits count avoided calls into INVENT. Both passes execute during audit. Recheck is separate, as are producer reopening, graph validation and output costs. This is a diagnostic, with no speedup claim. 015 caps continue to apply. No query policy or hidden answers. Freeze probe selection before revealing observations. Test unanimous errors against independent evidence.

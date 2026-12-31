@@ -1,4 +1,4 @@
-//! UNIFY-015, research-only exhaustive bindings to actual INVENT-001 definitions.
+//! UNIFY-016 (also reads UNIFY-015 models), research-only exhaustive bindings to actual INVENT-001 definitions.
 use knotrail::{ordered2::*, Id, Pin};
 use knotrail_learn::replay::reopen;
 use serde::{Deserialize, Serialize};
@@ -34,6 +34,11 @@ enum Request {
     Read {
         pin: String,
     },
+    Audit {
+        pin: String,
+        rows: Vec<Vec<i64>>,
+        cut: Option<Id>,
+    },
     Predict {
         pin: String,
         rows: Vec<Vec<i64>>,
@@ -54,7 +59,39 @@ enum Tree {
     Input(usize),
     Call(Id, Box<Tree>, Box<Tree>),
 }
+#[derive(Default)]
+struct Memo {
+    values: BTreeMap<(Id, i64, i64), Option<i64>>,
+    work: Cost,
+    hits: u64,
+}
 impl Tree {
+    // Scoped to this library pin, intervention and request. Leaves are never cached.
+    fn replay(&self, x: &[i64], lib: &[Term], memo: &mut Memo) -> Result<Option<i64>> {
+        let Tree::Call(id, l, r) = self else {
+            return self.eval(x, lib, &mut memo.work);
+        };
+        let Some(a) = l.replay(x, lib, memo)? else {
+            return Ok(None);
+        };
+        let Some(b) = r.replay(x, lib, memo)? else {
+            return Ok(None);
+        };
+        let key = (*id, a, b);
+        if let Some(y) = memo.values.get(&key) {
+            memo.hits += 1;
+            return Ok(*y);
+        }
+        let f = lib
+            .get(id.checked_sub(1).ok_or("reference")? as usize)
+            .ok_or("reference")?;
+        let (y, v) = execute(f, a, b);
+        memo.work.calls += 1;
+        memo.work.visits += u64::from(v);
+        memo.work.refusals += u64::from(y.is_none());
+        memo.values.insert(key, y);
+        Ok(y)
+    }
     fn eval(&self, x: &[i64], lib: &[Term], work: &mut Cost) -> Result<Option<i64>> {
         match self {
             Tree::Input(i) => Ok(Some(*x.get(*i).ok_or("input reference")?)),
@@ -326,6 +363,7 @@ fn process(source: &Path, path: &Path, req: Request) -> Result<J> {
     let terms = lib.iter().map(|e| e.term.clone()).collect::<Vec<_>>();
     let checked = lib.iter().map(|e| e.evidence.len()).sum::<usize>();
     let mut expected = None;
+    let audit = matches!(&req, Request::Audit { .. });
     let (model, queries, cut) = match req {
         Request::Fit {
             source,
@@ -372,7 +410,9 @@ fn process(source: &Path, path: &Path, req: Request) -> Result<J> {
             (hex(m), None, None)
         }
         Request::Read { pin } => (pin, None, None),
-        Request::Predict { pin, rows, cut } => (pin, Some(rows), cut),
+        Request::Audit { pin, rows, cut } | Request::Predict { pin, rows, cut } => {
+            (pin, Some(rows), cut)
+        }
     };
     let repo = Repository::open(path, Durability::Device)?;
     let store = repo.load(Verify::Now)?;
@@ -448,12 +488,25 @@ fn process(source: &Path, path: &Path, req: Request) -> Result<J> {
         let mut answer = vec![];
         let mut reasons = vec![];
         let mut witness = vec![];
+        if audit && rows.len() * roots.len() > 262144 {
+            return Err("audit_limit".into());
+        }
+        let mut memo = Memo::default();
+        let mut matrix = vec![vec![]; roots.len()];
         for x in rows {
             let mut votes = BTreeMap::new();
             let mut missing = None;
-            for (t, &key) in trees.iter().zip(&roots) {
+            for (i, (t, &key)) in trees.iter().zip(&roots).enumerate() {
                 work.rows += 1;
-                match t.eval(&x, &live, &mut work)? {
+                let y = t.eval(&x, &live, &mut work)?;
+                if audit {
+                    memo.work.rows += 1;
+                    if t.replay(&x, &live, &mut memo)? != y {
+                        return Err("memo disagreement".into());
+                    }
+                    matrix[i].push(y);
+                }
+                match y {
                     Some(v) => {
                         votes.entry(v).or_insert(key);
                     }
@@ -483,6 +536,20 @@ fn process(source: &Path, path: &Path, req: Request) -> Result<J> {
                 None
             });
             witness.push(json!({"distinct":votes.len(),"examples":votes.into_iter().take(2).collect::<Vec<_>>(),"refused":missing}));
+        }
+        if audit {
+            let mut groups = BTreeMap::new();
+            for (key, signature) in roots.iter().zip(&matrix) {
+                groups.entry(signature).or_insert_with(Vec::new).push(*key);
+            }
+            result["groups"] = json!(groups
+                .into_iter()
+                .map(|(signature, members)| json!({"signature":signature,"members":members}))
+                .collect::<Vec<_>>());
+            result["roots"] = json!(roots);
+            result["matrix"] = json!(matrix);
+            result["cached"] = json!(memo.work);
+            result["cached"]["hits"] = json!(memo.hits);
         }
         result["answers"] = json!(answer);
         result["reason"] = json!(reasons);
