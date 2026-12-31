@@ -22,6 +22,8 @@ mod apply;
 mod assemble;
 mod audit;
 mod commit;
+#[cfg(any(test, feature = "dense"))]
+mod dense;
 mod diff;
 mod edge;
 pub(crate) mod edit;
@@ -47,6 +49,8 @@ pub(crate) mod wire;
 
 pub use audit::{audit, verify_history};
 pub use commit::{commit, Commit};
+#[cfg(feature = "dense")]
+pub use dense::lab as dense_lab;
 #[cfg(feature = "compute")]
 pub(crate) use diff::diff_within;
 pub use diff::{diff, Change, Diff};

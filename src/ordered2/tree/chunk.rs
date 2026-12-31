@@ -56,7 +56,7 @@ impl Column {
 }
 /// Borrowed chunk. Bounds are checked on access. Full order is an audit check.
 #[derive(Clone, Copy)]
-pub(super) struct Chunk<'a, const W: usize = WORDS> {
+pub(crate) struct Chunk<'a, const W: usize = WORDS> {
     bytes: &'a [u8],
     keys: [Column; W],
     words: u8,
@@ -207,7 +207,7 @@ impl<'a, const W: usize> Chunk<'a, W> {
 }
 /// A parent's reference to a child, keyed by the child's last key.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(super) struct Link<const W: usize = WORDS> {
+pub(crate) struct Link<const W: usize = WORDS> {
     pub last: Key<W>,
     pub pin: Pin,
     pub count: u64,
@@ -228,7 +228,7 @@ impl<const W: usize> Link<W> {
 }
 /// Owned entries of a chunk under construction.
 #[derive(Default)]
-pub(super) struct Entries<const W: usize = WORDS> {
+pub(crate) struct Entries<const W: usize = WORDS> {
     keys: Vec<Key<W>>,
     ends: Vec<u32>,
     values: Vec<u8>,

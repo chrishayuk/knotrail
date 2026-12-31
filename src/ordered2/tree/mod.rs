@@ -6,7 +6,7 @@
 //!
 //! Nothing here knows about graphs. A [`Shape`] identifies a map.
 mod build;
-mod chunk;
+pub(crate) mod chunk;
 mod diff;
 mod opened;
 mod read;
