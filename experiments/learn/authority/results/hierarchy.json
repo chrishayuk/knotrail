@@ -1,0 +1,42 @@
+{
+  "adaptive-1": {
+    "executable": "95c1b3bf5d6b77973ba516e48b7d0b20111f45360135fea0dfbced3e5aa739b7",
+    "reviewed": "a9c22fe930dd26be0817f5d7d1a703d8dcb8801899f71b0f35ab93cad12da5c1",
+    "final": "4292f0d15394e33f9ba4de6542fcadca2f9be8e44e39d793b661cc5a385ca708",
+    "roots": [
+      14,
+      18,
+      21
+    ],
+    "entries": 22,
+    "checked": 300,
+    "historical_independence": "Unknown",
+    "withdrawn": [
+      111018,
+      120000,
+      120001
+    ],
+    "work": 793677484,
+    "rechecked": "Overlap"
+  },
+  "wide-1": {
+    "executable": "95c1b3bf5d6b77973ba516e48b7d0b20111f45360135fea0dfbced3e5aa739b7",
+    "reviewed": "dd6f558e7314504b8bd7cc7e58cfa79610ed1e160601117c228074ab93acaf81",
+    "final": "83aa980317868458567fc2a4e92eadc6d59504b8911c94bd854621b8fa007b49",
+    "roots": [
+      14,
+      18,
+      21
+    ],
+    "entries": 22,
+    "checked": 300,
+    "historical_independence": "Unknown",
+    "withdrawn": [
+      111018,
+      120000,
+      120001
+    ],
+    "work": 353934948,
+    "rechecked": "Overlap"
+  }
+}

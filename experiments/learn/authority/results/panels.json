@@ -1,0 +1,101 @@
+{
+  "lexical": {
+    "fit": {
+      "chosen": [
+        1,
+        2
+      ],
+      "extended": 54,
+      "pairs": 64,
+      "positions": 384,
+      "reversed": 128,
+      "sample": [
+        0,
+        1
+      ],
+      "sample_execute": true,
+      "single": 190,
+      "two_context": 336
+    },
+    "original": {
+      "before_action_active": true,
+      "independent": "DeclaredDisjoint",
+      "measurements_replayed": 6,
+      "seed": "Overlap",
+      "sibling": true
+    },
+    "after": {
+      "before_action_active": false,
+      "independent": "DeclaredDisjoint",
+      "measurements_replayed": 6,
+      "seed": "Overlap",
+      "sibling": true
+    }
+  },
+  "maths": {
+    "fit": {
+      "chosen": [
+        1,
+        2
+      ],
+      "extended": 56,
+      "pairs": 64,
+      "positions": 256,
+      "reversed": 160,
+      "sample": [
+        0,
+        1
+      ],
+      "sample_execute": true,
+      "single": 200,
+      "two_context": 256
+    },
+    "original": {
+      "before_action_active": true,
+      "independent": "DeclaredDisjoint",
+      "measurements_replayed": 4,
+      "seed": "Overlap",
+      "sibling": true
+    },
+    "after": {
+      "before_action_active": false,
+      "independent": "DeclaredDisjoint",
+      "measurements_replayed": 4,
+      "seed": "Overlap",
+      "sibling": true
+    }
+  },
+  "zero": {
+    "fit": {
+      "chosen": [
+        1,
+        2
+      ],
+      "extended": 144,
+      "pairs": 169,
+      "positions": 5408,
+      "reversed": 4064,
+      "sample": [
+        0,
+        1
+      ],
+      "sample_execute": true,
+      "single": 4720,
+      "two_context": 5408
+    },
+    "original": {
+      "before_action_active": true,
+      "independent": "DeclaredDisjoint",
+      "measurements_replayed": 32,
+      "seed": "Overlap",
+      "sibling": true
+    },
+    "after": {
+      "before_action_active": false,
+      "independent": "DeclaredDisjoint",
+      "measurements_replayed": 32,
+      "seed": "Overlap",
+      "sibling": true
+    }
+  }
+}
