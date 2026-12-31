@@ -23,7 +23,7 @@ The state of a commit names the roots of all four maps as always, so no identity
 
 The writer here gives each index a pack of its own. Then an index goes with the row of its pack, and a damaged one can be dropped and built again. A reader must not rely on this.
 
-A change of uses needs both indexes. A reader that has the whole graph in memory can still replay every edit and compare all four roots. That is how `scripts/check-repositories.py` checks a repository without them.
+A new commit that changes uses needs both indexes, and so does a program that makes an old one again with `commit`. `verify_history` needs neither: it finds what an edit would ask of them by one walk through the uses of the parent, and compares the roots of N and F. The audit of each graph compares the other two. A reader that has the whole graph in memory can also replay every edit and compare all four roots. That is how `scripts/check-repositories.py` checks a repository without them.
 
 ## The file
 

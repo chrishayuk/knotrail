@@ -328,9 +328,25 @@ fn a_pack_is_synced_before_it_gets_its_name_and_before_a_row_names_it() {
         let (out, mut names) = calls::with(Fault::None, 0, act);
         out.unwrap();
         names.retain(|name| *name != "open");
-        let expected = ["write", "full sync", "rename", "full sync", "pwrite"];
-        assert_eq!(names[..5], expected);
-        assert!(names[5..].contains(&"full sync"));
+        // Only packs use this call. SQLite writes its rows with the other.
+        const PACK: [&str; 4] = ["write", "full sync", "rename", "full sync"];
+        let mut rest = &names[..];
+        let (mut packs, mut named) = (0, 0);
+        while !rest.is_empty() {
+            if rest[0] == PACK[0] {
+                assert!(rest.starts_with(&PACK), "{work:?}: {names:?}");
+                (packs, rest) = (packs + 1, &rest[PACK.len()..]);
+            } else {
+                assert_ne!(rest[0], "rename", "{work:?}: {names:?}");
+                // The first row comes after a pack.
+                assert!(rest[0] != "pwrite" || packs > 0, "{work:?}: {names:?}");
+                named += usize::from(rest[0] == "pwrite");
+                rest = &rest[1..];
+            }
+        }
+        assert!(packs > 0 && named > 0, "{work:?}: {names:?}");
+        let row = names.iter().position(|name| *name == "pwrite").unwrap();
+        assert!(names[row..].contains(&"full sync"), "{work:?}: {names:?}");
     }
 }
 /// The caller keeps the repository open and tries again with it.
