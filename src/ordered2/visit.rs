@@ -136,7 +136,8 @@ impl Graph<'_> {
     /// segments, 48 bytes for each object. [`Store::hold_at_most`] limits these too, and then
     /// the memory does not grow with the graph, but more is read. It reads each chunk once,
     /// where a [`Graph::get`] for every identity searches from the root each time. Ranges that
-    /// do not overlap can be visited on several threads, but reads from a repository take turns.
+    /// do not overlap can be visited on several threads. A store reads
+    /// from its repository on eight of them at once at most.
     ///
     /// Every object is compared with its digest according to the policy of its segment. If
     /// one is damaged or cannot be read, the visit ends there with the error that a single
