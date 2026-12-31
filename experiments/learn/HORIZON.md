@@ -1,0 +1,19 @@
+# Longer learning histories · protocol 1
+
+Freeze before scoring. BENCH-014 through 016 and 019 through 020 use the existing finite colour vocabulary and candidate interpreter. No consumer data, code changes to the original search, or new production policy. Seeds 1–16. Every teacher covers eight colours with both flags. Every held panel covers the other eight with both flags. The teacher uses direct map indexing. A correct acquisition needs a newly certified executable that answers the complete held panel. A failed search leaves the current executable unchanged. Each bounded search may test 48 candidates. Retain candidate counts, teacher costs, ordering work and individual outcomes. A pair of branch rules differing in their selected positions can agree on particular rows, so require all rows.
+
+## Controlled histories
+
+- **014 · Misleading history.** Give every arm one certified composition and 48 other certified programs. Replace 0, 8, 16, 24, 32, 40 or 48 irrelevant two-way selectors with old branch computations from the search space. The target extends the original composition and never appears in this library. Compare with a fresh search and full enumeration. The ranking can put 48 wrong old offers ahead of an otherwise useful composition.
+- **015 · Changing requirements.** Keep the prior composition fixed. Compare extensions retaining both map identities, changing the second or changing both. Use a common initial proposal order across the three changes. Hold the third operand fixed. Compare fresh and inherited with full enumeration.
+- **020 · Delayed recovery.** Start with a correctly acquired branch and insert 1, 8, 24, 48 or 80 different certified branches. Reacquire the original with the full history, the last 16 entries, a fresh search and a diagnostic promotion of the original entry back to first priority. Test direct execution of the old program independently. The diagnostic is given the relevant identity. No claim about autonomous retrieval.
+
+Each history in these controls is deliberately prepared by full search. Report the cost of preparing it separately. Use an identical target and base ordering across conditions where only the library changes.
+
+## Continuous histories
+
+- **016 · One hundred stages.** Ten blocks, each with a new ordered pair of maps. First acquire the composition. Next acquire each of eight conditional extensions in shuffled order. Then repeat the first extension of that block. There are 90 distinct structural tasks and ten repeats. The two composition maps come from a four-map group, with a complementary group for the unrelated donor. Use the same seed-specific permutations throughout. Carry actual successful acquisitions, including mistaken certificates. Never insert the intended program after a failure.
+- Run five original strategies and a sixth bounded variant that promotes just the last 16 certificates. Keep earlier definitions executable in the latter. Report first exposure, repeat, per-block and complete-history outcomes separately. Count teacher and ranking work, including failed attempts. Each arm follows its own trajectory. The unrelated history uses only donor successes strictly before the corresponding stage.
+- **019 · Competing revisions.** Every stage competes for one active route. Score the previous task through that route before and after the attempted acquisition. Independently measure execution through explicit task keys in the archive. At the end retest all 90 distinct tasks through both routes. Keyed execution is an upper control with the correct key supplied. No inference of deleted computation from a changed winner.
+
+This protocol deliberately reuses a finite grammar. The results test finite acquisition and availability under a count limit. There is no timing or success threshold. Preserve any failure of the inherited method. The stage cap excludes ordering, donor construction and evaluation.

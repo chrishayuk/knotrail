@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Knotrail Learn · 100 stages of discovery</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0 auto;padding:3vw 5vw;max-width:1250px;background:#f7f7f1;color:#152e35;font:16px/1.5 system-ui,sans-serif}
+header,.controls,.row,.key{display:flex;align-items:center;gap:15px;flex-wrap:wrap}
+header{justify-content:space-between;border-bottom:1px solid #b7c6c4;padding-bottom:12px}
+header b,small{letter-spacing:.09em;font:600 12px ui-monospace,monospace;text-transform:uppercase}
+h1{font-size:clamp(32px,5vw,60px);line-height:1.05;letter-spacing:-.06em;margin:28px 0 12px}
+p{margin:8px 0 18px;max-width:78ch}
+button,select{background:white;border:1px solid #b7c6c4;border-radius:8px;padding:7px 12px;color:inherit;font:inherit;cursor:pointer}
+#play{color:white;background:#133944;width:92px}
+input{accent-color:#09786a}
+#stage{flex:1;min-width:110px}
+.controls{margin:25px 0 15px}
+#count{font-variant-numeric:tabular-nums;min-width:125px}
+#board{background:white;border-radius:16px;border:1px solid #d9e0de;overflow:hidden}
+.row{padding:14px 20px;display:grid;grid-template-columns:100px 1fr 65px 90px 112px;gap:12px;font-size:15px;font-variant-numeric:tabular-nums}
+.row+.row{border-top:1px solid #e8edeb}
+.row span{text-align:right}
+.row:first-child{font-size:13px;color:#526972;background:#ecf0ed}
+.lane{display:grid;grid-template-columns:repeat(10,1fr);gap:4px}
+.lane div{display:flex;gap:1px}
+i{display:block;background:#e7edeb;flex:1;height:24px}
+.yes{background:#087e71}
+.no{background:#eb9b64}
+.key{font-size:14px;margin:10px 0 20px}
+.key i{display:inline-block;width:12px;height:12px;margin-right:5px}
+#goal{font:600 18px ui-monospace,monospace}
+article{border-left:4px solid #09786a;padding-left:18px;margin:25px 0}
+#detail{font-size:15px}
+footer{font-size:14px;color:#496067;border-top:1px solid #b7c6c4;padding-top:18px}
+@media(max-width:760px){
+.row{grid-template-columns:repeat(4,1fr);padding:10px;font-size:13px;gap:5px}
+.lane{grid-row:2;grid-column:1/-1;gap:2px}
+.lane div{gap:0}
+.row:first-child{font-size:11px}
+.trackLabel{display:none}
+.controls{gap:8px}
+#stage{order:5;flex-basis:100%}
+}
+</style>
+<header><b>Knotrail / Learn</b><small>Bench 016 &nbsp; • &nbsp; Offline replay</small></header>
+<main>
+<h1>When does memory get in the way?</h1>
+<p>Each learner has 48 guesses per task, except the exhaustive reference. Watch how a growing library of old answers can crowd out new ideas. Switch on Recent 16 to limit which old answers influence search.</p>
+<div class="controls">
+<button id="play">Play</button><button id="reset">Reset</button>
+<strong id="count"></strong>
+<input type="range" aria-label="Stage" min="1" max="100" value="100" id="stage">
+<label>Seed <select id="seed"></select></label>
+<label><input type="checkbox" id="recent" checked> Recent 16</label>
+</div>
+<div id="board"></div>
+<div class="key"><span><i class="yes"></i>Acquired</span><span><i class="no"></i>Missed</span><span><i></i>Ahead</span>Each block covers ten tasks. Counts accumulate through the selected stage.</div>
+<article>
+<div id="goal"></div>
+<p id="description"></p>
+<label>Inspect <select id="arm"></select></label>
+<p id="detail"></p>
+</article>
+</main>
+<footer>
+<p><b>Reading the race.</b> A success requires a new certificate and 16 correct held answers. Each block teaches one composition and eight conditional variants, then revisits the first variant. Seeds 1–16 were studied first. Seeds 17–32 are fresh histories. Playback advances by stage, independent of compute time.</p>
+<p><b>What does it cost?</b> Trials count candidates tested. Checks count prior entries inspected for ranking. They exclude donor preparation, execution and assessment. In a separate eight-stage timing study, inherited search tested 771 candidates against 15,953 for fresh first success, yet took 2.32× the CPU per success on one Mac. Both solved 128 of 128.</p>
+</footer>
+<script>
+const histories = __HISTORIES__;
+const labels = {empty:'Empty',inherited:'Inherited',shuffled:'Shuffled',unrelated:'Unrelated',exhaustive:'Exhaustive',recent:'Recent 16'};
+const strategies = {
+ empty:'Starts each search from scratch.',
+ inherited:'Promotes every earlier certificate.',
+ shuffled:'Shuffles the priorities derived from its own library.',
+ unrelated:'Uses earlier certificates from another curriculum.',
+ exhaustive:'Tests every candidate even after finding an answer.',
+ recent:'Promotes up to 16 recent certificates and retains older programs.'
+};
+const el = id => document.getElementById(id);
+const fmt = n => n.toLocaleString('en-US');
+const rule = r => r.Compose ? 'Compose('+r.Compose.join(', ')+')' : 'Branch('+r.Branch.join(', ')+')';
+for(const seed of Object.keys(histories)) el('seed').add(new Option(seed,seed));
+el('seed').value='17';
+for(const [key,label] of Object.entries(labels)) el('arm').add(new Option(label,key));
+el('arm').value='inherited';
+function draw(){
+ const n=Number(el('stage').value);
+ const [goals,runs]=histories[el('seed').value];
+ const goal=goals[n-1];
+ el('count').textContent='Stage '+n+' / 100';
+ el('goal').textContent='Task '+n+' · '+rule(goal);
+ el('description').textContent='Apply the first map, then the second.'+
+  (goal.Branch?' When the flag is set, use the third map alone.':'')+
+  (n%10===0?' This repeats task '+(n-8)+'.':'');
+ const show=el('recent').checked;
+ el('arm').querySelector('[value=recent]').disabled=!show;
+ if(!show && el('arm').value==='recent') el('arm').value='inherited';
+ let board='<div class="row">Learner<div class="trackLabel">Stages 1–100</div><span>Won</span><span>Trials</span><span>Checks</span></div>';
+ for(const [key,label] of Object.entries(labels)){
+  if(!show && key==='recent') continue;
+  const run=runs[key], total=j=>fmt(run.slice(0,n).reduce((s,r)=>s+Number(r[j]),0));
+  let lane='';
+  for(let i=0;i<100;i++){
+   if(i%10===0) lane+='<div>';
+   const result=i>=n?'':run[i][3]?'yes':'no';
+   lane+='<i class="'+result+'" title="Stage '+(i+1)+' · '+(result==='yes'?'acquired':result?'missed':'ahead')+'"></i>';
+   if(i%10===9) lane+='</div>';
+  }
+  board+='<div class="row"><b>'+label+'</b><div class="lane">'+lane+'</div><span>'+total(3)+'</span><span>'+total(1)+'</span><span>'+total(2)+'</span></div>';
+ }
+ el('board').innerHTML=board;
+ const arm=el('arm').value;
+ const [eligible,trials,checks,exact,winner,source,hits]=runs[arm][n-1];
+ el('detail').textContent=strategies[arm]+' At this stage it had '+eligible+' eligible, tested '+trials+' candidates and made '+fmt(checks)+' ranking checks. '+
+  (winner?'Certified '+rule(winner)+(source?' using stage '+source:'')+(exact?' and passed.':' and missed held cases.'):'No new certificate.')+
+  ' Active route scored '+hits+'/16.';
+}
+let timer;
+function stop(){clearInterval(timer);timer=null;el('play').textContent='Play'}
+el('play').onclick=()=>{
+ if(timer){stop();return}
+ if(el('stage').value==='100') el('stage').value=1;
+ draw();el('play').textContent='Pause';
+ timer=setInterval(()=>{el('stage').stepUp();draw();if(el('stage').value==='100') stop()},350);
+};
+el('reset').onclick=()=>{stop();el('stage').value=1;draw()};
+el('stage').oninput=()=>{stop();draw()};
+for(const id of ['seed','recent','arm']) el(id).onchange=draw;
+draw();
+</script>
+</html>

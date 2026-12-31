@@ -1,0 +1,441 @@
+{
+  "initial": {
+    "empty": {
+      "acquired_exact": 252,
+      "repeat_exact": 19,
+      "active_exact": 261,
+      "blocks": [
+        27,
+        28,
+        22,
+        20,
+        22,
+        27,
+        25,
+        19,
+        33,
+        29
+      ],
+      "candidates": 70441,
+      "teacher_queries": 3778,
+      "priority_source_checks": 0,
+      "previous_exact_before": 256,
+      "previous_exact_after": 214,
+      "keyed_exact": 249,
+      "shared_exact": 16
+    },
+    "inherited": {
+      "acquired_exact": 980,
+      "repeat_exact": 102,
+      "active_exact": 980,
+      "blocks": [
+        143,
+        141,
+        94,
+        120,
+        104,
+        112,
+        94,
+        93,
+        54,
+        25
+      ],
+      "candidates": 53567,
+      "teacher_queries": 4061,
+      "priority_source_checks": 51937104,
+      "previous_exact_before": 978,
+      "previous_exact_after": 88,
+      "keyed_exact": 884,
+      "shared_exact": 16
+    },
+    "shuffled": {
+      "acquired_exact": 235,
+      "repeat_exact": 17,
+      "active_exact": 242,
+      "blocks": [
+        30,
+        23,
+        25,
+        14,
+        23,
+        21,
+        27,
+        26,
+        21,
+        25
+      ],
+      "candidates": 71311,
+      "teacher_queries": 3774,
+      "priority_source_checks": 11279619,
+      "previous_exact_before": 240,
+      "previous_exact_after": 209,
+      "keyed_exact": 234,
+      "shared_exact": 16
+    },
+    "unrelated": {
+      "acquired_exact": 165,
+      "repeat_exact": 9,
+      "active_exact": 165,
+      "blocks": [
+        20,
+        23,
+        18,
+        17,
+        16,
+        15,
+        13,
+        14,
+        13,
+        16
+      ],
+      "candidates": 73407,
+      "teacher_queries": 3199,
+      "priority_source_checks": 51592027,
+      "previous_exact_before": 165,
+      "previous_exact_after": 154,
+      "keyed_exact": 164,
+      "shared_exact": 16
+    },
+    "exhaustive": {
+      "acquired_exact": 1600,
+      "repeat_exact": 160,
+      "active_exact": 1600,
+      "blocks": [
+        160,
+        160,
+        160,
+        160,
+        160,
+        160,
+        160,
+        160,
+        160,
+        160
+      ],
+      "candidates": 747520,
+      "teacher_queries": 6905,
+      "priority_source_checks": 0,
+      "previous_exact_before": 1584,
+      "previous_exact_after": 0,
+      "keyed_exact": 1440,
+      "shared_exact": 16
+    },
+    "recent": {
+      "acquired_exact": 1254,
+      "repeat_exact": 129,
+      "active_exact": 1254,
+      "blocks": [
+        143,
+        141,
+        94,
+        120,
+        105,
+        115,
+        115,
+        130,
+        140,
+        151
+      ],
+      "candidates": 35624,
+      "teacher_queries": 4449,
+      "priority_source_checks": 21328410,
+      "previous_exact_before": 1239,
+      "previous_exact_after": 46,
+      "keyed_exact": 1129,
+      "shared_exact": 16
+    }
+  },
+  "confirmation": {
+    "empty": {
+      "acquired_exact": 247,
+      "repeat_exact": 12,
+      "active_exact": 256,
+      "blocks": [
+        28,
+        22,
+        25,
+        23,
+        27,
+        27,
+        27,
+        26,
+        19,
+        23
+      ],
+      "candidates": 70620,
+      "teacher_queries": 3700,
+      "priority_source_checks": 0,
+      "previous_exact_before": 253,
+      "previous_exact_after": 215,
+      "keyed_exact": 246,
+      "shared_exact": 16
+    },
+    "inherited": {
+      "acquired_exact": 978,
+      "repeat_exact": 99,
+      "active_exact": 978,
+      "blocks": [
+        140,
+        140,
+        108,
+        110,
+        150,
+        130,
+        101,
+        61,
+        17,
+        21
+      ],
+      "candidates": 53329,
+      "teacher_queries": 4038,
+      "priority_source_checks": 53885614,
+      "previous_exact_before": 977,
+      "previous_exact_after": 61,
+      "keyed_exact": 881,
+      "shared_exact": 16
+    },
+    "shuffled": {
+      "acquired_exact": 275,
+      "repeat_exact": 14,
+      "active_exact": 280,
+      "blocks": [
+        35,
+        23,
+        25,
+        32,
+        27,
+        27,
+        26,
+        31,
+        27,
+        22
+      ],
+      "candidates": 70365,
+      "teacher_queries": 3757,
+      "priority_source_checks": 13413206,
+      "previous_exact_before": 280,
+      "previous_exact_after": 235,
+      "keyed_exact": 274,
+      "shared_exact": 16
+    },
+    "unrelated": {
+      "acquired_exact": 152,
+      "repeat_exact": 4,
+      "active_exact": 155,
+      "blocks": [
+        18,
+        17,
+        22,
+        14,
+        20,
+        15,
+        13,
+        13,
+        12,
+        8
+      ],
+      "candidates": 73546,
+      "teacher_queries": 3131,
+      "priority_source_checks": 53551505,
+      "previous_exact_before": 155,
+      "previous_exact_after": 143,
+      "keyed_exact": 152,
+      "shared_exact": 16
+    },
+    "exhaustive": {
+      "acquired_exact": 1600,
+      "repeat_exact": 160,
+      "active_exact": 1600,
+      "blocks": [
+        160,
+        160,
+        160,
+        160,
+        160,
+        160,
+        160,
+        160,
+        160,
+        160
+      ],
+      "candidates": 747520,
+      "teacher_queries": 6969,
+      "priority_source_checks": 0,
+      "previous_exact_before": 1584,
+      "previous_exact_after": 0,
+      "keyed_exact": 1440,
+      "shared_exact": 16
+    },
+    "recent": {
+      "acquired_exact": 1264,
+      "repeat_exact": 132,
+      "active_exact": 1264,
+      "blocks": [
+        140,
+        140,
+        109,
+        113,
+        151,
+        133,
+        124,
+        133,
+        120,
+        101
+      ],
+      "candidates": 35041,
+      "teacher_queries": 4521,
+      "priority_source_checks": 21138027,
+      "previous_exact_before": 1254,
+      "previous_exact_after": 43,
+      "keyed_exact": 1135,
+      "shared_exact": 16
+    }
+  },
+  "paired": {
+    "attempts": 1600,
+    "full": {
+      "exact": 978,
+      "gained": 0,
+      "lost": 0
+    },
+    "recent": {
+      "exact": 1238,
+      "gained": 260,
+      "lost": 0
+    },
+    "sampled": {
+      "exact": 809,
+      "gained": 106,
+      "lost": 275
+    },
+    "fresh": {
+      "exact": 247,
+      "gained": 47,
+      "lost": 778
+    }
+  },
+  "last_ten": {
+    "attempts": 160,
+    "full": {
+      "exact": 21,
+      "gained": 0,
+      "lost": 0
+    },
+    "recent": {
+      "exact": 94,
+      "gained": 73,
+      "lost": 0
+    },
+    "sampled": {
+      "exact": 48,
+      "gained": 32,
+      "lost": 5
+    },
+    "fresh": {
+      "exact": 23,
+      "gained": 12,
+      "lost": 10
+    }
+  },
+  "saturated": {
+    "attempts": 118,
+    "full": {
+      "exact": 0,
+      "gained": 0,
+      "lost": 0
+    },
+    "recent": {
+      "exact": 58,
+      "gained": 58,
+      "lost": 0
+    },
+    "sampled": {
+      "exact": 26,
+      "gained": 26,
+      "lost": 0
+    },
+    "fresh": {
+      "exact": 11,
+      "gained": 11,
+      "lost": 0
+    }
+  },
+  "misleading": {
+    "0": {
+      "search": 32
+    },
+    "8": {
+      "search": 32
+    },
+    "16": {
+      "search": 32
+    },
+    "24": {
+      "search": 32
+    },
+    "32": {
+      "search": 32
+    },
+    "40": {
+      "search": 32
+    },
+    "48": {
+      "search": 0
+    }
+  },
+  "changed": {
+    "0": {
+      "inherited": 32,
+      "empty": 6,
+      "exhaustive": 32
+    },
+    "1": {
+      "inherited": 0,
+      "empty": 5,
+      "exhaustive": 32
+    },
+    "2": {
+      "inherited": 0,
+      "empty": 2,
+      "exhaustive": 32
+    }
+  },
+  "delayed": {
+    "1": {
+      "full": 32,
+      "recent": 32,
+      "promoted": 32,
+      "empty": 6,
+      "direct_hits": 32
+    },
+    "8": {
+      "full": 32,
+      "recent": 32,
+      "promoted": 32,
+      "empty": 6,
+      "direct_hits": 32
+    },
+    "24": {
+      "full": 32,
+      "recent": 5,
+      "promoted": 32,
+      "empty": 6,
+      "direct_hits": 32
+    },
+    "48": {
+      "full": 0,
+      "recent": 5,
+      "promoted": 32,
+      "empty": 6,
+      "direct_hits": 32
+    },
+    "80": {
+      "full": 0,
+      "recent": 5,
+      "promoted": 32,
+      "empty": 6,
+      "direct_hits": 32
+    }
+  },
+  "control_setup_candidates": 1427456
+}

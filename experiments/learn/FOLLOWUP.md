@@ -1,0 +1,7 @@
+# BENCH-016 · Same-parent follow-up
+
+The first run (seeds 1–16) showed many fewer successful acquisitions in the last ten stages when every previous certificate was promoted. Truncating promotion to the last 16 certificates reversed that decline, but the two arms arrived at different histories. This follow-up uses new seeds 17–32 and the unchanged 100-stage protocol. It is a follow-up to an observed result, not a preplanned part of the original comparison.
+
+At every stage in the full inherited arm, fork the same certified library before making a decision. Use all promotions, the 16 most recent, a uniform sample of 16 entries without replacement sorted back into temporal order, and a fresh search. The sample is deterministic and uses only the seed and stage. Keep every available certificate when there are fewer than 16. Never feed an alternative winner back into the parent history. All forks use identical inputs, candidate order before ranking and a cap of 48 evaluations.
+
+Report matched gains and losses in held-exact certification for all stages and the final ten. Stratify the final ten by whether the task has at least 48 distinct higher-priority prior rules of its own constructor and no exact prior rule. Check if any novel solution can be reached when the previous offers fill the entire budget. Count a failed search as a failure to certify, even if an earlier route still executes correctly. No runtime speedup or general-purpose policy claim.
