@@ -1,0 +1,359 @@
+{
+  "both": {
+    "cached": {
+      "calls": 2004,
+      "hits": 14380,
+      "refusals": 0,
+      "rows": 4096,
+      "trials": 0,
+      "visits": 7004
+    },
+    "correct": 512,
+    "cuts": [
+      512,
+      512
+    ],
+    "fit": {
+      "calls": 4,
+      "complete": true,
+      "depth": 3,
+      "expressions": [
+        [
+          3,
+          [
+            1,
+            [
+              1,
+              0,
+              3
+            ],
+            [
+              1,
+              1,
+              2
+            ]
+          ],
+          5
+        ],
+        [
+          3,
+          [
+            1,
+            [
+              1,
+              0,
+              3
+            ],
+            [
+              1,
+              2,
+              1
+            ]
+          ],
+          5
+        ],
+        [
+          3,
+          [
+            1,
+            [
+              1,
+              1,
+              2
+            ],
+            [
+              1,
+              0,
+              3
+            ]
+          ],
+          5
+        ],
+        [
+          3,
+          [
+            1,
+            [
+              1,
+              1,
+              2
+            ],
+            [
+              1,
+              3,
+              0
+            ]
+          ],
+          5
+        ],
+        [
+          3,
+          [
+            1,
+            [
+              1,
+              2,
+              1
+            ],
+            [
+              1,
+              0,
+              3
+            ]
+          ],
+          5
+        ],
+        [
+          3,
+          [
+            1,
+            [
+              1,
+              2,
+              1
+            ],
+            [
+              1,
+              3,
+              0
+            ]
+          ],
+          5
+        ],
+        [
+          3,
+          [
+            1,
+            [
+              1,
+              3,
+              0
+            ],
+            [
+              1,
+              1,
+              2
+            ]
+          ],
+          5
+        ],
+        [
+          3,
+          [
+            1,
+            [
+              1,
+              3,
+              0
+            ],
+            [
+              1,
+              2,
+              1
+            ]
+          ],
+          5
+        ]
+      ],
+      "ids": [
+        1,
+        3
+      ],
+      "lessons": 64,
+      "limit": 5000000,
+      "matches": 8,
+      "ok": true,
+      "pin": "1d553afc2f2e9b8c848a2e32d121dbadc0fad94c6b43529434b3175a0877f827",
+      "producer_lessons": 48,
+      "recheck": {
+        "calls": 2048,
+        "refusals": 0,
+        "rows": 512,
+        "trials": 0,
+        "visits": 7168
+      },
+      "roots": [
+        462,
+        466,
+        470,
+        474,
+        478,
+        482,
+        486,
+        490
+      ],
+      "source": "f1e83aa7b9e8f6f60b2516fdd6bf789c41ddab1a3cc2c8b870239a1bf3857dc9",
+      "width": 6,
+      "work": {
+        "calls": 3180736,
+        "refusals": 0,
+        "rows": 809068,
+        "trials": 800136,
+        "visits": 12723824
+      }
+    },
+    "refused": 0,
+    "work": {
+      "calls": 16384,
+      "refusals": 0,
+      "rows": 4096,
+      "trials": 0,
+      "visits": 57344
+    }
+  },
+  "equality": {
+    "cached": {
+      "calls": 0,
+      "hits": 0,
+      "refusals": 0,
+      "rows": 0,
+      "trials": 0,
+      "visits": 0
+    },
+    "correct": 0,
+    "fit": {
+      "calls": 4,
+      "complete": true,
+      "depth": 3,
+      "expressions": [],
+      "ids": [
+        1
+      ],
+      "lessons": 64,
+      "limit": 5000000,
+      "matches": 0,
+      "ok": true,
+      "pin": "dba5c53d3f4111eb9c3daa29a0c275e6740cca0a1d6999f2d46a9cf2e2586357",
+      "producer_lessons": 48,
+      "recheck": {
+        "calls": 0,
+        "refusals": 0,
+        "rows": 0,
+        "trials": 0,
+        "visits": 0
+      },
+      "roots": [],
+      "source": "f1e83aa7b9e8f6f60b2516fdd6bf789c41ddab1a3cc2c8b870239a1bf3857dc9",
+      "width": 6,
+      "work": {
+        "calls": 206964,
+        "refusals": 0,
+        "rows": 53604,
+        "trials": 53604,
+        "visits": 620892
+      }
+    },
+    "refused": 512,
+    "work": {
+      "calls": 0,
+      "refusals": 0,
+      "rows": 0,
+      "trials": 0,
+      "visits": 0
+    }
+  },
+  "gate": {
+    "cached": {
+      "calls": 0,
+      "hits": 0,
+      "refusals": 0,
+      "rows": 0,
+      "trials": 0,
+      "visits": 0
+    },
+    "correct": 0,
+    "fit": {
+      "calls": 4,
+      "complete": true,
+      "depth": 3,
+      "expressions": [],
+      "ids": [
+        3
+      ],
+      "lessons": 64,
+      "limit": 5000000,
+      "matches": 0,
+      "ok": true,
+      "pin": "2ff414221235c2617b97504e512af302a494ef67d5d597c1dc5fe65ba7690685",
+      "producer_lessons": 48,
+      "recheck": {
+        "calls": 0,
+        "refusals": 0,
+        "rows": 0,
+        "trials": 0,
+        "visits": 0
+      },
+      "roots": [],
+      "source": "f1e83aa7b9e8f6f60b2516fdd6bf789c41ddab1a3cc2c8b870239a1bf3857dc9",
+      "width": 6,
+      "work": {
+        "calls": 206964,
+        "refusals": 0,
+        "rows": 53604,
+        "trials": 53604,
+        "visits": 1034820
+      }
+    },
+    "refused": 512,
+    "work": {
+      "calls": 0,
+      "refusals": 0,
+      "rows": 0,
+      "trials": 0,
+      "visits": 0
+    }
+  },
+  "library": "f1e83aa7b9e8f6f60b2516fdd6bf789c41ddab1a3cc2c8b870239a1bf3857dc9",
+  "short": {
+    "cached": {
+      "calls": 0,
+      "hits": 0,
+      "refusals": 0,
+      "rows": 0,
+      "trials": 0,
+      "visits": 0
+    },
+    "correct": 0,
+    "fit": {
+      "calls": 3,
+      "complete": true,
+      "depth": 3,
+      "expressions": [],
+      "ids": [
+        1,
+        3
+      ],
+      "lessons": 64,
+      "limit": 5000000,
+      "matches": 0,
+      "ok": true,
+      "pin": "2037f65907d5b328643b5b986c7d18b5fd1bcc7188918c0cdbfa1b5fdbfdddd9",
+      "producer_lessons": 48,
+      "recheck": {
+        "calls": 0,
+        "refusals": 0,
+        "rows": 0,
+        "trials": 0,
+        "visits": 0
+      },
+      "roots": [],
+      "source": "f1e83aa7b9e8f6f60b2516fdd6bf789c41ddab1a3cc2c8b870239a1bf3857dc9",
+      "width": 6,
+      "work": {
+        "calls": 159072,
+        "refusals": 0,
+        "rows": 53652,
+        "trials": 53640,
+        "visits": 636288
+      }
+    },
+    "refused": 512,
+    "work": {
+      "calls": 0,
+      "refusals": 0,
+      "rows": 0,
+      "trials": 0,
+      "visits": 0
+    }
+  }
+}
