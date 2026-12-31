@@ -1,0 +1,421 @@
+{
+  "bodies": [
+    {
+      "head": 11590,
+      "id": 159,
+      "machine": [
+        [
+          {
+            "dst": 0,
+            "next": [
+              3,
+              1
+            ],
+            "op": 0,
+            "src": 0
+          },
+          {
+            "dst": 0,
+            "next": [
+              2,
+              0
+            ],
+            "op": 3,
+            "src": 5
+          },
+          {
+            "dst": 2,
+            "next": [
+              0,
+              0
+            ],
+            "op": 3,
+            "src": 1
+          }
+        ],
+        96,
+        0
+      ],
+      "prior": null
+    },
+    {
+      "head": 11790,
+      "id": 179,
+      "machine": [
+        [
+          {
+            "dst": 0,
+            "next": [
+              3,
+              1
+            ],
+            "op": 0,
+            "src": 0
+          },
+          {
+            "dst": 0,
+            "next": [
+              2,
+              0
+            ],
+            "op": 3,
+            "src": 5
+          },
+          {
+            "dst": 2,
+            "next": [
+              0,
+              0
+            ],
+            "op": 2,
+            "src": 1
+          }
+        ],
+        96,
+        0
+      ],
+      "prior": null
+    },
+    {
+      "head": 36950,
+      "id": 2695,
+      "machine": [
+        [
+          {
+            "dst": 0,
+            "next": [
+              1,
+              0
+            ],
+            "op": 4,
+            "src": 0
+          },
+          {
+            "dst": 0,
+            "next": [
+              2,
+              0
+            ],
+            "op": 4,
+            "src": 1
+          },
+          {
+            "dst": 2,
+            "next": [
+              3,
+              0
+            ],
+            "op": 1,
+            "src": 0
+          }
+        ],
+        96,
+        0
+      ],
+      "prior": 159
+    },
+    {
+      "head": 43210,
+      "id": 3321,
+      "machine": [
+        [
+          {
+            "dst": 1,
+            "next": [
+              3,
+              1
+            ],
+            "op": 0,
+            "src": 0
+          },
+          {
+            "dst": 1,
+            "next": [
+              2,
+              0
+            ],
+            "op": 3,
+            "src": 5
+          },
+          {
+            "dst": 2,
+            "next": [
+              0,
+              0
+            ],
+            "op": 4,
+            "src": 0
+          }
+        ],
+        96,
+        1
+      ],
+      "prior": 179
+    }
+  ],
+  "caller_generated": 2352564,
+  "modes": [
+    {
+      "mode": "online",
+      "steps": [
+        {
+          "attempts": [
+            {
+              "keys": 1563,
+              "parent": 99,
+              "probes": 3127,
+              "stats": {
+                "candidates": 415824,
+                "fitted": 415824,
+                "graphs": 0,
+                "total": 270866,
+                "visits": 211489631
+              }
+            },
+            {
+              "keys": 1937,
+              "parent": 140,
+              "probes": 3875,
+              "stats": {
+                "candidates": 415824,
+                "fitted": 415824,
+                "graphs": 0,
+                "total": 256728,
+                "visits": 177529060
+              }
+            },
+            {
+              "keys": 2248,
+              "parent": 159,
+              "probes": 4497,
+              "stats": {
+                "candidates": 415824,
+                "fitted": 415824,
+                "graphs": 0,
+                "total": 269800,
+                "visits": 192229714
+              }
+            },
+            {
+              "keys": 2369,
+              "parent": 179,
+              "probes": 4739,
+              "stats": {
+                "candidates": 415824,
+                "fitted": 415824,
+                "graphs": 0,
+                "total": 273026,
+                "visits": 202901288
+              }
+            }
+          ],
+          "available": [],
+          "cumulative_candidates": 2967468,
+          "cumulative_visits": 936067756,
+          "probes": 17678,
+          "selected": {
+            "bodies": [
+              159,
+              179,
+              2695,
+              3321
+            ],
+            "callees": [
+              159,
+              179
+            ],
+            "cost": 3136,
+            "depth": 3,
+            "matches": 3,
+            "plan": {
+              "left": {
+                "id": 2695,
+                "port": 0,
+                "visits": 1127
+              },
+              "minus": false,
+              "right": {
+                "id": 3321,
+                "port": 0,
+                "visits": 1960
+              }
+            },
+            "probes": 4739,
+            "root": 1,
+            "audit": {
+              "n": 24,
+              "correct": 24,
+              "refused": 0,
+              "visits": 4674,
+              "calls": 252,
+              "cuts": [
+                [
+                  11590,
+                  24
+                ],
+                [
+                  11790,
+                  24
+                ]
+              ],
+              "first": [
+                156,
+                104,
+                [
+                  [
+                    0,
+                    36950,
+                    11590,
+                    {
+                      "answer": -4,
+                      "args": [
+                        2,
+                        2
+                      ],
+                      "site": 0,
+                      "step": 0,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    0,
+                    36950,
+                    11590,
+                    {
+                      "answer": 28,
+                      "args": [
+                        7,
+                        -4
+                      ],
+                      "site": 1,
+                      "step": 1,
+                      "visits": 22
+                    }
+                  ],
+                  [
+                    1,
+                    43210,
+                    11790,
+                    {
+                      "answer": 2,
+                      "args": [
+                        2,
+                        1
+                      ],
+                      "site": 2,
+                      "step": 2,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    1,
+                    43210,
+                    11790,
+                    {
+                      "answer": 4,
+                      "args": [
+                        2,
+                        2
+                      ],
+                      "site": 2,
+                      "step": 5,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    1,
+                    43210,
+                    11790,
+                    {
+                      "answer": 8,
+                      "args": [
+                        2,
+                        4
+                      ],
+                      "site": 2,
+                      "step": 8,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    1,
+                    43210,
+                    11790,
+                    {
+                      "answer": 16,
+                      "args": [
+                        2,
+                        8
+                      ],
+                      "site": 2,
+                      "step": 11,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    1,
+                    43210,
+                    11790,
+                    {
+                      "answer": 32,
+                      "args": [
+                        2,
+                        16
+                      ],
+                      "site": 2,
+                      "step": 14,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    1,
+                    43210,
+                    11790,
+                    {
+                      "answer": 64,
+                      "args": [
+                        2,
+                        32
+                      ],
+                      "site": 2,
+                      "step": 17,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    1,
+                    43210,
+                    11790,
+                    {
+                      "answer": 128,
+                      "args": [
+                        2,
+                        64
+                      ],
+                      "site": 2,
+                      "step": 20,
+                      "visits": 7
+                    }
+                  ]
+                ]
+              ],
+              "state": "2917085e311b1ecf8c1bb464346d939720d1cfa130991e522345e94f899c16d7"
+            }
+          },
+          "stage": "expand",
+          "name": "cross"
+        }
+      ]
+    }
+  ],
+  "ok": true,
+  "pin": "df1073ae2afb15b8dbd40c6185715cfffcfb3b9eabd684e3dc862e23e837c09f",
+  "primitive": {
+    "candidates": 1304172,
+    "fitted": 1304172,
+    "graphs": 1960,
+    "total": 673986,
+    "visits": 150399496
+  },
+  "promote": true
+}

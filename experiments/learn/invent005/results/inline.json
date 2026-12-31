@@ -1,0 +1,223 @@
+{
+  "additional_visits": 358166087,
+  "keys": 131613,
+  "ok": true,
+  "pairs": 2584805,
+  "pin": "5789295d66074dccf3dc5e32098b1e7202b52bdef07e9ae4f40cf1d9c06cd6fc",
+  "primitive": {
+    "candidates": 1304172,
+    "fitted": 1304172,
+    "graphs": 1960,
+    "total": 673986,
+    "visits": 150399496
+  },
+  "steps": [
+    {
+      "chains": [
+        {
+          "a": 256,
+          "b": null,
+          "cost": 98,
+          "ports": [
+            0,
+            1
+          ]
+        }
+      ],
+      "cost": 98,
+      "minus": false,
+      "probes": 263227,
+      "root": 1,
+      "name": "sum",
+      "audit": {
+        "correct": 100,
+        "n": 100,
+        "refused": 0,
+        "visits": 200
+      }
+    },
+    {
+      "chains": [
+        {
+          "a": 179,
+          "b": null,
+          "cost": 490,
+          "ports": [
+            0,
+            1
+          ]
+        }
+      ],
+      "cost": 490,
+      "minus": false,
+      "probes": 263227,
+      "root": 2,
+      "name": "product",
+      "audit": {
+        "correct": 100,
+        "n": 100,
+        "refused": 0,
+        "visits": 3550
+      }
+    },
+    {
+      "probes": 263227,
+      "name": "power"
+    },
+    {
+      "chains": [
+        {
+          "a": 145,
+          "b": 159,
+          "cost": 980,
+          "ports": [
+            1,
+            2
+          ]
+        }
+      ],
+      "cost": 980,
+      "minus": false,
+      "probes": 263227,
+      "root": 4,
+      "name": "square_times",
+      "audit": {
+        "correct": 100,
+        "n": 100,
+        "refused": 0,
+        "visits": 7100
+      }
+    },
+    {
+      "chains": [
+        {
+          "a": 145,
+          "b": 111,
+          "cost": 588,
+          "ports": [
+            1,
+            2
+          ]
+        }
+      ],
+      "cost": 588,
+      "minus": false,
+      "probes": 263227,
+      "root": 5,
+      "name": "square_plus",
+      "audit": {
+        "correct": 100,
+        "n": 100,
+        "refused": 0,
+        "visits": 3750
+      }
+    },
+    {
+      "chains": [
+        {
+          "a": 179,
+          "b": null,
+          "cost": 490,
+          "ports": [
+            0,
+            1
+          ]
+        },
+        {
+          "a": 145,
+          "b": 159,
+          "cost": 980,
+          "ports": [
+            0,
+            2
+          ]
+        }
+      ],
+      "cost": 1519,
+      "minus": false,
+      "probes": 263227,
+      "root": 6,
+      "name": "factor",
+      "audit": {
+        "correct": 100,
+        "n": 100,
+        "refused": 0,
+        "visits": 10750
+      }
+    },
+    {
+      "chains": [
+        {
+          "a": 145,
+          "b": 159,
+          "cost": 980,
+          "ports": [
+            0,
+            2
+          ]
+        },
+        {
+          "a": 91,
+          "b": 159,
+          "cost": 980,
+          "ports": [
+            1,
+            2
+          ]
+        }
+      ],
+      "cost": 2009,
+      "minus": false,
+      "probes": 263227,
+      "root": 7,
+      "name": "cubes",
+      "audit": {
+        "correct": 100,
+        "n": 100,
+        "refused": 0,
+        "visits": 14300
+      }
+    },
+    {
+      "probes": 263227,
+      "name": "paired_powers"
+    },
+    {
+      "probes": 263227,
+      "name": "mixed"
+    },
+    {
+      "chains": [
+        {
+          "a": 91,
+          "b": 159,
+          "cost": 980,
+          "ports": [
+            0,
+            2
+          ]
+        }
+      ],
+      "cost": 980,
+      "minus": false,
+      "probes": 263227,
+      "root": 10,
+      "name": "reverse_product",
+      "audit": {
+        "correct": 100,
+        "n": 100,
+        "refused": 0,
+        "visits": 7100
+      }
+    },
+    {
+      "probes": 263227,
+      "name": "cross"
+    },
+    {
+      "probes": 263227,
+      "name": "challenge"
+    }
+  ],
+  "total": 2522297
+}

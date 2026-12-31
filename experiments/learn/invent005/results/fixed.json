@@ -1,0 +1,1679 @@
+{
+  "bodies": [
+    {
+      "head": 11590,
+      "id": 159,
+      "machine": [
+        [
+          {
+            "dst": 0,
+            "next": [
+              3,
+              1
+            ],
+            "op": 0,
+            "src": 0
+          },
+          {
+            "dst": 0,
+            "next": [
+              2,
+              0
+            ],
+            "op": 3,
+            "src": 5
+          },
+          {
+            "dst": 2,
+            "next": [
+              0,
+              0
+            ],
+            "op": 3,
+            "src": 1
+          }
+        ],
+        96,
+        0
+      ],
+      "prior": null
+    },
+    {
+      "head": 11790,
+      "id": 179,
+      "machine": [
+        [
+          {
+            "dst": 0,
+            "next": [
+              3,
+              1
+            ],
+            "op": 0,
+            "src": 0
+          },
+          {
+            "dst": 0,
+            "next": [
+              2,
+              0
+            ],
+            "op": 3,
+            "src": 5
+          },
+          {
+            "dst": 2,
+            "next": [
+              0,
+              0
+            ],
+            "op": 2,
+            "src": 1
+          }
+        ],
+        96,
+        0
+      ],
+      "prior": null
+    },
+    {
+      "head": 11930,
+      "id": 193,
+      "machine": [
+        [
+          {
+            "dst": 2,
+            "next": [
+              1,
+              0
+            ],
+            "op": 1,
+            "src": 0
+          }
+        ],
+        96,
+        0
+      ],
+      "prior": null
+    },
+    {
+      "head": 12560,
+      "id": 256,
+      "machine": [
+        [
+          {
+            "dst": 0,
+            "next": [
+              1,
+              0
+            ],
+            "op": 2,
+            "src": 1
+          },
+          {
+            "dst": 2,
+            "next": [
+              2,
+              0
+            ],
+            "op": 1,
+            "src": 0
+          }
+        ],
+        96,
+        0
+      ],
+      "prior": null
+    },
+    {
+      "head": 36950,
+      "id": 2695,
+      "machine": [
+        [
+          {
+            "dst": 0,
+            "next": [
+              1,
+              0
+            ],
+            "op": 4,
+            "src": 0
+          },
+          {
+            "dst": 0,
+            "next": [
+              2,
+              0
+            ],
+            "op": 4,
+            "src": 1
+          },
+          {
+            "dst": 2,
+            "next": [
+              3,
+              0
+            ],
+            "op": 1,
+            "src": 0
+          }
+        ],
+        96,
+        0
+      ],
+      "prior": 159
+    },
+    {
+      "head": 43210,
+      "id": 3321,
+      "machine": [
+        [
+          {
+            "dst": 1,
+            "next": [
+              3,
+              1
+            ],
+            "op": 0,
+            "src": 0
+          },
+          {
+            "dst": 1,
+            "next": [
+              2,
+              0
+            ],
+            "op": 3,
+            "src": 5
+          },
+          {
+            "dst": 2,
+            "next": [
+              0,
+              0
+            ],
+            "op": 4,
+            "src": 0
+          }
+        ],
+        96,
+        1
+      ],
+      "prior": 179
+    }
+  ],
+  "caller_generated": 2352564,
+  "modes": [
+    {
+      "mode": "online",
+      "steps": [
+        {
+          "attempts": [],
+          "available": [],
+          "cumulative_candidates": 1304172,
+          "cumulative_visits": 150503217,
+          "probes": 1439,
+          "selected": {
+            "bodies": [
+              256
+            ],
+            "callees": [],
+            "cost": 98,
+            "depth": 1,
+            "matches": 270,
+            "plan": {
+              "left": {
+                "id": 256,
+                "port": 0,
+                "visits": 98
+              },
+              "minus": false,
+              "right": null
+            },
+            "probes": 1439,
+            "root": 1,
+            "audit": {
+              "n": 100,
+              "correct": 100,
+              "refused": 0,
+              "visits": 200,
+              "calls": 0,
+              "cuts": [],
+              "first": [
+                14,
+                2,
+                []
+              ],
+              "state": "db9d40ce216a91c8a446eaedf4febcd1e07dc704f91bc6a46957fb8566a625e4"
+            }
+          },
+          "stage": "cached",
+          "name": "sum"
+        },
+        {
+          "attempts": [],
+          "available": [
+            256
+          ],
+          "cumulative_candidates": 1304172,
+          "cumulative_visits": 150503217,
+          "probes": 1439,
+          "selected": {
+            "bodies": [
+              179
+            ],
+            "callees": [],
+            "cost": 490,
+            "depth": 1,
+            "matches": 25,
+            "plan": {
+              "left": {
+                "id": 179,
+                "port": 0,
+                "visits": 490
+              },
+              "minus": false,
+              "right": null
+            },
+            "probes": 1439,
+            "root": 2,
+            "audit": {
+              "n": 100,
+              "correct": 100,
+              "refused": 0,
+              "visits": 3550,
+              "calls": 0,
+              "cuts": [],
+              "first": [
+                49,
+                22,
+                []
+              ],
+              "state": "db9d40ce216a91c8a446eaedf4febcd1e07dc704f91bc6a46957fb8566a625e4"
+            }
+          },
+          "stage": "cached",
+          "name": "product"
+        },
+        {
+          "attempts": [
+            {
+              "keys": 1563,
+              "parent": 99,
+              "probes": 3127,
+              "stats": {
+                "candidates": 415824,
+                "fitted": 415824,
+                "graphs": 0,
+                "total": 270866,
+                "visits": 211489631
+              }
+            },
+            {
+              "keys": 1937,
+              "parent": 140,
+              "probes": 3875,
+              "stats": {
+                "candidates": 415824,
+                "fitted": 415824,
+                "graphs": 0,
+                "total": 256728,
+                "visits": 177529060
+              }
+            },
+            {
+              "keys": 2248,
+              "parent": 159,
+              "probes": 4497,
+              "stats": {
+                "candidates": 415824,
+                "fitted": 415824,
+                "graphs": 0,
+                "total": 269800,
+                "visits": 192229714
+              }
+            },
+            {
+              "keys": 2369,
+              "parent": 179,
+              "probes": 4739,
+              "stats": {
+                "candidates": 415824,
+                "fitted": 415824,
+                "graphs": 0,
+                "total": 273026,
+                "visits": 202901288
+              }
+            }
+          ],
+          "available": [
+            179,
+            256
+          ],
+          "cumulative_candidates": 2967468,
+          "cumulative_visits": 936067756,
+          "probes": 17677,
+          "selected": {
+            "bodies": [
+              179,
+              3321
+            ],
+            "callees": [
+              179
+            ],
+            "cost": 1960,
+            "depth": 2,
+            "matches": 4,
+            "plan": {
+              "left": {
+                "id": 3321,
+                "port": 0,
+                "visits": 1960
+              },
+              "minus": false,
+              "right": null
+            },
+            "probes": 4739,
+            "root": 3,
+            "audit": {
+              "n": 24,
+              "correct": 24,
+              "refused": 0,
+              "visits": 3594,
+              "calls": 204,
+              "cuts": [
+                [
+                  11790,
+                  24
+                ]
+              ],
+              "first": [
+                128,
+                71,
+                [
+                  [
+                    0,
+                    43210,
+                    11790,
+                    {
+                      "answer": 2,
+                      "args": [
+                        2,
+                        1
+                      ],
+                      "site": 2,
+                      "step": 2,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    0,
+                    43210,
+                    11790,
+                    {
+                      "answer": 4,
+                      "args": [
+                        2,
+                        2
+                      ],
+                      "site": 2,
+                      "step": 5,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    0,
+                    43210,
+                    11790,
+                    {
+                      "answer": 8,
+                      "args": [
+                        2,
+                        4
+                      ],
+                      "site": 2,
+                      "step": 8,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    0,
+                    43210,
+                    11790,
+                    {
+                      "answer": 16,
+                      "args": [
+                        2,
+                        8
+                      ],
+                      "site": 2,
+                      "step": 11,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    0,
+                    43210,
+                    11790,
+                    {
+                      "answer": 32,
+                      "args": [
+                        2,
+                        16
+                      ],
+                      "site": 2,
+                      "step": 14,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    0,
+                    43210,
+                    11790,
+                    {
+                      "answer": 64,
+                      "args": [
+                        2,
+                        32
+                      ],
+                      "site": 2,
+                      "step": 17,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    0,
+                    43210,
+                    11790,
+                    {
+                      "answer": 128,
+                      "args": [
+                        2,
+                        64
+                      ],
+                      "site": 2,
+                      "step": 20,
+                      "visits": 7
+                    }
+                  ]
+                ]
+              ],
+              "state": "db9d40ce216a91c8a446eaedf4febcd1e07dc704f91bc6a46957fb8566a625e4"
+            }
+          },
+          "stage": "expand",
+          "name": "power"
+        },
+        {
+          "attempts": [],
+          "available": [
+            179,
+            256,
+            3321
+          ],
+          "cumulative_candidates": 2967468,
+          "cumulative_visits": 936067756,
+          "probes": 4739,
+          "selected": {
+            "bodies": [
+              159,
+              2695
+            ],
+            "callees": [
+              159
+            ],
+            "cost": 1127,
+            "depth": 2,
+            "matches": 48,
+            "plan": {
+              "left": {
+                "id": 2695,
+                "port": 0,
+                "visits": 1127
+              },
+              "minus": false,
+              "right": null
+            },
+            "probes": 4739,
+            "root": 4,
+            "audit": {
+              "n": 100,
+              "correct": 100,
+              "refused": 0,
+              "visits": 7400,
+              "calls": 200,
+              "cuts": [
+                [
+                  11590,
+                  100
+                ]
+              ],
+              "first": [
+                343,
+                47,
+                [
+                  [
+                    0,
+                    36950,
+                    11590,
+                    {
+                      "answer": -49,
+                      "args": [
+                        7,
+                        7
+                      ],
+                      "site": 0,
+                      "step": 0,
+                      "visits": 22
+                    }
+                  ],
+                  [
+                    0,
+                    36950,
+                    11590,
+                    {
+                      "answer": 343,
+                      "args": [
+                        7,
+                        -49
+                      ],
+                      "site": 1,
+                      "step": 1,
+                      "visits": 22
+                    }
+                  ]
+                ]
+              ],
+              "state": "db9d40ce216a91c8a446eaedf4febcd1e07dc704f91bc6a46957fb8566a625e4"
+            }
+          },
+          "stage": "cached",
+          "name": "square_times"
+        },
+        {
+          "attempts": [],
+          "available": [
+            159,
+            179,
+            256,
+            2695,
+            3321
+          ],
+          "cumulative_candidates": 2967468,
+          "cumulative_visits": 936067756,
+          "probes": 4739,
+          "selected": {
+            "bodies": [
+              179,
+              193
+            ],
+            "callees": [],
+            "cost": 588,
+            "depth": 2,
+            "matches": 246,
+            "plan": {
+              "left": {
+                "id": 179,
+                "port": 2,
+                "visits": 490
+              },
+              "minus": false,
+              "right": {
+                "id": 193,
+                "port": 1,
+                "visits": 49
+              }
+            },
+            "probes": 4739,
+            "root": 5,
+            "audit": {
+              "n": 100,
+              "correct": 100,
+              "refused": 0,
+              "visits": 3750,
+              "calls": 0,
+              "cuts": [],
+              "first": [
+                56,
+                24,
+                []
+              ],
+              "state": "db9d40ce216a91c8a446eaedf4febcd1e07dc704f91bc6a46957fb8566a625e4"
+            }
+          },
+          "stage": "cached",
+          "name": "square_plus"
+        },
+        {
+          "attempts": [],
+          "available": [
+            159,
+            179,
+            193,
+            256,
+            2695,
+            3321
+          ],
+          "cumulative_candidates": 2967468,
+          "cumulative_visits": 936067756,
+          "probes": 4739,
+          "selected": {
+            "bodies": [
+              159,
+              179,
+              2695
+            ],
+            "callees": [
+              159
+            ],
+            "cost": 1666,
+            "depth": 3,
+            "matches": 20,
+            "plan": {
+              "left": {
+                "id": 179,
+                "port": 0,
+                "visits": 490
+              },
+              "minus": false,
+              "right": {
+                "id": 2695,
+                "port": 2,
+                "visits": 1127
+              }
+            },
+            "probes": 4739,
+            "root": 6,
+            "audit": {
+              "n": 100,
+              "correct": 100,
+              "refused": 0,
+              "visits": 11050,
+              "calls": 200,
+              "cuts": [
+                [
+                  11590,
+                  100
+                ]
+              ],
+              "first": [
+                392,
+                70,
+                [
+                  [
+                    1,
+                    36950,
+                    11590,
+                    {
+                      "answer": -49,
+                      "args": [
+                        7,
+                        7
+                      ],
+                      "site": 0,
+                      "step": 0,
+                      "visits": 22
+                    }
+                  ],
+                  [
+                    1,
+                    36950,
+                    11590,
+                    {
+                      "answer": 343,
+                      "args": [
+                        7,
+                        -49
+                      ],
+                      "site": 1,
+                      "step": 1,
+                      "visits": 22
+                    }
+                  ]
+                ]
+              ],
+              "state": "db9d40ce216a91c8a446eaedf4febcd1e07dc704f91bc6a46957fb8566a625e4"
+            }
+          },
+          "stage": "cached",
+          "name": "factor"
+        },
+        {
+          "attempts": [],
+          "available": [
+            159,
+            179,
+            193,
+            256,
+            2695,
+            3321
+          ],
+          "cumulative_candidates": 2967468,
+          "cumulative_visits": 936067756,
+          "probes": 4739,
+          "selected": {
+            "bodies": [
+              159,
+              2695
+            ],
+            "callees": [
+              159
+            ],
+            "cost": 2303,
+            "depth": 3,
+            "matches": 6,
+            "plan": {
+              "left": {
+                "id": 2695,
+                "port": 2,
+                "visits": 1127
+              },
+              "minus": false,
+              "right": {
+                "id": 2695,
+                "port": 3,
+                "visits": 1127
+              }
+            },
+            "probes": 4739,
+            "root": 7,
+            "audit": {
+              "n": 100,
+              "correct": 100,
+              "refused": 0,
+              "visits": 14900,
+              "calls": 400,
+              "cuts": [
+                [
+                  11590,
+                  100
+                ]
+              ],
+              "first": [
+                686,
+                95,
+                [
+                  [
+                    0,
+                    36950,
+                    11590,
+                    {
+                      "answer": -49,
+                      "args": [
+                        7,
+                        7
+                      ],
+                      "site": 0,
+                      "step": 0,
+                      "visits": 22
+                    }
+                  ],
+                  [
+                    0,
+                    36950,
+                    11590,
+                    {
+                      "answer": 343,
+                      "args": [
+                        7,
+                        -49
+                      ],
+                      "site": 1,
+                      "step": 1,
+                      "visits": 22
+                    }
+                  ],
+                  [
+                    1,
+                    36950,
+                    11590,
+                    {
+                      "answer": -49,
+                      "args": [
+                        7,
+                        7
+                      ],
+                      "site": 0,
+                      "step": 0,
+                      "visits": 22
+                    }
+                  ],
+                  [
+                    1,
+                    36950,
+                    11590,
+                    {
+                      "answer": 343,
+                      "args": [
+                        7,
+                        -49
+                      ],
+                      "site": 1,
+                      "step": 1,
+                      "visits": 22
+                    }
+                  ]
+                ]
+              ],
+              "state": "db9d40ce216a91c8a446eaedf4febcd1e07dc704f91bc6a46957fb8566a625e4"
+            }
+          },
+          "stage": "cached",
+          "name": "cubes"
+        },
+        {
+          "attempts": [],
+          "available": [
+            159,
+            179,
+            193,
+            256,
+            2695,
+            3321
+          ],
+          "cumulative_candidates": 2967468,
+          "cumulative_visits": 936067756,
+          "probes": 4739,
+          "selected": {
+            "bodies": [
+              179,
+              3321
+            ],
+            "callees": [
+              179
+            ],
+            "cost": 3969,
+            "depth": 3,
+            "matches": 2,
+            "plan": {
+              "left": {
+                "id": 3321,
+                "port": 0,
+                "visits": 1960
+              },
+              "minus": false,
+              "right": {
+                "id": 3321,
+                "port": 1,
+                "visits": 1960
+              }
+            },
+            "probes": 4739,
+            "root": 8,
+            "audit": {
+              "n": 24,
+              "correct": 24,
+              "refused": 0,
+              "visits": 6828,
+              "calls": 312,
+              "cuts": [
+                [
+                  11790,
+                  24
+                ]
+              ],
+              "first": [
+                177,
+                123,
+                [
+                  [
+                    0,
+                    43210,
+                    11790,
+                    {
+                      "answer": 2,
+                      "args": [
+                        2,
+                        1
+                      ],
+                      "site": 2,
+                      "step": 2,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    0,
+                    43210,
+                    11790,
+                    {
+                      "answer": 4,
+                      "args": [
+                        2,
+                        2
+                      ],
+                      "site": 2,
+                      "step": 5,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    0,
+                    43210,
+                    11790,
+                    {
+                      "answer": 8,
+                      "args": [
+                        2,
+                        4
+                      ],
+                      "site": 2,
+                      "step": 8,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    0,
+                    43210,
+                    11790,
+                    {
+                      "answer": 16,
+                      "args": [
+                        2,
+                        8
+                      ],
+                      "site": 2,
+                      "step": 11,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    0,
+                    43210,
+                    11790,
+                    {
+                      "answer": 32,
+                      "args": [
+                        2,
+                        16
+                      ],
+                      "site": 2,
+                      "step": 14,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    0,
+                    43210,
+                    11790,
+                    {
+                      "answer": 64,
+                      "args": [
+                        2,
+                        32
+                      ],
+                      "site": 2,
+                      "step": 17,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    0,
+                    43210,
+                    11790,
+                    {
+                      "answer": 128,
+                      "args": [
+                        2,
+                        64
+                      ],
+                      "site": 2,
+                      "step": 20,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    1,
+                    43210,
+                    11790,
+                    {
+                      "answer": 7,
+                      "args": [
+                        7,
+                        1
+                      ],
+                      "site": 2,
+                      "step": 2,
+                      "visits": 22
+                    }
+                  ],
+                  [
+                    1,
+                    43210,
+                    11790,
+                    {
+                      "answer": 49,
+                      "args": [
+                        7,
+                        7
+                      ],
+                      "site": 2,
+                      "step": 5,
+                      "visits": 22
+                    }
+                  ]
+                ]
+              ],
+              "state": "db9d40ce216a91c8a446eaedf4febcd1e07dc704f91bc6a46957fb8566a625e4"
+            }
+          },
+          "stage": "cached",
+          "name": "paired_powers"
+        },
+        {
+          "attempts": [],
+          "available": [
+            159,
+            179,
+            193,
+            256,
+            2695,
+            3321
+          ],
+          "cumulative_candidates": 2967468,
+          "cumulative_visits": 936067756,
+          "probes": 4739,
+          "selected": {
+            "bodies": [
+              179,
+              3321
+            ],
+            "callees": [
+              179
+            ],
+            "cost": 2499,
+            "depth": 3,
+            "matches": 3,
+            "plan": {
+              "left": {
+                "id": 179,
+                "port": 0,
+                "visits": 490
+              },
+              "minus": false,
+              "right": {
+                "id": 3321,
+                "port": 0,
+                "visits": 1960
+              }
+            },
+            "probes": 4739,
+            "root": 9,
+            "audit": {
+              "n": 24,
+              "correct": 24,
+              "refused": 0,
+              "visits": 3966,
+              "calls": 204,
+              "cuts": [
+                [
+                  11790,
+                  24
+                ]
+              ],
+              "first": [
+                142,
+                79,
+                [
+                  [
+                    1,
+                    43210,
+                    11790,
+                    {
+                      "answer": 2,
+                      "args": [
+                        2,
+                        1
+                      ],
+                      "site": 2,
+                      "step": 2,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    1,
+                    43210,
+                    11790,
+                    {
+                      "answer": 4,
+                      "args": [
+                        2,
+                        2
+                      ],
+                      "site": 2,
+                      "step": 5,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    1,
+                    43210,
+                    11790,
+                    {
+                      "answer": 8,
+                      "args": [
+                        2,
+                        4
+                      ],
+                      "site": 2,
+                      "step": 8,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    1,
+                    43210,
+                    11790,
+                    {
+                      "answer": 16,
+                      "args": [
+                        2,
+                        8
+                      ],
+                      "site": 2,
+                      "step": 11,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    1,
+                    43210,
+                    11790,
+                    {
+                      "answer": 32,
+                      "args": [
+                        2,
+                        16
+                      ],
+                      "site": 2,
+                      "step": 14,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    1,
+                    43210,
+                    11790,
+                    {
+                      "answer": 64,
+                      "args": [
+                        2,
+                        32
+                      ],
+                      "site": 2,
+                      "step": 17,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    1,
+                    43210,
+                    11790,
+                    {
+                      "answer": 128,
+                      "args": [
+                        2,
+                        64
+                      ],
+                      "site": 2,
+                      "step": 20,
+                      "visits": 7
+                    }
+                  ]
+                ]
+              ],
+              "state": "db9d40ce216a91c8a446eaedf4febcd1e07dc704f91bc6a46957fb8566a625e4"
+            }
+          },
+          "stage": "cached",
+          "name": "mixed"
+        },
+        {
+          "attempts": [],
+          "available": [
+            159,
+            179,
+            193,
+            256,
+            2695,
+            3321
+          ],
+          "cumulative_candidates": 2967468,
+          "cumulative_visits": 936067756,
+          "probes": 4739,
+          "selected": {
+            "bodies": [
+              159,
+              2695
+            ],
+            "callees": [
+              159
+            ],
+            "cost": 1127,
+            "depth": 2,
+            "matches": 48,
+            "plan": {
+              "left": {
+                "id": 2695,
+                "port": 1,
+                "visits": 1127
+              },
+              "minus": false,
+              "right": null
+            },
+            "probes": 4739,
+            "root": 10,
+            "audit": {
+              "n": 100,
+              "correct": 100,
+              "refused": 0,
+              "visits": 7400,
+              "calls": 200,
+              "cuts": [
+                [
+                  11590,
+                  100
+                ]
+              ],
+              "first": [
+                343,
+                47,
+                [
+                  [
+                    0,
+                    36950,
+                    11590,
+                    {
+                      "answer": -49,
+                      "args": [
+                        7,
+                        7
+                      ],
+                      "site": 0,
+                      "step": 0,
+                      "visits": 22
+                    }
+                  ],
+                  [
+                    0,
+                    36950,
+                    11590,
+                    {
+                      "answer": 343,
+                      "args": [
+                        7,
+                        -49
+                      ],
+                      "site": 1,
+                      "step": 1,
+                      "visits": 22
+                    }
+                  ]
+                ]
+              ],
+              "state": "db9d40ce216a91c8a446eaedf4febcd1e07dc704f91bc6a46957fb8566a625e4"
+            }
+          },
+          "stage": "cached",
+          "name": "reverse_product"
+        },
+        {
+          "attempts": [],
+          "available": [
+            159,
+            179,
+            193,
+            256,
+            2695,
+            3321
+          ],
+          "cumulative_candidates": 2967468,
+          "cumulative_visits": 936067756,
+          "probes": 4739,
+          "selected": {
+            "bodies": [
+              159,
+              179,
+              2695,
+              3321
+            ],
+            "callees": [
+              159,
+              179
+            ],
+            "cost": 3136,
+            "depth": 3,
+            "matches": 3,
+            "plan": {
+              "left": {
+                "id": 2695,
+                "port": 0,
+                "visits": 1127
+              },
+              "minus": false,
+              "right": {
+                "id": 3321,
+                "port": 0,
+                "visits": 1960
+              }
+            },
+            "probes": 4739,
+            "root": 11,
+            "audit": {
+              "n": 24,
+              "correct": 24,
+              "refused": 0,
+              "visits": 4674,
+              "calls": 252,
+              "cuts": [
+                [
+                  11590,
+                  24
+                ],
+                [
+                  11790,
+                  24
+                ]
+              ],
+              "first": [
+                156,
+                104,
+                [
+                  [
+                    0,
+                    36950,
+                    11590,
+                    {
+                      "answer": -4,
+                      "args": [
+                        2,
+                        2
+                      ],
+                      "site": 0,
+                      "step": 0,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    0,
+                    36950,
+                    11590,
+                    {
+                      "answer": 28,
+                      "args": [
+                        7,
+                        -4
+                      ],
+                      "site": 1,
+                      "step": 1,
+                      "visits": 22
+                    }
+                  ],
+                  [
+                    1,
+                    43210,
+                    11790,
+                    {
+                      "answer": 2,
+                      "args": [
+                        2,
+                        1
+                      ],
+                      "site": 2,
+                      "step": 2,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    1,
+                    43210,
+                    11790,
+                    {
+                      "answer": 4,
+                      "args": [
+                        2,
+                        2
+                      ],
+                      "site": 2,
+                      "step": 5,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    1,
+                    43210,
+                    11790,
+                    {
+                      "answer": 8,
+                      "args": [
+                        2,
+                        4
+                      ],
+                      "site": 2,
+                      "step": 8,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    1,
+                    43210,
+                    11790,
+                    {
+                      "answer": 16,
+                      "args": [
+                        2,
+                        8
+                      ],
+                      "site": 2,
+                      "step": 11,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    1,
+                    43210,
+                    11790,
+                    {
+                      "answer": 32,
+                      "args": [
+                        2,
+                        16
+                      ],
+                      "site": 2,
+                      "step": 14,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    1,
+                    43210,
+                    11790,
+                    {
+                      "answer": 64,
+                      "args": [
+                        2,
+                        32
+                      ],
+                      "site": 2,
+                      "step": 17,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    1,
+                    43210,
+                    11790,
+                    {
+                      "answer": 128,
+                      "args": [
+                        2,
+                        64
+                      ],
+                      "site": 2,
+                      "step": 20,
+                      "visits": 7
+                    }
+                  ]
+                ]
+              ],
+              "state": "db9d40ce216a91c8a446eaedf4febcd1e07dc704f91bc6a46957fb8566a625e4"
+            }
+          },
+          "stage": "cached",
+          "name": "cross"
+        },
+        {
+          "attempts": [
+            {
+              "keys": 2763,
+              "parent": 200,
+              "probes": 5527,
+              "stats": {
+                "candidates": 415824,
+                "fitted": 415824,
+                "graphs": 0,
+                "total": 265968,
+                "visits": 232656546
+              }
+            },
+            {
+              "keys": 2813,
+              "parent": 248,
+              "probes": 5627,
+              "stats": {
+                "candidates": 415824,
+                "fitted": 415824,
+                "graphs": 0,
+                "total": 274536,
+                "visits": 223516406
+              }
+            },
+            {
+              "keys": 4339,
+              "parent": 287,
+              "probes": 8679,
+              "stats": {
+                "candidates": 415824,
+                "fitted": 415824,
+                "graphs": 0,
+                "total": 293760,
+                "visits": 120900296
+              }
+            },
+            {
+              "keys": 4801,
+              "parent": 330,
+              "probes": 9603,
+              "stats": {
+                "candidates": 415824,
+                "fitted": 415824,
+                "graphs": 0,
+                "total": 274666,
+                "visits": 212176373
+              }
+            },
+            {
+              "keys": 5200,
+              "parent": 395,
+              "probes": 10401,
+              "stats": {
+                "candidates": 415824,
+                "fitted": 415824,
+                "graphs": 0,
+                "total": 259116,
+                "visits": 185236694
+              }
+            },
+            {
+              "keys": 5481,
+              "parent": 426,
+              "probes": 10963,
+              "stats": {
+                "candidates": 415824,
+                "fitted": 415824,
+                "graphs": 0,
+                "total": 275306,
+                "visits": 195271895
+              }
+            },
+            {
+              "keys": 5711,
+              "parent": 450,
+              "probes": 11423,
+              "stats": {
+                "candidates": 415824,
+                "fitted": 415824,
+                "graphs": 0,
+                "total": 280690,
+                "visits": 207323175
+              }
+            },
+            {
+              "keys": 6444,
+              "parent": 474,
+              "probes": 12889,
+              "stats": {
+                "candidates": 415824,
+                "fitted": 415824,
+                "graphs": 0,
+                "total": 274560,
+                "visits": 222166020
+              }
+            },
+            {
+              "keys": 7882,
+              "parent": 516,
+              "probes": 15765,
+              "stats": {
+                "candidates": 415824,
+                "fitted": 415824,
+                "graphs": 0,
+                "total": 293732,
+                "visits": 122563741
+              }
+            },
+            {
+              "keys": 8289,
+              "parent": 541,
+              "probes": 16579,
+              "stats": {
+                "candidates": 415824,
+                "fitted": 415824,
+                "graphs": 0,
+                "total": 280684,
+                "visits": 226703155
+              }
+            }
+          ],
+          "available": [
+            159,
+            179,
+            193,
+            256,
+            2695,
+            3321
+          ],
+          "cumulative_candidates": 7125708,
+          "cumulative_visits": 2889581730,
+          "probes": 112195,
+          "selected": {
+            "matches": 0,
+            "probes": 16579,
+            "audit": null
+          },
+          "stage": "expand",
+          "name": "challenge"
+        }
+      ]
+    }
+  ],
+  "ok": true,
+  "pin": "277c474db0c8adf81c4740033b33ab740ddb8e5de4e3e1f276e044c5de69172b",
+  "primitive": {
+    "candidates": 1304172,
+    "fitted": 1304172,
+    "graphs": 1960,
+    "total": 673986,
+    "visits": 150399496
+  },
+  "promote": false
+}

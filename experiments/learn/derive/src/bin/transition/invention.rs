@@ -87,16 +87,21 @@ fn viable(p: &[Step]) -> bool {
     call && writes && deps & 9 != 0 && deps & 18 != 0
 }
 #[derive(Clone)]
-struct Caller {
+pub(super) struct Caller {
     steps: [Step; 3],
     n: usize,
     seed: i64,
 }
 fn callers() -> Vec<Caller> {
+    caller_catalogue().0
+}
+pub(super) fn caller_catalogue() -> (Vec<Caller>, usize) {
+    let mut generated = 0;
     let mut s = space(true);
     s.prior = Some((vec![], 96, 0));
     let mut out = Vec::new();
     all(&mut s, |s, p| {
+        generated += 1;
         if viable(p) {
             let mut steps = [Step::default(); 3];
             steps[..p.len()].copy_from_slice(p);
@@ -107,9 +112,9 @@ fn callers() -> Vec<Caller> {
             })
         }
     });
-    out
+    (out, generated)
 }
-fn test_parent(examples: &[[i64; 3]], prior: Machine, library: &[Caller]) -> Search {
+pub(super) fn test_parent(examples: &[[i64; 3]], prior: Machine, library: &[Caller]) -> Search {
     let mut s = space(true);
     s.lessons = examples.to_vec();
     s.prior = Some(prior);

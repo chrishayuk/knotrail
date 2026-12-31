@@ -11,6 +11,10 @@ use std::{
 };
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 type Program = Vec<Step>;
+#[path = "transition/hierarchy.rs"]
+mod hierarchy;
+#[path = "transition/inline.rs"]
+mod inline;
 #[path = "transition/invention.rs"]
 mod invention;
 #[derive(Clone, Copy, Debug, Default, Serialize)]
@@ -322,6 +326,9 @@ fn save(path: &Path, p: &[Step], s: &Search, seed: i64, parent: Option<&str>) ->
     Ok(pin)
 }
 fn load(g: &Graph<'_>, base: Id) -> Result<(Program, usize, i64)> {
+    load_at(g, base, 1)
+}
+fn load_at(g: &Graph<'_>, base: Id, callee: Id) -> Result<(Program, usize, i64)> {
     let mut p = vec![];
     for id in base + 1..=base + 4 {
         let node = g.get(id)?.record;
@@ -357,7 +364,7 @@ fn load(g: &Graph<'_>, base: Id) -> Result<(Program, usize, i64)> {
         }
         for (b, e) in row.uses().iter().enumerate() {
             if op == 4 && b == 1 {
-                if base == 0 || e.target != 1 {
+                if base == 0 || callee == 0 || e.target != callee {
                     return Err("callee".into());
                 }
                 continue;
@@ -376,6 +383,12 @@ fn load(g: &Graph<'_>, base: Id) -> Result<(Program, usize, i64)> {
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "lowercase", deny_unknown_fields)]
 enum Request {
+    Inline {
+        query: inline::Query,
+    },
+    Hierarchy {
+        query: hierarchy::Query,
+    },
     Study {
         query: invention::Study,
     },
@@ -402,6 +415,8 @@ enum Request {
 }
 fn process(path: &Path, r: Request) -> Result<J> {
     match r {
+        Request::Inline { query } => inline::process(path, query),
+        Request::Hierarchy { query } => hierarchy::process(path, query),
         Request::Study { query } => invention::process(path, query),
         Request::Fit {
             lessons,

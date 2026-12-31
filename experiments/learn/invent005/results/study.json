@@ -1,0 +1,7451 @@
+{
+  "audit_visits": 12710569,
+  "bodies": [
+    {
+      "head": 11590,
+      "id": 159,
+      "machine": [
+        [
+          {
+            "dst": 0,
+            "next": [
+              3,
+              1
+            ],
+            "op": 0,
+            "src": 0
+          },
+          {
+            "dst": 0,
+            "next": [
+              2,
+              0
+            ],
+            "op": 3,
+            "src": 5
+          },
+          {
+            "dst": 2,
+            "next": [
+              0,
+              0
+            ],
+            "op": 3,
+            "src": 1
+          }
+        ],
+        96,
+        0
+      ],
+      "prior": null
+    },
+    {
+      "head": 11790,
+      "id": 179,
+      "machine": [
+        [
+          {
+            "dst": 0,
+            "next": [
+              3,
+              1
+            ],
+            "op": 0,
+            "src": 0
+          },
+          {
+            "dst": 0,
+            "next": [
+              2,
+              0
+            ],
+            "op": 3,
+            "src": 5
+          },
+          {
+            "dst": 2,
+            "next": [
+              0,
+              0
+            ],
+            "op": 2,
+            "src": 1
+          }
+        ],
+        96,
+        0
+      ],
+      "prior": null
+    },
+    {
+      "head": 11930,
+      "id": 193,
+      "machine": [
+        [
+          {
+            "dst": 2,
+            "next": [
+              1,
+              0
+            ],
+            "op": 1,
+            "src": 0
+          }
+        ],
+        96,
+        0
+      ],
+      "prior": null
+    },
+    {
+      "head": 12560,
+      "id": 256,
+      "machine": [
+        [
+          {
+            "dst": 0,
+            "next": [
+              1,
+              0
+            ],
+            "op": 2,
+            "src": 1
+          },
+          {
+            "dst": 2,
+            "next": [
+              2,
+              0
+            ],
+            "op": 1,
+            "src": 0
+          }
+        ],
+        96,
+        0
+      ],
+      "prior": null
+    },
+    {
+      "head": 18560,
+      "id": 856,
+      "machine": [
+        [
+          {
+            "dst": 1,
+            "next": [
+              3,
+              1
+            ],
+            "op": 0,
+            "src": 0
+          },
+          {
+            "dst": 2,
+            "next": [
+              2,
+              0
+            ],
+            "op": 3,
+            "src": 3
+          },
+          {
+            "dst": 1,
+            "next": [
+              0,
+              0
+            ],
+            "op": 3,
+            "src": 5
+          }
+        ],
+        96,
+        0
+      ],
+      "prior": null
+    },
+    {
+      "head": 18740,
+      "id": 874,
+      "machine": [
+        [
+          {
+            "dst": 1,
+            "next": [
+              3,
+              1
+            ],
+            "op": 0,
+            "src": 0
+          },
+          {
+            "dst": 2,
+            "next": [
+              2,
+              0
+            ],
+            "op": 2,
+            "src": 3
+          },
+          {
+            "dst": 1,
+            "next": [
+              0,
+              0
+            ],
+            "op": 3,
+            "src": 5
+          }
+        ],
+        96,
+        0
+      ],
+      "prior": null
+    },
+    {
+      "head": 18880,
+      "id": 888,
+      "machine": [
+        [
+          {
+            "dst": 2,
+            "next": [
+              1,
+              0
+            ],
+            "op": 1,
+            "src": 3
+          }
+        ],
+        96,
+        1
+      ],
+      "prior": null
+    },
+    {
+      "head": 19480,
+      "id": 948,
+      "machine": [
+        [
+          {
+            "dst": 2,
+            "next": [
+              1,
+              0
+            ],
+            "op": 1,
+            "src": 4
+          },
+          {
+            "dst": 2,
+            "next": [
+              2,
+              0
+            ],
+            "op": 2,
+            "src": 3
+          }
+        ],
+        96,
+        1
+      ],
+      "prior": null
+    },
+    {
+      "head": 43670,
+      "id": 3367,
+      "machine": [
+        [
+          {
+            "dst": 0,
+            "next": [
+              1,
+              0
+            ],
+            "op": 4,
+            "src": 0
+          },
+          {
+            "dst": 0,
+            "next": [
+              2,
+              0
+            ],
+            "op": 4,
+            "src": 1
+          },
+          {
+            "dst": 2,
+            "next": [
+              3,
+              0
+            ],
+            "op": 1,
+            "src": 0
+          }
+        ],
+        96,
+        0
+      ],
+      "prior": 159
+    },
+    {
+      "head": 49930,
+      "id": 3993,
+      "machine": [
+        [
+          {
+            "dst": 1,
+            "next": [
+              3,
+              1
+            ],
+            "op": 0,
+            "src": 0
+          },
+          {
+            "dst": 1,
+            "next": [
+              2,
+              0
+            ],
+            "op": 3,
+            "src": 5
+          },
+          {
+            "dst": 2,
+            "next": [
+              0,
+              0
+            ],
+            "op": 4,
+            "src": 0
+          }
+        ],
+        96,
+        1
+      ],
+      "prior": 179
+    },
+    {
+      "head": 177400,
+      "id": 16740,
+      "machine": [
+        [
+          {
+            "dst": 0,
+            "next": [
+              1,
+              0
+            ],
+            "op": 4,
+            "src": 0
+          },
+          {
+            "dst": 1,
+            "next": [
+              2,
+              0
+            ],
+            "op": 4,
+            "src": 0
+          },
+          {
+            "dst": 2,
+            "next": [
+              3,
+              0
+            ],
+            "op": 1,
+            "src": 1
+          }
+        ],
+        96,
+        0
+      ],
+      "prior": 856
+    }
+  ],
+  "caller_admitted": 415824,
+  "caller_generated": 2352564,
+  "census": [
+    {
+      "bank_audit_cumulative": 103721,
+      "distinct": 719,
+      "helpers": [
+        99,
+        140,
+        159,
+        179,
+        200,
+        248,
+        287,
+        330,
+        395,
+        426,
+        450,
+        474,
+        516,
+        541
+      ],
+      "last": false,
+      "stats": {
+        "candidates": 1304172,
+        "fitted": 1304172,
+        "graphs": 1960,
+        "total": 673986,
+        "visits": 150399496
+      }
+    },
+    {
+      "bank_audit_cumulative": 191545,
+      "distinct": 719,
+      "helpers": [
+        804,
+        840,
+        856,
+        874,
+        894,
+        940,
+        977,
+        1018,
+        1081,
+        1111,
+        1133,
+        1156,
+        1196,
+        1221
+      ],
+      "last": true,
+      "stats": {
+        "candidates": 1304172,
+        "fitted": 1304172,
+        "graphs": 1960,
+        "total": 673986,
+        "visits": 150399496
+      }
+    }
+  ],
+  "expansions": [
+    {
+      "audit": 476168,
+      "distinct": 843,
+      "id": 99,
+      "stats": {
+        "candidates": 415824,
+        "fitted": 415824,
+        "graphs": 0,
+        "total": 270866,
+        "visits": 211489631
+      }
+    },
+    {
+      "audit": 420173,
+      "distinct": 897,
+      "id": 140,
+      "stats": {
+        "candidates": 415824,
+        "fitted": 415824,
+        "graphs": 0,
+        "total": 256728,
+        "visits": 177529060
+      }
+    },
+    {
+      "audit": 275398,
+      "distinct": 563,
+      "id": 159,
+      "stats": {
+        "candidates": 415824,
+        "fitted": 415824,
+        "graphs": 0,
+        "total": 269800,
+        "visits": 192229714
+      }
+    },
+    {
+      "audit": 243107,
+      "distinct": 465,
+      "id": 179,
+      "stats": {
+        "candidates": 415824,
+        "fitted": 415824,
+        "graphs": 0,
+        "total": 273026,
+        "visits": 202901288
+      }
+    },
+    {
+      "audit": 499048,
+      "distinct": 902,
+      "id": 200,
+      "stats": {
+        "candidates": 415824,
+        "fitted": 415824,
+        "graphs": 0,
+        "total": 265968,
+        "visits": 232656546
+      }
+    },
+    {
+      "audit": 318104,
+      "distinct": 598,
+      "id": 248,
+      "stats": {
+        "candidates": 415824,
+        "fitted": 415824,
+        "graphs": 0,
+        "total": 274536,
+        "visits": 223516406
+      }
+    },
+    {
+      "audit": 508094,
+      "distinct": 1598,
+      "id": 287,
+      "stats": {
+        "candidates": 415824,
+        "fitted": 415824,
+        "graphs": 0,
+        "total": 293760,
+        "visits": 120900296
+      }
+    },
+    {
+      "audit": 549535,
+      "distinct": 1002,
+      "id": 330,
+      "stats": {
+        "candidates": 415824,
+        "fitted": 415824,
+        "graphs": 0,
+        "total": 274666,
+        "visits": 212176373
+      }
+    },
+    {
+      "audit": 483714,
+      "distinct": 988,
+      "id": 395,
+      "stats": {
+        "candidates": 415824,
+        "fitted": 415824,
+        "graphs": 0,
+        "total": 259116,
+        "visits": 185236694
+      }
+    },
+    {
+      "audit": 360860,
+      "distinct": 703,
+      "id": 426,
+      "stats": {
+        "candidates": 415824,
+        "fitted": 415824,
+        "graphs": 0,
+        "total": 275306,
+        "visits": 195271895
+      }
+    },
+    {
+      "audit": 313994,
+      "distinct": 635,
+      "id": 450,
+      "stats": {
+        "candidates": 415824,
+        "fitted": 415824,
+        "graphs": 0,
+        "total": 280690,
+        "visits": 207323175
+      }
+    },
+    {
+      "audit": 667561,
+      "distinct": 1188,
+      "id": 474,
+      "stats": {
+        "candidates": 415824,
+        "fitted": 415824,
+        "graphs": 0,
+        "total": 274560,
+        "visits": 222166020
+      }
+    },
+    {
+      "audit": 630612,
+      "distinct": 1921,
+      "id": 516,
+      "stats": {
+        "candidates": 415824,
+        "fitted": 415824,
+        "graphs": 0,
+        "total": 293732,
+        "visits": 122563741
+      }
+    },
+    {
+      "audit": 668151,
+      "distinct": 1107,
+      "id": 541,
+      "stats": {
+        "candidates": 415824,
+        "fitted": 415824,
+        "graphs": 0,
+        "total": 280684,
+        "visits": 226703155
+      }
+    },
+    {
+      "audit": 476168,
+      "distinct": 843,
+      "id": 804,
+      "stats": {
+        "candidates": 415824,
+        "fitted": 415824,
+        "graphs": 0,
+        "total": 270866,
+        "visits": 211489631
+      }
+    },
+    {
+      "audit": 420173,
+      "distinct": 897,
+      "id": 840,
+      "stats": {
+        "candidates": 415824,
+        "fitted": 415824,
+        "graphs": 0,
+        "total": 256728,
+        "visits": 177529060
+      }
+    },
+    {
+      "audit": 212705,
+      "distinct": 502,
+      "id": 856,
+      "stats": {
+        "candidates": 415824,
+        "fitted": 415824,
+        "graphs": 0,
+        "total": 261496,
+        "visits": 161496088
+      }
+    },
+    {
+      "audit": 183874,
+      "distinct": 410,
+      "id": 874,
+      "stats": {
+        "candidates": 415824,
+        "fitted": 415824,
+        "graphs": 0,
+        "total": 267036,
+        "visits": 177428858
+      }
+    },
+    {
+      "audit": 499048,
+      "distinct": 902,
+      "id": 894,
+      "stats": {
+        "candidates": 415824,
+        "fitted": 415824,
+        "graphs": 0,
+        "total": 265968,
+        "visits": 232656546
+      }
+    },
+    {
+      "audit": 318104,
+      "distinct": 598,
+      "id": 940,
+      "stats": {
+        "candidates": 415824,
+        "fitted": 415824,
+        "graphs": 0,
+        "total": 274536,
+        "visits": 223516406
+      }
+    },
+    {
+      "audit": 508094,
+      "distinct": 1598,
+      "id": 977,
+      "stats": {
+        "candidates": 415824,
+        "fitted": 415824,
+        "graphs": 0,
+        "total": 293760,
+        "visits": 120900296
+      }
+    },
+    {
+      "audit": 549535,
+      "distinct": 1002,
+      "id": 1018,
+      "stats": {
+        "candidates": 415824,
+        "fitted": 415824,
+        "graphs": 0,
+        "total": 274666,
+        "visits": 212176373
+      }
+    },
+    {
+      "audit": 483714,
+      "distinct": 988,
+      "id": 1081,
+      "stats": {
+        "candidates": 415824,
+        "fitted": 415824,
+        "graphs": 0,
+        "total": 259116,
+        "visits": 185236694
+      }
+    },
+    {
+      "audit": 265234,
+      "distinct": 593,
+      "id": 1111,
+      "stats": {
+        "candidates": 415824,
+        "fitted": 415824,
+        "graphs": 0,
+        "total": 267288,
+        "visits": 173149046
+      }
+    },
+    {
+      "audit": 221532,
+      "distinct": 535,
+      "id": 1133,
+      "stats": {
+        "candidates": 415824,
+        "fitted": 415824,
+        "graphs": 0,
+        "total": 274740,
+        "visits": 215517080
+      }
+    },
+    {
+      "audit": 667561,
+      "distinct": 1188,
+      "id": 1156,
+      "stats": {
+        "candidates": 415824,
+        "fitted": 415824,
+        "graphs": 0,
+        "total": 274560,
+        "visits": 222166020
+      }
+    },
+    {
+      "audit": 630612,
+      "distinct": 1921,
+      "id": 1196,
+      "stats": {
+        "candidates": 415824,
+        "fitted": 415824,
+        "graphs": 0,
+        "total": 293732,
+        "visits": 122563741
+      }
+    },
+    {
+      "audit": 668151,
+      "distinct": 1107,
+      "id": 1221,
+      "stats": {
+        "candidates": 415824,
+        "fitted": 415824,
+        "graphs": 0,
+        "total": 280684,
+        "visits": 226703155
+      }
+    }
+  ],
+  "modes": [
+    {
+      "direct_keys": 719,
+      "expanded_ids": 14129,
+      "full_keys": 8289,
+      "mode": "first",
+      "primitive_ids": 719,
+      "promoted": [
+        99,
+        140,
+        159,
+        179,
+        200,
+        248,
+        287,
+        330,
+        395,
+        426,
+        450,
+        474,
+        516,
+        541
+      ],
+      "steps": [
+        {
+          "available": [],
+          "direct": {
+            "bodies": [
+              256
+            ],
+            "callees": [],
+            "cost": 98,
+            "depth": 1,
+            "matches": 270,
+            "plan": {
+              "left": {
+                "id": 256,
+                "port": 0,
+                "visits": 98
+              },
+              "minus": false,
+              "right": null
+            },
+            "probes": 1439,
+            "root": 2,
+            "audit": {
+              "n": 100,
+              "correct": 100,
+              "refused": 0,
+              "visits": 200,
+              "calls": 0,
+              "cuts": [],
+              "first": [
+                14,
+                2,
+                []
+              ],
+              "state": "919f21016778006ee004b92b145e6000d72ed693696b7fa72ab794c7582473c9"
+            }
+          },
+          "expanded": {
+            "bodies": [
+              256
+            ],
+            "callees": [],
+            "cost": 98,
+            "depth": 1,
+            "matches": 2206,
+            "plan": {
+              "left": {
+                "id": 256,
+                "port": 0,
+                "visits": 98
+              },
+              "minus": false,
+              "right": null
+            },
+            "probes": 16579,
+            "root": 3,
+            "audit": {
+              "n": 100,
+              "correct": 100,
+              "refused": 0,
+              "visits": 200,
+              "calls": 0,
+              "cuts": [],
+              "first": [
+                14,
+                2,
+                []
+              ],
+              "state": "919f21016778006ee004b92b145e6000d72ed693696b7fa72ab794c7582473c9"
+            }
+          },
+          "primitive": {
+            "bodies": [
+              256
+            ],
+            "callees": [],
+            "cost": 98,
+            "depth": 1,
+            "matches": 1,
+            "plan": {
+              "left": {
+                "id": 256,
+                "port": 0,
+                "visits": 98
+              },
+              "minus": false,
+              "right": null
+            },
+            "probes": 1,
+            "root": 1,
+            "audit": {
+              "n": 100,
+              "correct": 100,
+              "refused": 0,
+              "visits": 200,
+              "calls": 0,
+              "cuts": [],
+              "first": [
+                14,
+                2,
+                []
+              ],
+              "state": "919f21016778006ee004b92b145e6000d72ed693696b7fa72ab794c7582473c9"
+            }
+          },
+          "reuse_probes": 1,
+          "selected": {
+            "bodies": [
+              256
+            ],
+            "callees": [],
+            "cost": 98,
+            "depth": 1,
+            "matches": 270,
+            "plan": {
+              "left": {
+                "id": 256,
+                "port": 0,
+                "visits": 98
+              },
+              "minus": false,
+              "right": null
+            },
+            "probes": 1439,
+            "root": 4,
+            "audit": {
+              "n": 100,
+              "correct": 100,
+              "refused": 0,
+              "visits": 200,
+              "calls": 0,
+              "cuts": [],
+              "first": [
+                14,
+                2,
+                []
+              ],
+              "state": "919f21016778006ee004b92b145e6000d72ed693696b7fa72ab794c7582473c9"
+            }
+          },
+          "stage": "direct",
+          "name": "sum"
+        },
+        {
+          "available": [
+            256
+          ],
+          "direct": {
+            "bodies": [
+              179
+            ],
+            "callees": [],
+            "cost": 490,
+            "depth": 1,
+            "matches": 25,
+            "plan": {
+              "left": {
+                "id": 179,
+                "port": 0,
+                "visits": 490
+              },
+              "minus": false,
+              "right": null
+            },
+            "probes": 1439,
+            "root": 6,
+            "audit": {
+              "n": 100,
+              "correct": 100,
+              "refused": 0,
+              "visits": 3550,
+              "calls": 0,
+              "cuts": [],
+              "first": [
+                49,
+                22,
+                []
+              ],
+              "state": "919f21016778006ee004b92b145e6000d72ed693696b7fa72ab794c7582473c9"
+            }
+          },
+          "expanded": {
+            "bodies": [
+              179
+            ],
+            "callees": [],
+            "cost": 490,
+            "depth": 1,
+            "matches": 1590,
+            "plan": {
+              "left": {
+                "id": 179,
+                "port": 0,
+                "visits": 490
+              },
+              "minus": false,
+              "right": null
+            },
+            "probes": 16579,
+            "root": 7,
+            "audit": {
+              "n": 100,
+              "correct": 100,
+              "refused": 0,
+              "visits": 3550,
+              "calls": 0,
+              "cuts": [],
+              "first": [
+                49,
+                22,
+                []
+              ],
+              "state": "919f21016778006ee004b92b145e6000d72ed693696b7fa72ab794c7582473c9"
+            }
+          },
+          "primitive": {
+            "bodies": [
+              179
+            ],
+            "callees": [],
+            "cost": 490,
+            "depth": 1,
+            "matches": 1,
+            "plan": {
+              "left": {
+                "id": 179,
+                "port": 0,
+                "visits": 490
+              },
+              "minus": false,
+              "right": null
+            },
+            "probes": 1,
+            "root": 5,
+            "audit": {
+              "n": 100,
+              "correct": 100,
+              "refused": 0,
+              "visits": 3550,
+              "calls": 0,
+              "cuts": [],
+              "first": [
+                49,
+                22,
+                []
+              ],
+              "state": "919f21016778006ee004b92b145e6000d72ed693696b7fa72ab794c7582473c9"
+            }
+          },
+          "reuse_probes": 7,
+          "selected": {
+            "bodies": [
+              179
+            ],
+            "callees": [],
+            "cost": 490,
+            "depth": 1,
+            "matches": 25,
+            "plan": {
+              "left": {
+                "id": 179,
+                "port": 0,
+                "visits": 490
+              },
+              "minus": false,
+              "right": null
+            },
+            "probes": 1439,
+            "root": 8,
+            "audit": {
+              "n": 100,
+              "correct": 100,
+              "refused": 0,
+              "visits": 3550,
+              "calls": 0,
+              "cuts": [],
+              "first": [
+                49,
+                22,
+                []
+              ],
+              "state": "919f21016778006ee004b92b145e6000d72ed693696b7fa72ab794c7582473c9"
+            }
+          },
+          "stage": "direct",
+          "name": "product"
+        },
+        {
+          "available": [
+            179,
+            256
+          ],
+          "direct": {
+            "matches": 0,
+            "probes": 1439,
+            "audit": null
+          },
+          "expanded": {
+            "bodies": [
+              179,
+              3993
+            ],
+            "callees": [
+              179
+            ],
+            "cost": 1960,
+            "depth": 2,
+            "matches": 5,
+            "plan": {
+              "left": {
+                "id": 3993,
+                "port": 0,
+                "visits": 1960
+              },
+              "minus": false,
+              "right": null
+            },
+            "probes": 16579,
+            "root": 9,
+            "audit": {
+              "n": 24,
+              "correct": 24,
+              "refused": 0,
+              "visits": 3594,
+              "calls": 204,
+              "cuts": [
+                [
+                  11790,
+                  24
+                ]
+              ],
+              "first": [
+                128,
+                71,
+                [
+                  [
+                    0,
+                    49930,
+                    11790,
+                    {
+                      "answer": 2,
+                      "args": [
+                        2,
+                        1
+                      ],
+                      "site": 2,
+                      "step": 2,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    0,
+                    49930,
+                    11790,
+                    {
+                      "answer": 4,
+                      "args": [
+                        2,
+                        2
+                      ],
+                      "site": 2,
+                      "step": 5,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    0,
+                    49930,
+                    11790,
+                    {
+                      "answer": 8,
+                      "args": [
+                        2,
+                        4
+                      ],
+                      "site": 2,
+                      "step": 8,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    0,
+                    49930,
+                    11790,
+                    {
+                      "answer": 16,
+                      "args": [
+                        2,
+                        8
+                      ],
+                      "site": 2,
+                      "step": 11,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    0,
+                    49930,
+                    11790,
+                    {
+                      "answer": 32,
+                      "args": [
+                        2,
+                        16
+                      ],
+                      "site": 2,
+                      "step": 14,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    0,
+                    49930,
+                    11790,
+                    {
+                      "answer": 64,
+                      "args": [
+                        2,
+                        32
+                      ],
+                      "site": 2,
+                      "step": 17,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    0,
+                    49930,
+                    11790,
+                    {
+                      "answer": 128,
+                      "args": [
+                        2,
+                        64
+                      ],
+                      "site": 2,
+                      "step": 20,
+                      "visits": 7
+                    }
+                  ]
+                ]
+              ],
+              "state": "919f21016778006ee004b92b145e6000d72ed693696b7fa72ab794c7582473c9"
+            }
+          },
+          "primitive": {
+            "matches": 0,
+            "probes": 1,
+            "audit": null
+          },
+          "reuse_probes": 13,
+          "selected": {
+            "bodies": [
+              179,
+              3993
+            ],
+            "callees": [
+              179
+            ],
+            "cost": 1960,
+            "depth": 2,
+            "matches": 5,
+            "plan": {
+              "left": {
+                "id": 3993,
+                "port": 0,
+                "visits": 1960
+              },
+              "minus": false,
+              "right": null
+            },
+            "probes": 16579,
+            "root": 10,
+            "audit": {
+              "n": 24,
+              "correct": 24,
+              "refused": 0,
+              "visits": 3594,
+              "calls": 204,
+              "cuts": [
+                [
+                  11790,
+                  24
+                ]
+              ],
+              "first": [
+                128,
+                71,
+                [
+                  [
+                    0,
+                    49930,
+                    11790,
+                    {
+                      "answer": 2,
+                      "args": [
+                        2,
+                        1
+                      ],
+                      "site": 2,
+                      "step": 2,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    0,
+                    49930,
+                    11790,
+                    {
+                      "answer": 4,
+                      "args": [
+                        2,
+                        2
+                      ],
+                      "site": 2,
+                      "step": 5,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    0,
+                    49930,
+                    11790,
+                    {
+                      "answer": 8,
+                      "args": [
+                        2,
+                        4
+                      ],
+                      "site": 2,
+                      "step": 8,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    0,
+                    49930,
+                    11790,
+                    {
+                      "answer": 16,
+                      "args": [
+                        2,
+                        8
+                      ],
+                      "site": 2,
+                      "step": 11,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    0,
+                    49930,
+                    11790,
+                    {
+                      "answer": 32,
+                      "args": [
+                        2,
+                        16
+                      ],
+                      "site": 2,
+                      "step": 14,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    0,
+                    49930,
+                    11790,
+                    {
+                      "answer": 64,
+                      "args": [
+                        2,
+                        32
+                      ],
+                      "site": 2,
+                      "step": 17,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    0,
+                    49930,
+                    11790,
+                    {
+                      "answer": 128,
+                      "args": [
+                        2,
+                        64
+                      ],
+                      "site": 2,
+                      "step": 20,
+                      "visits": 7
+                    }
+                  ]
+                ]
+              ],
+              "state": "919f21016778006ee004b92b145e6000d72ed693696b7fa72ab794c7582473c9"
+            }
+          },
+          "stage": "expand",
+          "name": "power"
+        },
+        {
+          "available": [
+            179,
+            256,
+            3993
+          ],
+          "direct": {
+            "matches": 0,
+            "probes": 1439,
+            "audit": null
+          },
+          "expanded": {
+            "bodies": [
+              159,
+              3367
+            ],
+            "callees": [
+              159
+            ],
+            "cost": 1127,
+            "depth": 2,
+            "matches": 154,
+            "plan": {
+              "left": {
+                "id": 3367,
+                "port": 0,
+                "visits": 1127
+              },
+              "minus": false,
+              "right": null
+            },
+            "probes": 16579,
+            "root": 11,
+            "audit": {
+              "n": 100,
+              "correct": 100,
+              "refused": 0,
+              "visits": 7400,
+              "calls": 200,
+              "cuts": [
+                [
+                  11590,
+                  100
+                ]
+              ],
+              "first": [
+                343,
+                47,
+                [
+                  [
+                    0,
+                    43670,
+                    11590,
+                    {
+                      "answer": -49,
+                      "args": [
+                        7,
+                        7
+                      ],
+                      "site": 0,
+                      "step": 0,
+                      "visits": 22
+                    }
+                  ],
+                  [
+                    0,
+                    43670,
+                    11590,
+                    {
+                      "answer": 343,
+                      "args": [
+                        7,
+                        -49
+                      ],
+                      "site": 1,
+                      "step": 1,
+                      "visits": 22
+                    }
+                  ]
+                ]
+              ],
+              "state": "919f21016778006ee004b92b145e6000d72ed693696b7fa72ab794c7582473c9"
+            }
+          },
+          "primitive": {
+            "matches": 0,
+            "probes": 1,
+            "audit": null
+          },
+          "reuse_probes": 21,
+          "selected": {
+            "bodies": [
+              159,
+              3367
+            ],
+            "callees": [
+              159
+            ],
+            "cost": 1127,
+            "depth": 2,
+            "matches": 154,
+            "plan": {
+              "left": {
+                "id": 3367,
+                "port": 0,
+                "visits": 1127
+              },
+              "minus": false,
+              "right": null
+            },
+            "probes": 16579,
+            "root": 12,
+            "audit": {
+              "n": 100,
+              "correct": 100,
+              "refused": 0,
+              "visits": 7400,
+              "calls": 200,
+              "cuts": [
+                [
+                  11590,
+                  100
+                ]
+              ],
+              "first": [
+                343,
+                47,
+                [
+                  [
+                    0,
+                    43670,
+                    11590,
+                    {
+                      "answer": -49,
+                      "args": [
+                        7,
+                        7
+                      ],
+                      "site": 0,
+                      "step": 0,
+                      "visits": 22
+                    }
+                  ],
+                  [
+                    0,
+                    43670,
+                    11590,
+                    {
+                      "answer": 343,
+                      "args": [
+                        7,
+                        -49
+                      ],
+                      "site": 1,
+                      "step": 1,
+                      "visits": 22
+                    }
+                  ]
+                ]
+              ],
+              "state": "919f21016778006ee004b92b145e6000d72ed693696b7fa72ab794c7582473c9"
+            }
+          },
+          "stage": "expand",
+          "name": "square_times"
+        },
+        {
+          "available": [
+            159,
+            179,
+            256,
+            3367,
+            3993
+          ],
+          "direct": {
+            "bodies": [
+              179,
+              193
+            ],
+            "callees": [],
+            "cost": 588,
+            "depth": 2,
+            "matches": 16,
+            "plan": {
+              "left": {
+                "id": 179,
+                "port": 2,
+                "visits": 490
+              },
+              "minus": false,
+              "right": {
+                "id": 193,
+                "port": 1,
+                "visits": 49
+              }
+            },
+            "probes": 1439,
+            "root": 13,
+            "audit": {
+              "n": 100,
+              "correct": 100,
+              "refused": 0,
+              "visits": 3750,
+              "calls": 0,
+              "cuts": [],
+              "first": [
+                56,
+                24,
+                []
+              ],
+              "state": "919f21016778006ee004b92b145e6000d72ed693696b7fa72ab794c7582473c9"
+            }
+          },
+          "expanded": {
+            "bodies": [
+              179,
+              193
+            ],
+            "callees": [],
+            "cost": 588,
+            "depth": 2,
+            "matches": 514,
+            "plan": {
+              "left": {
+                "id": 179,
+                "port": 2,
+                "visits": 490
+              },
+              "minus": false,
+              "right": {
+                "id": 193,
+                "port": 1,
+                "visits": 49
+              }
+            },
+            "probes": 16579,
+            "root": 14,
+            "audit": {
+              "n": 100,
+              "correct": 100,
+              "refused": 0,
+              "visits": 3750,
+              "calls": 0,
+              "cuts": [],
+              "first": [
+                56,
+                24,
+                []
+              ],
+              "state": "919f21016778006ee004b92b145e6000d72ed693696b7fa72ab794c7582473c9"
+            }
+          },
+          "primitive": {
+            "matches": 0,
+            "probes": 1,
+            "audit": null
+          },
+          "reuse_probes": 35,
+          "selected": {
+            "bodies": [
+              179,
+              193
+            ],
+            "callees": [],
+            "cost": 588,
+            "depth": 2,
+            "matches": 16,
+            "plan": {
+              "left": {
+                "id": 179,
+                "port": 2,
+                "visits": 490
+              },
+              "minus": false,
+              "right": {
+                "id": 193,
+                "port": 1,
+                "visits": 49
+              }
+            },
+            "probes": 1439,
+            "root": 15,
+            "audit": {
+              "n": 100,
+              "correct": 100,
+              "refused": 0,
+              "visits": 3750,
+              "calls": 0,
+              "cuts": [],
+              "first": [
+                56,
+                24,
+                []
+              ],
+              "state": "919f21016778006ee004b92b145e6000d72ed693696b7fa72ab794c7582473c9"
+            }
+          },
+          "stage": "direct",
+          "name": "square_plus"
+        },
+        {
+          "available": [
+            159,
+            179,
+            193,
+            256,
+            3367,
+            3993
+          ],
+          "direct": {
+            "matches": 0,
+            "probes": 1439,
+            "audit": null
+          },
+          "expanded": {
+            "bodies": [
+              159,
+              179,
+              3367
+            ],
+            "callees": [
+              159
+            ],
+            "cost": 1666,
+            "depth": 3,
+            "matches": 44,
+            "plan": {
+              "left": {
+                "id": 179,
+                "port": 0,
+                "visits": 490
+              },
+              "minus": false,
+              "right": {
+                "id": 3367,
+                "port": 2,
+                "visits": 1127
+              }
+            },
+            "probes": 16579,
+            "root": 16,
+            "audit": {
+              "n": 100,
+              "correct": 100,
+              "refused": 0,
+              "visits": 11050,
+              "calls": 200,
+              "cuts": [
+                [
+                  11590,
+                  100
+                ]
+              ],
+              "first": [
+                392,
+                70,
+                [
+                  [
+                    1,
+                    43670,
+                    11590,
+                    {
+                      "answer": -49,
+                      "args": [
+                        7,
+                        7
+                      ],
+                      "site": 0,
+                      "step": 0,
+                      "visits": 22
+                    }
+                  ],
+                  [
+                    1,
+                    43670,
+                    11590,
+                    {
+                      "answer": 343,
+                      "args": [
+                        7,
+                        -49
+                      ],
+                      "site": 1,
+                      "step": 1,
+                      "visits": 22
+                    }
+                  ]
+                ]
+              ],
+              "state": "919f21016778006ee004b92b145e6000d72ed693696b7fa72ab794c7582473c9"
+            }
+          },
+          "primitive": {
+            "matches": 0,
+            "probes": 1,
+            "audit": null
+          },
+          "reuse_probes": 39,
+          "selected": {
+            "bodies": [
+              159,
+              179,
+              3367
+            ],
+            "callees": [
+              159
+            ],
+            "cost": 1666,
+            "depth": 3,
+            "matches": 3,
+            "plan": {
+              "left": {
+                "id": 179,
+                "port": 0,
+                "visits": 490
+              },
+              "minus": false,
+              "right": {
+                "id": 3367,
+                "port": 2,
+                "visits": 1127
+              }
+            },
+            "probes": 39,
+            "root": 17,
+            "audit": {
+              "n": 100,
+              "correct": 100,
+              "refused": 0,
+              "visits": 11050,
+              "calls": 200,
+              "cuts": [
+                [
+                  11590,
+                  100
+                ]
+              ],
+              "first": [
+                392,
+                70,
+                [
+                  [
+                    1,
+                    43670,
+                    11590,
+                    {
+                      "answer": -49,
+                      "args": [
+                        7,
+                        7
+                      ],
+                      "site": 0,
+                      "step": 0,
+                      "visits": 22
+                    }
+                  ],
+                  [
+                    1,
+                    43670,
+                    11590,
+                    {
+                      "answer": 343,
+                      "args": [
+                        7,
+                        -49
+                      ],
+                      "site": 1,
+                      "step": 1,
+                      "visits": 22
+                    }
+                  ]
+                ]
+              ],
+              "state": "919f21016778006ee004b92b145e6000d72ed693696b7fa72ab794c7582473c9"
+            }
+          },
+          "stage": "reuse",
+          "name": "factor"
+        },
+        {
+          "available": [
+            159,
+            179,
+            193,
+            256,
+            3367,
+            3993
+          ],
+          "direct": {
+            "matches": 0,
+            "probes": 1439,
+            "audit": null
+          },
+          "expanded": {
+            "bodies": [
+              159,
+              3367
+            ],
+            "callees": [
+              159
+            ],
+            "cost": 2303,
+            "depth": 3,
+            "matches": 6,
+            "plan": {
+              "left": {
+                "id": 3367,
+                "port": 2,
+                "visits": 1127
+              },
+              "minus": false,
+              "right": {
+                "id": 3367,
+                "port": 3,
+                "visits": 1127
+              }
+            },
+            "probes": 16579,
+            "root": 18,
+            "audit": {
+              "n": 100,
+              "correct": 100,
+              "refused": 0,
+              "visits": 14900,
+              "calls": 400,
+              "cuts": [
+                [
+                  11590,
+                  100
+                ]
+              ],
+              "first": [
+                686,
+                95,
+                [
+                  [
+                    0,
+                    43670,
+                    11590,
+                    {
+                      "answer": -49,
+                      "args": [
+                        7,
+                        7
+                      ],
+                      "site": 0,
+                      "step": 0,
+                      "visits": 22
+                    }
+                  ],
+                  [
+                    0,
+                    43670,
+                    11590,
+                    {
+                      "answer": 343,
+                      "args": [
+                        7,
+                        -49
+                      ],
+                      "site": 1,
+                      "step": 1,
+                      "visits": 22
+                    }
+                  ],
+                  [
+                    1,
+                    43670,
+                    11590,
+                    {
+                      "answer": -49,
+                      "args": [
+                        7,
+                        7
+                      ],
+                      "site": 0,
+                      "step": 0,
+                      "visits": 22
+                    }
+                  ],
+                  [
+                    1,
+                    43670,
+                    11590,
+                    {
+                      "answer": 343,
+                      "args": [
+                        7,
+                        -49
+                      ],
+                      "site": 1,
+                      "step": 1,
+                      "visits": 22
+                    }
+                  ]
+                ]
+              ],
+              "state": "919f21016778006ee004b92b145e6000d72ed693696b7fa72ab794c7582473c9"
+            }
+          },
+          "primitive": {
+            "matches": 0,
+            "probes": 1,
+            "audit": null
+          },
+          "reuse_probes": 39,
+          "selected": {
+            "bodies": [
+              159,
+              3367
+            ],
+            "callees": [
+              159
+            ],
+            "cost": 2303,
+            "depth": 3,
+            "matches": 2,
+            "plan": {
+              "left": {
+                "id": 3367,
+                "port": 2,
+                "visits": 1127
+              },
+              "minus": false,
+              "right": {
+                "id": 3367,
+                "port": 3,
+                "visits": 1127
+              }
+            },
+            "probes": 39,
+            "root": 19,
+            "audit": {
+              "n": 100,
+              "correct": 100,
+              "refused": 0,
+              "visits": 14900,
+              "calls": 400,
+              "cuts": [
+                [
+                  11590,
+                  100
+                ]
+              ],
+              "first": [
+                686,
+                95,
+                [
+                  [
+                    0,
+                    43670,
+                    11590,
+                    {
+                      "answer": -49,
+                      "args": [
+                        7,
+                        7
+                      ],
+                      "site": 0,
+                      "step": 0,
+                      "visits": 22
+                    }
+                  ],
+                  [
+                    0,
+                    43670,
+                    11590,
+                    {
+                      "answer": 343,
+                      "args": [
+                        7,
+                        -49
+                      ],
+                      "site": 1,
+                      "step": 1,
+                      "visits": 22
+                    }
+                  ],
+                  [
+                    1,
+                    43670,
+                    11590,
+                    {
+                      "answer": -49,
+                      "args": [
+                        7,
+                        7
+                      ],
+                      "site": 0,
+                      "step": 0,
+                      "visits": 22
+                    }
+                  ],
+                  [
+                    1,
+                    43670,
+                    11590,
+                    {
+                      "answer": 343,
+                      "args": [
+                        7,
+                        -49
+                      ],
+                      "site": 1,
+                      "step": 1,
+                      "visits": 22
+                    }
+                  ]
+                ]
+              ],
+              "state": "919f21016778006ee004b92b145e6000d72ed693696b7fa72ab794c7582473c9"
+            }
+          },
+          "stage": "reuse",
+          "name": "cubes"
+        },
+        {
+          "available": [
+            159,
+            179,
+            193,
+            256,
+            3367,
+            3993
+          ],
+          "direct": {
+            "matches": 0,
+            "probes": 1439,
+            "audit": null
+          },
+          "expanded": {
+            "bodies": [
+              179,
+              3993
+            ],
+            "callees": [
+              179
+            ],
+            "cost": 3969,
+            "depth": 3,
+            "matches": 2,
+            "plan": {
+              "left": {
+                "id": 3993,
+                "port": 0,
+                "visits": 1960
+              },
+              "minus": false,
+              "right": {
+                "id": 3993,
+                "port": 1,
+                "visits": 1960
+              }
+            },
+            "probes": 16579,
+            "root": 20,
+            "audit": {
+              "n": 24,
+              "correct": 24,
+              "refused": 0,
+              "visits": 6828,
+              "calls": 312,
+              "cuts": [
+                [
+                  11790,
+                  24
+                ]
+              ],
+              "first": [
+                177,
+                123,
+                [
+                  [
+                    0,
+                    49930,
+                    11790,
+                    {
+                      "answer": 2,
+                      "args": [
+                        2,
+                        1
+                      ],
+                      "site": 2,
+                      "step": 2,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    0,
+                    49930,
+                    11790,
+                    {
+                      "answer": 4,
+                      "args": [
+                        2,
+                        2
+                      ],
+                      "site": 2,
+                      "step": 5,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    0,
+                    49930,
+                    11790,
+                    {
+                      "answer": 8,
+                      "args": [
+                        2,
+                        4
+                      ],
+                      "site": 2,
+                      "step": 8,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    0,
+                    49930,
+                    11790,
+                    {
+                      "answer": 16,
+                      "args": [
+                        2,
+                        8
+                      ],
+                      "site": 2,
+                      "step": 11,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    0,
+                    49930,
+                    11790,
+                    {
+                      "answer": 32,
+                      "args": [
+                        2,
+                        16
+                      ],
+                      "site": 2,
+                      "step": 14,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    0,
+                    49930,
+                    11790,
+                    {
+                      "answer": 64,
+                      "args": [
+                        2,
+                        32
+                      ],
+                      "site": 2,
+                      "step": 17,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    0,
+                    49930,
+                    11790,
+                    {
+                      "answer": 128,
+                      "args": [
+                        2,
+                        64
+                      ],
+                      "site": 2,
+                      "step": 20,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    1,
+                    49930,
+                    11790,
+                    {
+                      "answer": 7,
+                      "args": [
+                        7,
+                        1
+                      ],
+                      "site": 2,
+                      "step": 2,
+                      "visits": 22
+                    }
+                  ],
+                  [
+                    1,
+                    49930,
+                    11790,
+                    {
+                      "answer": 49,
+                      "args": [
+                        7,
+                        7
+                      ],
+                      "site": 2,
+                      "step": 5,
+                      "visits": 22
+                    }
+                  ]
+                ]
+              ],
+              "state": "919f21016778006ee004b92b145e6000d72ed693696b7fa72ab794c7582473c9"
+            }
+          },
+          "primitive": {
+            "matches": 0,
+            "probes": 1,
+            "audit": null
+          },
+          "reuse_probes": 39,
+          "selected": {
+            "bodies": [
+              179,
+              3993
+            ],
+            "callees": [
+              179
+            ],
+            "cost": 3969,
+            "depth": 3,
+            "matches": 2,
+            "plan": {
+              "left": {
+                "id": 3993,
+                "port": 0,
+                "visits": 1960
+              },
+              "minus": false,
+              "right": {
+                "id": 3993,
+                "port": 1,
+                "visits": 1960
+              }
+            },
+            "probes": 39,
+            "root": 21,
+            "audit": {
+              "n": 24,
+              "correct": 24,
+              "refused": 0,
+              "visits": 6828,
+              "calls": 312,
+              "cuts": [
+                [
+                  11790,
+                  24
+                ]
+              ],
+              "first": [
+                177,
+                123,
+                [
+                  [
+                    0,
+                    49930,
+                    11790,
+                    {
+                      "answer": 2,
+                      "args": [
+                        2,
+                        1
+                      ],
+                      "site": 2,
+                      "step": 2,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    0,
+                    49930,
+                    11790,
+                    {
+                      "answer": 4,
+                      "args": [
+                        2,
+                        2
+                      ],
+                      "site": 2,
+                      "step": 5,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    0,
+                    49930,
+                    11790,
+                    {
+                      "answer": 8,
+                      "args": [
+                        2,
+                        4
+                      ],
+                      "site": 2,
+                      "step": 8,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    0,
+                    49930,
+                    11790,
+                    {
+                      "answer": 16,
+                      "args": [
+                        2,
+                        8
+                      ],
+                      "site": 2,
+                      "step": 11,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    0,
+                    49930,
+                    11790,
+                    {
+                      "answer": 32,
+                      "args": [
+                        2,
+                        16
+                      ],
+                      "site": 2,
+                      "step": 14,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    0,
+                    49930,
+                    11790,
+                    {
+                      "answer": 64,
+                      "args": [
+                        2,
+                        32
+                      ],
+                      "site": 2,
+                      "step": 17,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    0,
+                    49930,
+                    11790,
+                    {
+                      "answer": 128,
+                      "args": [
+                        2,
+                        64
+                      ],
+                      "site": 2,
+                      "step": 20,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    1,
+                    49930,
+                    11790,
+                    {
+                      "answer": 7,
+                      "args": [
+                        7,
+                        1
+                      ],
+                      "site": 2,
+                      "step": 2,
+                      "visits": 22
+                    }
+                  ],
+                  [
+                    1,
+                    49930,
+                    11790,
+                    {
+                      "answer": 49,
+                      "args": [
+                        7,
+                        7
+                      ],
+                      "site": 2,
+                      "step": 5,
+                      "visits": 22
+                    }
+                  ]
+                ]
+              ],
+              "state": "919f21016778006ee004b92b145e6000d72ed693696b7fa72ab794c7582473c9"
+            }
+          },
+          "stage": "reuse",
+          "name": "paired_powers"
+        },
+        {
+          "available": [
+            159,
+            179,
+            193,
+            256,
+            3367,
+            3993
+          ],
+          "direct": {
+            "matches": 0,
+            "probes": 1439,
+            "audit": null
+          },
+          "expanded": {
+            "bodies": [
+              179,
+              3993
+            ],
+            "callees": [
+              179
+            ],
+            "cost": 2499,
+            "depth": 3,
+            "matches": 3,
+            "plan": {
+              "left": {
+                "id": 179,
+                "port": 0,
+                "visits": 490
+              },
+              "minus": false,
+              "right": {
+                "id": 3993,
+                "port": 0,
+                "visits": 1960
+              }
+            },
+            "probes": 16579,
+            "root": 22,
+            "audit": {
+              "n": 24,
+              "correct": 24,
+              "refused": 0,
+              "visits": 3966,
+              "calls": 204,
+              "cuts": [
+                [
+                  11790,
+                  24
+                ]
+              ],
+              "first": [
+                142,
+                79,
+                [
+                  [
+                    1,
+                    49930,
+                    11790,
+                    {
+                      "answer": 2,
+                      "args": [
+                        2,
+                        1
+                      ],
+                      "site": 2,
+                      "step": 2,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    1,
+                    49930,
+                    11790,
+                    {
+                      "answer": 4,
+                      "args": [
+                        2,
+                        2
+                      ],
+                      "site": 2,
+                      "step": 5,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    1,
+                    49930,
+                    11790,
+                    {
+                      "answer": 8,
+                      "args": [
+                        2,
+                        4
+                      ],
+                      "site": 2,
+                      "step": 8,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    1,
+                    49930,
+                    11790,
+                    {
+                      "answer": 16,
+                      "args": [
+                        2,
+                        8
+                      ],
+                      "site": 2,
+                      "step": 11,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    1,
+                    49930,
+                    11790,
+                    {
+                      "answer": 32,
+                      "args": [
+                        2,
+                        16
+                      ],
+                      "site": 2,
+                      "step": 14,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    1,
+                    49930,
+                    11790,
+                    {
+                      "answer": 64,
+                      "args": [
+                        2,
+                        32
+                      ],
+                      "site": 2,
+                      "step": 17,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    1,
+                    49930,
+                    11790,
+                    {
+                      "answer": 128,
+                      "args": [
+                        2,
+                        64
+                      ],
+                      "site": 2,
+                      "step": 20,
+                      "visits": 7
+                    }
+                  ]
+                ]
+              ],
+              "state": "919f21016778006ee004b92b145e6000d72ed693696b7fa72ab794c7582473c9"
+            }
+          },
+          "primitive": {
+            "matches": 0,
+            "probes": 1,
+            "audit": null
+          },
+          "reuse_probes": 39,
+          "selected": {
+            "bodies": [
+              179,
+              3993
+            ],
+            "callees": [
+              179
+            ],
+            "cost": 2499,
+            "depth": 3,
+            "matches": 3,
+            "plan": {
+              "left": {
+                "id": 179,
+                "port": 0,
+                "visits": 490
+              },
+              "minus": false,
+              "right": {
+                "id": 3993,
+                "port": 0,
+                "visits": 1960
+              }
+            },
+            "probes": 39,
+            "root": 23,
+            "audit": {
+              "n": 24,
+              "correct": 24,
+              "refused": 0,
+              "visits": 3966,
+              "calls": 204,
+              "cuts": [
+                [
+                  11790,
+                  24
+                ]
+              ],
+              "first": [
+                142,
+                79,
+                [
+                  [
+                    1,
+                    49930,
+                    11790,
+                    {
+                      "answer": 2,
+                      "args": [
+                        2,
+                        1
+                      ],
+                      "site": 2,
+                      "step": 2,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    1,
+                    49930,
+                    11790,
+                    {
+                      "answer": 4,
+                      "args": [
+                        2,
+                        2
+                      ],
+                      "site": 2,
+                      "step": 5,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    1,
+                    49930,
+                    11790,
+                    {
+                      "answer": 8,
+                      "args": [
+                        2,
+                        4
+                      ],
+                      "site": 2,
+                      "step": 8,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    1,
+                    49930,
+                    11790,
+                    {
+                      "answer": 16,
+                      "args": [
+                        2,
+                        8
+                      ],
+                      "site": 2,
+                      "step": 11,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    1,
+                    49930,
+                    11790,
+                    {
+                      "answer": 32,
+                      "args": [
+                        2,
+                        16
+                      ],
+                      "site": 2,
+                      "step": 14,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    1,
+                    49930,
+                    11790,
+                    {
+                      "answer": 64,
+                      "args": [
+                        2,
+                        32
+                      ],
+                      "site": 2,
+                      "step": 17,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    1,
+                    49930,
+                    11790,
+                    {
+                      "answer": 128,
+                      "args": [
+                        2,
+                        64
+                      ],
+                      "site": 2,
+                      "step": 20,
+                      "visits": 7
+                    }
+                  ]
+                ]
+              ],
+              "state": "919f21016778006ee004b92b145e6000d72ed693696b7fa72ab794c7582473c9"
+            }
+          },
+          "stage": "reuse",
+          "name": "mixed"
+        },
+        {
+          "available": [
+            159,
+            179,
+            193,
+            256,
+            3367,
+            3993
+          ],
+          "direct": {
+            "matches": 0,
+            "probes": 1439,
+            "audit": null
+          },
+          "expanded": {
+            "bodies": [
+              159,
+              3367
+            ],
+            "callees": [
+              159
+            ],
+            "cost": 1127,
+            "depth": 2,
+            "matches": 154,
+            "plan": {
+              "left": {
+                "id": 3367,
+                "port": 1,
+                "visits": 1127
+              },
+              "minus": false,
+              "right": null
+            },
+            "probes": 16579,
+            "root": 24,
+            "audit": {
+              "n": 100,
+              "correct": 100,
+              "refused": 0,
+              "visits": 7400,
+              "calls": 200,
+              "cuts": [
+                [
+                  11590,
+                  100
+                ]
+              ],
+              "first": [
+                343,
+                47,
+                [
+                  [
+                    0,
+                    43670,
+                    11590,
+                    {
+                      "answer": -49,
+                      "args": [
+                        7,
+                        7
+                      ],
+                      "site": 0,
+                      "step": 0,
+                      "visits": 22
+                    }
+                  ],
+                  [
+                    0,
+                    43670,
+                    11590,
+                    {
+                      "answer": 343,
+                      "args": [
+                        7,
+                        -49
+                      ],
+                      "site": 1,
+                      "step": 1,
+                      "visits": 22
+                    }
+                  ]
+                ]
+              ],
+              "state": "919f21016778006ee004b92b145e6000d72ed693696b7fa72ab794c7582473c9"
+            }
+          },
+          "primitive": {
+            "matches": 0,
+            "probes": 1,
+            "audit": null
+          },
+          "reuse_probes": 39,
+          "selected": {
+            "bodies": [
+              159,
+              3367
+            ],
+            "callees": [
+              159
+            ],
+            "cost": 1127,
+            "depth": 2,
+            "matches": 1,
+            "plan": {
+              "left": {
+                "id": 3367,
+                "port": 1,
+                "visits": 1127
+              },
+              "minus": false,
+              "right": null
+            },
+            "probes": 39,
+            "root": 25,
+            "audit": {
+              "n": 100,
+              "correct": 100,
+              "refused": 0,
+              "visits": 7400,
+              "calls": 200,
+              "cuts": [
+                [
+                  11590,
+                  100
+                ]
+              ],
+              "first": [
+                343,
+                47,
+                [
+                  [
+                    0,
+                    43670,
+                    11590,
+                    {
+                      "answer": -49,
+                      "args": [
+                        7,
+                        7
+                      ],
+                      "site": 0,
+                      "step": 0,
+                      "visits": 22
+                    }
+                  ],
+                  [
+                    0,
+                    43670,
+                    11590,
+                    {
+                      "answer": 343,
+                      "args": [
+                        7,
+                        -49
+                      ],
+                      "site": 1,
+                      "step": 1,
+                      "visits": 22
+                    }
+                  ]
+                ]
+              ],
+              "state": "919f21016778006ee004b92b145e6000d72ed693696b7fa72ab794c7582473c9"
+            }
+          },
+          "stage": "reuse",
+          "name": "reverse_product"
+        },
+        {
+          "available": [
+            159,
+            179,
+            193,
+            256,
+            3367,
+            3993
+          ],
+          "direct": {
+            "matches": 0,
+            "probes": 1439,
+            "audit": null
+          },
+          "expanded": {
+            "bodies": [
+              159,
+              179,
+              3367,
+              3993
+            ],
+            "callees": [
+              159,
+              179
+            ],
+            "cost": 3136,
+            "depth": 3,
+            "matches": 3,
+            "plan": {
+              "left": {
+                "id": 3367,
+                "port": 0,
+                "visits": 1127
+              },
+              "minus": false,
+              "right": {
+                "id": 3993,
+                "port": 0,
+                "visits": 1960
+              }
+            },
+            "probes": 16579,
+            "root": 26,
+            "audit": {
+              "n": 24,
+              "correct": 24,
+              "refused": 0,
+              "visits": 4674,
+              "calls": 252,
+              "cuts": [
+                [
+                  11590,
+                  24
+                ],
+                [
+                  11790,
+                  24
+                ]
+              ],
+              "first": [
+                156,
+                104,
+                [
+                  [
+                    0,
+                    43670,
+                    11590,
+                    {
+                      "answer": -4,
+                      "args": [
+                        2,
+                        2
+                      ],
+                      "site": 0,
+                      "step": 0,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    0,
+                    43670,
+                    11590,
+                    {
+                      "answer": 28,
+                      "args": [
+                        7,
+                        -4
+                      ],
+                      "site": 1,
+                      "step": 1,
+                      "visits": 22
+                    }
+                  ],
+                  [
+                    1,
+                    49930,
+                    11790,
+                    {
+                      "answer": 2,
+                      "args": [
+                        2,
+                        1
+                      ],
+                      "site": 2,
+                      "step": 2,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    1,
+                    49930,
+                    11790,
+                    {
+                      "answer": 4,
+                      "args": [
+                        2,
+                        2
+                      ],
+                      "site": 2,
+                      "step": 5,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    1,
+                    49930,
+                    11790,
+                    {
+                      "answer": 8,
+                      "args": [
+                        2,
+                        4
+                      ],
+                      "site": 2,
+                      "step": 8,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    1,
+                    49930,
+                    11790,
+                    {
+                      "answer": 16,
+                      "args": [
+                        2,
+                        8
+                      ],
+                      "site": 2,
+                      "step": 11,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    1,
+                    49930,
+                    11790,
+                    {
+                      "answer": 32,
+                      "args": [
+                        2,
+                        16
+                      ],
+                      "site": 2,
+                      "step": 14,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    1,
+                    49930,
+                    11790,
+                    {
+                      "answer": 64,
+                      "args": [
+                        2,
+                        32
+                      ],
+                      "site": 2,
+                      "step": 17,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    1,
+                    49930,
+                    11790,
+                    {
+                      "answer": 128,
+                      "args": [
+                        2,
+                        64
+                      ],
+                      "site": 2,
+                      "step": 20,
+                      "visits": 7
+                    }
+                  ]
+                ]
+              ],
+              "state": "919f21016778006ee004b92b145e6000d72ed693696b7fa72ab794c7582473c9"
+            }
+          },
+          "primitive": {
+            "matches": 0,
+            "probes": 1,
+            "audit": null
+          },
+          "reuse_probes": 39,
+          "selected": {
+            "bodies": [
+              159,
+              179,
+              3367,
+              3993
+            ],
+            "callees": [
+              159,
+              179
+            ],
+            "cost": 3136,
+            "depth": 3,
+            "matches": 2,
+            "plan": {
+              "left": {
+                "id": 3367,
+                "port": 0,
+                "visits": 1127
+              },
+              "minus": false,
+              "right": {
+                "id": 3993,
+                "port": 0,
+                "visits": 1960
+              }
+            },
+            "probes": 39,
+            "root": 27,
+            "audit": {
+              "n": 24,
+              "correct": 24,
+              "refused": 0,
+              "visits": 4674,
+              "calls": 252,
+              "cuts": [
+                [
+                  11590,
+                  24
+                ],
+                [
+                  11790,
+                  24
+                ]
+              ],
+              "first": [
+                156,
+                104,
+                [
+                  [
+                    0,
+                    43670,
+                    11590,
+                    {
+                      "answer": -4,
+                      "args": [
+                        2,
+                        2
+                      ],
+                      "site": 0,
+                      "step": 0,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    0,
+                    43670,
+                    11590,
+                    {
+                      "answer": 28,
+                      "args": [
+                        7,
+                        -4
+                      ],
+                      "site": 1,
+                      "step": 1,
+                      "visits": 22
+                    }
+                  ],
+                  [
+                    1,
+                    49930,
+                    11790,
+                    {
+                      "answer": 2,
+                      "args": [
+                        2,
+                        1
+                      ],
+                      "site": 2,
+                      "step": 2,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    1,
+                    49930,
+                    11790,
+                    {
+                      "answer": 4,
+                      "args": [
+                        2,
+                        2
+                      ],
+                      "site": 2,
+                      "step": 5,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    1,
+                    49930,
+                    11790,
+                    {
+                      "answer": 8,
+                      "args": [
+                        2,
+                        4
+                      ],
+                      "site": 2,
+                      "step": 8,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    1,
+                    49930,
+                    11790,
+                    {
+                      "answer": 16,
+                      "args": [
+                        2,
+                        8
+                      ],
+                      "site": 2,
+                      "step": 11,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    1,
+                    49930,
+                    11790,
+                    {
+                      "answer": 32,
+                      "args": [
+                        2,
+                        16
+                      ],
+                      "site": 2,
+                      "step": 14,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    1,
+                    49930,
+                    11790,
+                    {
+                      "answer": 64,
+                      "args": [
+                        2,
+                        32
+                      ],
+                      "site": 2,
+                      "step": 17,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    1,
+                    49930,
+                    11790,
+                    {
+                      "answer": 128,
+                      "args": [
+                        2,
+                        64
+                      ],
+                      "site": 2,
+                      "step": 20,
+                      "visits": 7
+                    }
+                  ]
+                ]
+              ],
+              "state": "919f21016778006ee004b92b145e6000d72ed693696b7fa72ab794c7582473c9"
+            }
+          },
+          "stage": "reuse",
+          "name": "cross"
+        },
+        {
+          "available": [
+            159,
+            179,
+            193,
+            256,
+            3367,
+            3993
+          ],
+          "direct": {
+            "matches": 0,
+            "probes": 1439,
+            "audit": null
+          },
+          "expanded": {
+            "matches": 0,
+            "probes": 16579,
+            "audit": null
+          },
+          "primitive": {
+            "matches": 0,
+            "probes": 1,
+            "audit": null
+          },
+          "reuse_probes": 39,
+          "selected": {
+            "matches": 0,
+            "probes": 16579,
+            "audit": null
+          },
+          "stage": "expand",
+          "name": "challenge"
+        }
+      ]
+    },
+    {
+      "direct_keys": 719,
+      "expanded_ids": 13803,
+      "full_keys": 7960,
+      "mode": "last",
+      "primitive_ids": 719,
+      "promoted": [
+        804,
+        840,
+        856,
+        874,
+        894,
+        940,
+        977,
+        1018,
+        1081,
+        1111,
+        1133,
+        1156,
+        1196,
+        1221
+      ],
+      "steps": [
+        {
+          "available": [],
+          "direct": {
+            "bodies": [
+              948
+            ],
+            "callees": [],
+            "cost": 98,
+            "depth": 1,
+            "matches": 270,
+            "plan": {
+              "left": {
+                "id": 948,
+                "port": 0,
+                "visits": 98
+              },
+              "minus": false,
+              "right": null
+            },
+            "probes": 1439,
+            "root": 29,
+            "audit": {
+              "n": 100,
+              "correct": 100,
+              "refused": 0,
+              "visits": 200,
+              "calls": 0,
+              "cuts": [],
+              "first": [
+                14,
+                2,
+                []
+              ],
+              "state": "919f21016778006ee004b92b145e6000d72ed693696b7fa72ab794c7582473c9"
+            }
+          },
+          "expanded": {
+            "bodies": [
+              948
+            ],
+            "callees": [],
+            "cost": 98,
+            "depth": 1,
+            "matches": 2053,
+            "plan": {
+              "left": {
+                "id": 948,
+                "port": 0,
+                "visits": 98
+              },
+              "minus": false,
+              "right": null
+            },
+            "probes": 15921,
+            "root": 30,
+            "audit": {
+              "n": 100,
+              "correct": 100,
+              "refused": 0,
+              "visits": 200,
+              "calls": 0,
+              "cuts": [],
+              "first": [
+                14,
+                2,
+                []
+              ],
+              "state": "919f21016778006ee004b92b145e6000d72ed693696b7fa72ab794c7582473c9"
+            }
+          },
+          "primitive": {
+            "bodies": [
+              948
+            ],
+            "callees": [],
+            "cost": 98,
+            "depth": 1,
+            "matches": 1,
+            "plan": {
+              "left": {
+                "id": 948,
+                "port": 0,
+                "visits": 98
+              },
+              "minus": false,
+              "right": null
+            },
+            "probes": 1,
+            "root": 28,
+            "audit": {
+              "n": 100,
+              "correct": 100,
+              "refused": 0,
+              "visits": 200,
+              "calls": 0,
+              "cuts": [],
+              "first": [
+                14,
+                2,
+                []
+              ],
+              "state": "919f21016778006ee004b92b145e6000d72ed693696b7fa72ab794c7582473c9"
+            }
+          },
+          "reuse_probes": 1,
+          "selected": {
+            "bodies": [
+              948
+            ],
+            "callees": [],
+            "cost": 98,
+            "depth": 1,
+            "matches": 270,
+            "plan": {
+              "left": {
+                "id": 948,
+                "port": 0,
+                "visits": 98
+              },
+              "minus": false,
+              "right": null
+            },
+            "probes": 1439,
+            "root": 31,
+            "audit": {
+              "n": 100,
+              "correct": 100,
+              "refused": 0,
+              "visits": 200,
+              "calls": 0,
+              "cuts": [],
+              "first": [
+                14,
+                2,
+                []
+              ],
+              "state": "919f21016778006ee004b92b145e6000d72ed693696b7fa72ab794c7582473c9"
+            }
+          },
+          "stage": "direct",
+          "name": "sum"
+        },
+        {
+          "available": [
+            948
+          ],
+          "direct": {
+            "bodies": [
+              874
+            ],
+            "callees": [],
+            "cost": 490,
+            "depth": 1,
+            "matches": 25,
+            "plan": {
+              "left": {
+                "id": 874,
+                "port": 0,
+                "visits": 490
+              },
+              "minus": false,
+              "right": null
+            },
+            "probes": 1439,
+            "root": 33,
+            "audit": {
+              "n": 100,
+              "correct": 100,
+              "refused": 0,
+              "visits": 3550,
+              "calls": 0,
+              "cuts": [],
+              "first": [
+                49,
+                22,
+                []
+              ],
+              "state": "919f21016778006ee004b92b145e6000d72ed693696b7fa72ab794c7582473c9"
+            }
+          },
+          "expanded": {
+            "bodies": [
+              874
+            ],
+            "callees": [],
+            "cost": 490,
+            "depth": 1,
+            "matches": 1401,
+            "plan": {
+              "left": {
+                "id": 874,
+                "port": 0,
+                "visits": 490
+              },
+              "minus": false,
+              "right": null
+            },
+            "probes": 15921,
+            "root": 34,
+            "audit": {
+              "n": 100,
+              "correct": 100,
+              "refused": 0,
+              "visits": 3550,
+              "calls": 0,
+              "cuts": [],
+              "first": [
+                49,
+                22,
+                []
+              ],
+              "state": "919f21016778006ee004b92b145e6000d72ed693696b7fa72ab794c7582473c9"
+            }
+          },
+          "primitive": {
+            "bodies": [
+              874
+            ],
+            "callees": [],
+            "cost": 490,
+            "depth": 1,
+            "matches": 1,
+            "plan": {
+              "left": {
+                "id": 874,
+                "port": 0,
+                "visits": 490
+              },
+              "minus": false,
+              "right": null
+            },
+            "probes": 1,
+            "root": 32,
+            "audit": {
+              "n": 100,
+              "correct": 100,
+              "refused": 0,
+              "visits": 3550,
+              "calls": 0,
+              "cuts": [],
+              "first": [
+                49,
+                22,
+                []
+              ],
+              "state": "919f21016778006ee004b92b145e6000d72ed693696b7fa72ab794c7582473c9"
+            }
+          },
+          "reuse_probes": 7,
+          "selected": {
+            "bodies": [
+              874
+            ],
+            "callees": [],
+            "cost": 490,
+            "depth": 1,
+            "matches": 25,
+            "plan": {
+              "left": {
+                "id": 874,
+                "port": 0,
+                "visits": 490
+              },
+              "minus": false,
+              "right": null
+            },
+            "probes": 1439,
+            "root": 35,
+            "audit": {
+              "n": 100,
+              "correct": 100,
+              "refused": 0,
+              "visits": 3550,
+              "calls": 0,
+              "cuts": [],
+              "first": [
+                49,
+                22,
+                []
+              ],
+              "state": "919f21016778006ee004b92b145e6000d72ed693696b7fa72ab794c7582473c9"
+            }
+          },
+          "stage": "direct",
+          "name": "product"
+        },
+        {
+          "available": [
+            874,
+            948
+          ],
+          "direct": {
+            "matches": 0,
+            "probes": 1439,
+            "audit": null
+          },
+          "expanded": {
+            "matches": 0,
+            "probes": 15921,
+            "audit": null
+          },
+          "primitive": {
+            "matches": 0,
+            "probes": 1,
+            "audit": null
+          },
+          "reuse_probes": 13,
+          "selected": {
+            "matches": 0,
+            "probes": 15921,
+            "audit": null
+          },
+          "stage": "expand",
+          "name": "power"
+        },
+        {
+          "available": [
+            874,
+            948
+          ],
+          "direct": {
+            "matches": 0,
+            "probes": 1439,
+            "audit": null
+          },
+          "expanded": {
+            "bodies": [
+              856,
+              16740
+            ],
+            "callees": [
+              856
+            ],
+            "cost": 1127,
+            "depth": 2,
+            "matches": 102,
+            "plan": {
+              "left": {
+                "id": 16740,
+                "port": 0,
+                "visits": 1127
+              },
+              "minus": false,
+              "right": null
+            },
+            "probes": 15921,
+            "root": 36,
+            "audit": {
+              "n": 100,
+              "correct": 100,
+              "refused": 0,
+              "visits": 7400,
+              "calls": 200,
+              "cuts": [
+                [
+                  18560,
+                  100
+                ]
+              ],
+              "first": [
+                343,
+                47,
+                [
+                  [
+                    0,
+                    177400,
+                    18560,
+                    {
+                      "answer": -49,
+                      "args": [
+                        7,
+                        7
+                      ],
+                      "site": 0,
+                      "step": 0,
+                      "visits": 22
+                    }
+                  ],
+                  [
+                    0,
+                    177400,
+                    18560,
+                    {
+                      "answer": 343,
+                      "args": [
+                        -49,
+                        7
+                      ],
+                      "site": 1,
+                      "step": 1,
+                      "visits": 22
+                    }
+                  ]
+                ]
+              ],
+              "state": "919f21016778006ee004b92b145e6000d72ed693696b7fa72ab794c7582473c9"
+            }
+          },
+          "primitive": {
+            "matches": 0,
+            "probes": 1,
+            "audit": null
+          },
+          "reuse_probes": 13,
+          "selected": {
+            "bodies": [
+              856,
+              16740
+            ],
+            "callees": [
+              856
+            ],
+            "cost": 1127,
+            "depth": 2,
+            "matches": 102,
+            "plan": {
+              "left": {
+                "id": 16740,
+                "port": 0,
+                "visits": 1127
+              },
+              "minus": false,
+              "right": null
+            },
+            "probes": 15921,
+            "root": 37,
+            "audit": {
+              "n": 100,
+              "correct": 100,
+              "refused": 0,
+              "visits": 7400,
+              "calls": 200,
+              "cuts": [
+                [
+                  18560,
+                  100
+                ]
+              ],
+              "first": [
+                343,
+                47,
+                [
+                  [
+                    0,
+                    177400,
+                    18560,
+                    {
+                      "answer": -49,
+                      "args": [
+                        7,
+                        7
+                      ],
+                      "site": 0,
+                      "step": 0,
+                      "visits": 22
+                    }
+                  ],
+                  [
+                    0,
+                    177400,
+                    18560,
+                    {
+                      "answer": 343,
+                      "args": [
+                        -49,
+                        7
+                      ],
+                      "site": 1,
+                      "step": 1,
+                      "visits": 22
+                    }
+                  ]
+                ]
+              ],
+              "state": "919f21016778006ee004b92b145e6000d72ed693696b7fa72ab794c7582473c9"
+            }
+          },
+          "stage": "expand",
+          "name": "square_times"
+        },
+        {
+          "available": [
+            856,
+            874,
+            948,
+            16740
+          ],
+          "direct": {
+            "bodies": [
+              874,
+              888
+            ],
+            "callees": [],
+            "cost": 588,
+            "depth": 2,
+            "matches": 16,
+            "plan": {
+              "left": {
+                "id": 874,
+                "port": 2,
+                "visits": 490
+              },
+              "minus": false,
+              "right": {
+                "id": 888,
+                "port": 1,
+                "visits": 49
+              }
+            },
+            "probes": 1439,
+            "root": 38,
+            "audit": {
+              "n": 100,
+              "correct": 100,
+              "refused": 0,
+              "visits": 3750,
+              "calls": 0,
+              "cuts": [],
+              "first": [
+                56,
+                24,
+                []
+              ],
+              "state": "919f21016778006ee004b92b145e6000d72ed693696b7fa72ab794c7582473c9"
+            }
+          },
+          "expanded": {
+            "bodies": [
+              874,
+              888
+            ],
+            "callees": [],
+            "cost": 588,
+            "depth": 2,
+            "matches": 451,
+            "plan": {
+              "left": {
+                "id": 874,
+                "port": 2,
+                "visits": 490
+              },
+              "minus": false,
+              "right": {
+                "id": 888,
+                "port": 1,
+                "visits": 49
+              }
+            },
+            "probes": 15921,
+            "root": 39,
+            "audit": {
+              "n": 100,
+              "correct": 100,
+              "refused": 0,
+              "visits": 3750,
+              "calls": 0,
+              "cuts": [],
+              "first": [
+                56,
+                24,
+                []
+              ],
+              "state": "919f21016778006ee004b92b145e6000d72ed693696b7fa72ab794c7582473c9"
+            }
+          },
+          "primitive": {
+            "matches": 0,
+            "probes": 1,
+            "audit": null
+          },
+          "reuse_probes": 27,
+          "selected": {
+            "bodies": [
+              874,
+              888
+            ],
+            "callees": [],
+            "cost": 588,
+            "depth": 2,
+            "matches": 16,
+            "plan": {
+              "left": {
+                "id": 874,
+                "port": 2,
+                "visits": 490
+              },
+              "minus": false,
+              "right": {
+                "id": 888,
+                "port": 1,
+                "visits": 49
+              }
+            },
+            "probes": 1439,
+            "root": 40,
+            "audit": {
+              "n": 100,
+              "correct": 100,
+              "refused": 0,
+              "visits": 3750,
+              "calls": 0,
+              "cuts": [],
+              "first": [
+                56,
+                24,
+                []
+              ],
+              "state": "919f21016778006ee004b92b145e6000d72ed693696b7fa72ab794c7582473c9"
+            }
+          },
+          "stage": "direct",
+          "name": "square_plus"
+        },
+        {
+          "available": [
+            856,
+            874,
+            888,
+            948,
+            16740
+          ],
+          "direct": {
+            "matches": 0,
+            "probes": 1439,
+            "audit": null
+          },
+          "expanded": {
+            "bodies": [
+              856,
+              874,
+              16740
+            ],
+            "callees": [
+              856
+            ],
+            "cost": 1666,
+            "depth": 3,
+            "matches": 26,
+            "plan": {
+              "left": {
+                "id": 874,
+                "port": 0,
+                "visits": 490
+              },
+              "minus": false,
+              "right": {
+                "id": 16740,
+                "port": 2,
+                "visits": 1127
+              }
+            },
+            "probes": 15921,
+            "root": 41,
+            "audit": {
+              "n": 100,
+              "correct": 100,
+              "refused": 0,
+              "visits": 11050,
+              "calls": 200,
+              "cuts": [
+                [
+                  18560,
+                  100
+                ]
+              ],
+              "first": [
+                392,
+                70,
+                [
+                  [
+                    1,
+                    177400,
+                    18560,
+                    {
+                      "answer": -49,
+                      "args": [
+                        7,
+                        7
+                      ],
+                      "site": 0,
+                      "step": 0,
+                      "visits": 22
+                    }
+                  ],
+                  [
+                    1,
+                    177400,
+                    18560,
+                    {
+                      "answer": 343,
+                      "args": [
+                        -49,
+                        7
+                      ],
+                      "site": 1,
+                      "step": 1,
+                      "visits": 22
+                    }
+                  ]
+                ]
+              ],
+              "state": "919f21016778006ee004b92b145e6000d72ed693696b7fa72ab794c7582473c9"
+            }
+          },
+          "primitive": {
+            "matches": 0,
+            "probes": 1,
+            "audit": null
+          },
+          "reuse_probes": 31,
+          "selected": {
+            "bodies": [
+              856,
+              874,
+              16740
+            ],
+            "callees": [
+              856
+            ],
+            "cost": 1666,
+            "depth": 3,
+            "matches": 3,
+            "plan": {
+              "left": {
+                "id": 874,
+                "port": 0,
+                "visits": 490
+              },
+              "minus": false,
+              "right": {
+                "id": 16740,
+                "port": 2,
+                "visits": 1127
+              }
+            },
+            "probes": 31,
+            "root": 42,
+            "audit": {
+              "n": 100,
+              "correct": 100,
+              "refused": 0,
+              "visits": 11050,
+              "calls": 200,
+              "cuts": [
+                [
+                  18560,
+                  100
+                ]
+              ],
+              "first": [
+                392,
+                70,
+                [
+                  [
+                    1,
+                    177400,
+                    18560,
+                    {
+                      "answer": -49,
+                      "args": [
+                        7,
+                        7
+                      ],
+                      "site": 0,
+                      "step": 0,
+                      "visits": 22
+                    }
+                  ],
+                  [
+                    1,
+                    177400,
+                    18560,
+                    {
+                      "answer": 343,
+                      "args": [
+                        -49,
+                        7
+                      ],
+                      "site": 1,
+                      "step": 1,
+                      "visits": 22
+                    }
+                  ]
+                ]
+              ],
+              "state": "919f21016778006ee004b92b145e6000d72ed693696b7fa72ab794c7582473c9"
+            }
+          },
+          "stage": "reuse",
+          "name": "factor"
+        },
+        {
+          "available": [
+            856,
+            874,
+            888,
+            948,
+            16740
+          ],
+          "direct": {
+            "matches": 0,
+            "probes": 1439,
+            "audit": null
+          },
+          "expanded": {
+            "bodies": [
+              856,
+              16740
+            ],
+            "callees": [
+              856
+            ],
+            "cost": 2303,
+            "depth": 3,
+            "matches": 6,
+            "plan": {
+              "left": {
+                "id": 16740,
+                "port": 2,
+                "visits": 1127
+              },
+              "minus": false,
+              "right": {
+                "id": 16740,
+                "port": 3,
+                "visits": 1127
+              }
+            },
+            "probes": 15921,
+            "root": 43,
+            "audit": {
+              "n": 100,
+              "correct": 100,
+              "refused": 0,
+              "visits": 14900,
+              "calls": 400,
+              "cuts": [
+                [
+                  18560,
+                  100
+                ]
+              ],
+              "first": [
+                686,
+                95,
+                [
+                  [
+                    0,
+                    177400,
+                    18560,
+                    {
+                      "answer": -49,
+                      "args": [
+                        7,
+                        7
+                      ],
+                      "site": 0,
+                      "step": 0,
+                      "visits": 22
+                    }
+                  ],
+                  [
+                    0,
+                    177400,
+                    18560,
+                    {
+                      "answer": 343,
+                      "args": [
+                        -49,
+                        7
+                      ],
+                      "site": 1,
+                      "step": 1,
+                      "visits": 22
+                    }
+                  ],
+                  [
+                    1,
+                    177400,
+                    18560,
+                    {
+                      "answer": -49,
+                      "args": [
+                        7,
+                        7
+                      ],
+                      "site": 0,
+                      "step": 0,
+                      "visits": 22
+                    }
+                  ],
+                  [
+                    1,
+                    177400,
+                    18560,
+                    {
+                      "answer": 343,
+                      "args": [
+                        -49,
+                        7
+                      ],
+                      "site": 1,
+                      "step": 1,
+                      "visits": 22
+                    }
+                  ]
+                ]
+              ],
+              "state": "919f21016778006ee004b92b145e6000d72ed693696b7fa72ab794c7582473c9"
+            }
+          },
+          "primitive": {
+            "matches": 0,
+            "probes": 1,
+            "audit": null
+          },
+          "reuse_probes": 31,
+          "selected": {
+            "bodies": [
+              856,
+              16740
+            ],
+            "callees": [
+              856
+            ],
+            "cost": 2303,
+            "depth": 3,
+            "matches": 2,
+            "plan": {
+              "left": {
+                "id": 16740,
+                "port": 2,
+                "visits": 1127
+              },
+              "minus": false,
+              "right": {
+                "id": 16740,
+                "port": 3,
+                "visits": 1127
+              }
+            },
+            "probes": 31,
+            "root": 44,
+            "audit": {
+              "n": 100,
+              "correct": 100,
+              "refused": 0,
+              "visits": 14900,
+              "calls": 400,
+              "cuts": [
+                [
+                  18560,
+                  100
+                ]
+              ],
+              "first": [
+                686,
+                95,
+                [
+                  [
+                    0,
+                    177400,
+                    18560,
+                    {
+                      "answer": -49,
+                      "args": [
+                        7,
+                        7
+                      ],
+                      "site": 0,
+                      "step": 0,
+                      "visits": 22
+                    }
+                  ],
+                  [
+                    0,
+                    177400,
+                    18560,
+                    {
+                      "answer": 343,
+                      "args": [
+                        -49,
+                        7
+                      ],
+                      "site": 1,
+                      "step": 1,
+                      "visits": 22
+                    }
+                  ],
+                  [
+                    1,
+                    177400,
+                    18560,
+                    {
+                      "answer": -49,
+                      "args": [
+                        7,
+                        7
+                      ],
+                      "site": 0,
+                      "step": 0,
+                      "visits": 22
+                    }
+                  ],
+                  [
+                    1,
+                    177400,
+                    18560,
+                    {
+                      "answer": 343,
+                      "args": [
+                        -49,
+                        7
+                      ],
+                      "site": 1,
+                      "step": 1,
+                      "visits": 22
+                    }
+                  ]
+                ]
+              ],
+              "state": "919f21016778006ee004b92b145e6000d72ed693696b7fa72ab794c7582473c9"
+            }
+          },
+          "stage": "reuse",
+          "name": "cubes"
+        },
+        {
+          "available": [
+            856,
+            874,
+            888,
+            948,
+            16740
+          ],
+          "direct": {
+            "matches": 0,
+            "probes": 1439,
+            "audit": null
+          },
+          "expanded": {
+            "matches": 0,
+            "probes": 15921,
+            "audit": null
+          },
+          "primitive": {
+            "matches": 0,
+            "probes": 1,
+            "audit": null
+          },
+          "reuse_probes": 31,
+          "selected": {
+            "matches": 0,
+            "probes": 15921,
+            "audit": null
+          },
+          "stage": "expand",
+          "name": "paired_powers"
+        },
+        {
+          "available": [
+            856,
+            874,
+            888,
+            948,
+            16740
+          ],
+          "direct": {
+            "matches": 0,
+            "probes": 1439,
+            "audit": null
+          },
+          "expanded": {
+            "matches": 0,
+            "probes": 15921,
+            "audit": null
+          },
+          "primitive": {
+            "matches": 0,
+            "probes": 1,
+            "audit": null
+          },
+          "reuse_probes": 31,
+          "selected": {
+            "matches": 0,
+            "probes": 15921,
+            "audit": null
+          },
+          "stage": "expand",
+          "name": "mixed"
+        },
+        {
+          "available": [
+            856,
+            874,
+            888,
+            948,
+            16740
+          ],
+          "direct": {
+            "matches": 0,
+            "probes": 1439,
+            "audit": null
+          },
+          "expanded": {
+            "bodies": [
+              856,
+              16740
+            ],
+            "callees": [
+              856
+            ],
+            "cost": 1127,
+            "depth": 2,
+            "matches": 102,
+            "plan": {
+              "left": {
+                "id": 16740,
+                "port": 1,
+                "visits": 1127
+              },
+              "minus": false,
+              "right": null
+            },
+            "probes": 15921,
+            "root": 45,
+            "audit": {
+              "n": 100,
+              "correct": 100,
+              "refused": 0,
+              "visits": 7400,
+              "calls": 200,
+              "cuts": [
+                [
+                  18560,
+                  100
+                ]
+              ],
+              "first": [
+                343,
+                47,
+                [
+                  [
+                    0,
+                    177400,
+                    18560,
+                    {
+                      "answer": -49,
+                      "args": [
+                        7,
+                        7
+                      ],
+                      "site": 0,
+                      "step": 0,
+                      "visits": 22
+                    }
+                  ],
+                  [
+                    0,
+                    177400,
+                    18560,
+                    {
+                      "answer": 343,
+                      "args": [
+                        -49,
+                        7
+                      ],
+                      "site": 1,
+                      "step": 1,
+                      "visits": 22
+                    }
+                  ]
+                ]
+              ],
+              "state": "919f21016778006ee004b92b145e6000d72ed693696b7fa72ab794c7582473c9"
+            }
+          },
+          "primitive": {
+            "matches": 0,
+            "probes": 1,
+            "audit": null
+          },
+          "reuse_probes": 31,
+          "selected": {
+            "bodies": [
+              856,
+              16740
+            ],
+            "callees": [
+              856
+            ],
+            "cost": 1127,
+            "depth": 2,
+            "matches": 1,
+            "plan": {
+              "left": {
+                "id": 16740,
+                "port": 1,
+                "visits": 1127
+              },
+              "minus": false,
+              "right": null
+            },
+            "probes": 31,
+            "root": 46,
+            "audit": {
+              "n": 100,
+              "correct": 100,
+              "refused": 0,
+              "visits": 7400,
+              "calls": 200,
+              "cuts": [
+                [
+                  18560,
+                  100
+                ]
+              ],
+              "first": [
+                343,
+                47,
+                [
+                  [
+                    0,
+                    177400,
+                    18560,
+                    {
+                      "answer": -49,
+                      "args": [
+                        7,
+                        7
+                      ],
+                      "site": 0,
+                      "step": 0,
+                      "visits": 22
+                    }
+                  ],
+                  [
+                    0,
+                    177400,
+                    18560,
+                    {
+                      "answer": 343,
+                      "args": [
+                        -49,
+                        7
+                      ],
+                      "site": 1,
+                      "step": 1,
+                      "visits": 22
+                    }
+                  ]
+                ]
+              ],
+              "state": "919f21016778006ee004b92b145e6000d72ed693696b7fa72ab794c7582473c9"
+            }
+          },
+          "stage": "reuse",
+          "name": "reverse_product"
+        },
+        {
+          "available": [
+            856,
+            874,
+            888,
+            948,
+            16740
+          ],
+          "direct": {
+            "matches": 0,
+            "probes": 1439,
+            "audit": null
+          },
+          "expanded": {
+            "matches": 0,
+            "probes": 15921,
+            "audit": null
+          },
+          "primitive": {
+            "matches": 0,
+            "probes": 1,
+            "audit": null
+          },
+          "reuse_probes": 31,
+          "selected": {
+            "matches": 0,
+            "probes": 15921,
+            "audit": null
+          },
+          "stage": "expand",
+          "name": "cross"
+        },
+        {
+          "available": [
+            856,
+            874,
+            888,
+            948,
+            16740
+          ],
+          "direct": {
+            "matches": 0,
+            "probes": 1439,
+            "audit": null
+          },
+          "expanded": {
+            "matches": 0,
+            "probes": 15921,
+            "audit": null
+          },
+          "primitive": {
+            "matches": 0,
+            "probes": 1,
+            "audit": null
+          },
+          "reuse_probes": 31,
+          "selected": {
+            "matches": 0,
+            "probes": 15921,
+            "audit": null
+          },
+          "stage": "expand",
+          "name": "challenge"
+        }
+      ]
+    },
+    {
+      "direct_keys": 719,
+      "expanded_ids": 27885,
+      "full_keys": 8308,
+      "mode": "both",
+      "primitive_ids": 1391,
+      "promoted": [
+        99,
+        140,
+        159,
+        179,
+        200,
+        248,
+        287,
+        330,
+        395,
+        426,
+        450,
+        474,
+        516,
+        541,
+        804,
+        840,
+        856,
+        874,
+        894,
+        940,
+        977,
+        1018,
+        1081,
+        1111,
+        1133,
+        1156,
+        1196,
+        1221
+      ],
+      "steps": [
+        {
+          "available": [],
+          "direct": {
+            "bodies": [
+              256
+            ],
+            "callees": [],
+            "cost": 98,
+            "depth": 1,
+            "matches": 270,
+            "plan": {
+              "left": {
+                "id": 256,
+                "port": 0,
+                "visits": 98
+              },
+              "minus": false,
+              "right": null
+            },
+            "probes": 1439,
+            "root": 48,
+            "audit": {
+              "n": 100,
+              "correct": 100,
+              "refused": 0,
+              "visits": 200,
+              "calls": 0,
+              "cuts": [],
+              "first": [
+                14,
+                2,
+                []
+              ],
+              "state": "919f21016778006ee004b92b145e6000d72ed693696b7fa72ab794c7582473c9"
+            }
+          },
+          "expanded": {
+            "bodies": [
+              256
+            ],
+            "callees": [],
+            "cost": 98,
+            "depth": 1,
+            "matches": 2207,
+            "plan": {
+              "left": {
+                "id": 256,
+                "port": 0,
+                "visits": 98
+              },
+              "minus": false,
+              "right": null
+            },
+            "probes": 16617,
+            "root": 49,
+            "audit": {
+              "n": 100,
+              "correct": 100,
+              "refused": 0,
+              "visits": 200,
+              "calls": 0,
+              "cuts": [],
+              "first": [
+                14,
+                2,
+                []
+              ],
+              "state": "919f21016778006ee004b92b145e6000d72ed693696b7fa72ab794c7582473c9"
+            }
+          },
+          "primitive": {
+            "bodies": [
+              256
+            ],
+            "callees": [],
+            "cost": 98,
+            "depth": 1,
+            "matches": 1,
+            "plan": {
+              "left": {
+                "id": 256,
+                "port": 0,
+                "visits": 98
+              },
+              "minus": false,
+              "right": null
+            },
+            "probes": 1,
+            "root": 47,
+            "audit": {
+              "n": 100,
+              "correct": 100,
+              "refused": 0,
+              "visits": 200,
+              "calls": 0,
+              "cuts": [],
+              "first": [
+                14,
+                2,
+                []
+              ],
+              "state": "919f21016778006ee004b92b145e6000d72ed693696b7fa72ab794c7582473c9"
+            }
+          },
+          "reuse_probes": 1,
+          "selected": {
+            "bodies": [
+              256
+            ],
+            "callees": [],
+            "cost": 98,
+            "depth": 1,
+            "matches": 270,
+            "plan": {
+              "left": {
+                "id": 256,
+                "port": 0,
+                "visits": 98
+              },
+              "minus": false,
+              "right": null
+            },
+            "probes": 1439,
+            "root": 50,
+            "audit": {
+              "n": 100,
+              "correct": 100,
+              "refused": 0,
+              "visits": 200,
+              "calls": 0,
+              "cuts": [],
+              "first": [
+                14,
+                2,
+                []
+              ],
+              "state": "919f21016778006ee004b92b145e6000d72ed693696b7fa72ab794c7582473c9"
+            }
+          },
+          "stage": "direct",
+          "name": "sum"
+        },
+        {
+          "available": [
+            256
+          ],
+          "direct": {
+            "bodies": [
+              179
+            ],
+            "callees": [],
+            "cost": 490,
+            "depth": 1,
+            "matches": 25,
+            "plan": {
+              "left": {
+                "id": 179,
+                "port": 0,
+                "visits": 490
+              },
+              "minus": false,
+              "right": null
+            },
+            "probes": 1439,
+            "root": 52,
+            "audit": {
+              "n": 100,
+              "correct": 100,
+              "refused": 0,
+              "visits": 3550,
+              "calls": 0,
+              "cuts": [],
+              "first": [
+                49,
+                22,
+                []
+              ],
+              "state": "919f21016778006ee004b92b145e6000d72ed693696b7fa72ab794c7582473c9"
+            }
+          },
+          "expanded": {
+            "bodies": [
+              179
+            ],
+            "callees": [],
+            "cost": 490,
+            "depth": 1,
+            "matches": 1601,
+            "plan": {
+              "left": {
+                "id": 179,
+                "port": 0,
+                "visits": 490
+              },
+              "minus": false,
+              "right": null
+            },
+            "probes": 16617,
+            "root": 53,
+            "audit": {
+              "n": 100,
+              "correct": 100,
+              "refused": 0,
+              "visits": 3550,
+              "calls": 0,
+              "cuts": [],
+              "first": [
+                49,
+                22,
+                []
+              ],
+              "state": "919f21016778006ee004b92b145e6000d72ed693696b7fa72ab794c7582473c9"
+            }
+          },
+          "primitive": {
+            "bodies": [
+              179
+            ],
+            "callees": [],
+            "cost": 490,
+            "depth": 1,
+            "matches": 1,
+            "plan": {
+              "left": {
+                "id": 179,
+                "port": 0,
+                "visits": 490
+              },
+              "minus": false,
+              "right": null
+            },
+            "probes": 1,
+            "root": 51,
+            "audit": {
+              "n": 100,
+              "correct": 100,
+              "refused": 0,
+              "visits": 3550,
+              "calls": 0,
+              "cuts": [],
+              "first": [
+                49,
+                22,
+                []
+              ],
+              "state": "919f21016778006ee004b92b145e6000d72ed693696b7fa72ab794c7582473c9"
+            }
+          },
+          "reuse_probes": 7,
+          "selected": {
+            "bodies": [
+              179
+            ],
+            "callees": [],
+            "cost": 490,
+            "depth": 1,
+            "matches": 25,
+            "plan": {
+              "left": {
+                "id": 179,
+                "port": 0,
+                "visits": 490
+              },
+              "minus": false,
+              "right": null
+            },
+            "probes": 1439,
+            "root": 54,
+            "audit": {
+              "n": 100,
+              "correct": 100,
+              "refused": 0,
+              "visits": 3550,
+              "calls": 0,
+              "cuts": [],
+              "first": [
+                49,
+                22,
+                []
+              ],
+              "state": "919f21016778006ee004b92b145e6000d72ed693696b7fa72ab794c7582473c9"
+            }
+          },
+          "stage": "direct",
+          "name": "product"
+        },
+        {
+          "available": [
+            179,
+            256
+          ],
+          "direct": {
+            "matches": 0,
+            "probes": 1439,
+            "audit": null
+          },
+          "expanded": {
+            "bodies": [
+              179,
+              3993
+            ],
+            "callees": [
+              179
+            ],
+            "cost": 1960,
+            "depth": 2,
+            "matches": 5,
+            "plan": {
+              "left": {
+                "id": 3993,
+                "port": 0,
+                "visits": 1960
+              },
+              "minus": false,
+              "right": null
+            },
+            "probes": 16617,
+            "root": 55,
+            "audit": {
+              "n": 24,
+              "correct": 24,
+              "refused": 0,
+              "visits": 3594,
+              "calls": 204,
+              "cuts": [
+                [
+                  11790,
+                  24
+                ]
+              ],
+              "first": [
+                128,
+                71,
+                [
+                  [
+                    0,
+                    49930,
+                    11790,
+                    {
+                      "answer": 2,
+                      "args": [
+                        2,
+                        1
+                      ],
+                      "site": 2,
+                      "step": 2,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    0,
+                    49930,
+                    11790,
+                    {
+                      "answer": 4,
+                      "args": [
+                        2,
+                        2
+                      ],
+                      "site": 2,
+                      "step": 5,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    0,
+                    49930,
+                    11790,
+                    {
+                      "answer": 8,
+                      "args": [
+                        2,
+                        4
+                      ],
+                      "site": 2,
+                      "step": 8,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    0,
+                    49930,
+                    11790,
+                    {
+                      "answer": 16,
+                      "args": [
+                        2,
+                        8
+                      ],
+                      "site": 2,
+                      "step": 11,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    0,
+                    49930,
+                    11790,
+                    {
+                      "answer": 32,
+                      "args": [
+                        2,
+                        16
+                      ],
+                      "site": 2,
+                      "step": 14,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    0,
+                    49930,
+                    11790,
+                    {
+                      "answer": 64,
+                      "args": [
+                        2,
+                        32
+                      ],
+                      "site": 2,
+                      "step": 17,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    0,
+                    49930,
+                    11790,
+                    {
+                      "answer": 128,
+                      "args": [
+                        2,
+                        64
+                      ],
+                      "site": 2,
+                      "step": 20,
+                      "visits": 7
+                    }
+                  ]
+                ]
+              ],
+              "state": "919f21016778006ee004b92b145e6000d72ed693696b7fa72ab794c7582473c9"
+            }
+          },
+          "primitive": {
+            "matches": 0,
+            "probes": 1,
+            "audit": null
+          },
+          "reuse_probes": 13,
+          "selected": {
+            "bodies": [
+              179,
+              3993
+            ],
+            "callees": [
+              179
+            ],
+            "cost": 1960,
+            "depth": 2,
+            "matches": 5,
+            "plan": {
+              "left": {
+                "id": 3993,
+                "port": 0,
+                "visits": 1960
+              },
+              "minus": false,
+              "right": null
+            },
+            "probes": 16617,
+            "root": 56,
+            "audit": {
+              "n": 24,
+              "correct": 24,
+              "refused": 0,
+              "visits": 3594,
+              "calls": 204,
+              "cuts": [
+                [
+                  11790,
+                  24
+                ]
+              ],
+              "first": [
+                128,
+                71,
+                [
+                  [
+                    0,
+                    49930,
+                    11790,
+                    {
+                      "answer": 2,
+                      "args": [
+                        2,
+                        1
+                      ],
+                      "site": 2,
+                      "step": 2,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    0,
+                    49930,
+                    11790,
+                    {
+                      "answer": 4,
+                      "args": [
+                        2,
+                        2
+                      ],
+                      "site": 2,
+                      "step": 5,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    0,
+                    49930,
+                    11790,
+                    {
+                      "answer": 8,
+                      "args": [
+                        2,
+                        4
+                      ],
+                      "site": 2,
+                      "step": 8,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    0,
+                    49930,
+                    11790,
+                    {
+                      "answer": 16,
+                      "args": [
+                        2,
+                        8
+                      ],
+                      "site": 2,
+                      "step": 11,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    0,
+                    49930,
+                    11790,
+                    {
+                      "answer": 32,
+                      "args": [
+                        2,
+                        16
+                      ],
+                      "site": 2,
+                      "step": 14,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    0,
+                    49930,
+                    11790,
+                    {
+                      "answer": 64,
+                      "args": [
+                        2,
+                        32
+                      ],
+                      "site": 2,
+                      "step": 17,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    0,
+                    49930,
+                    11790,
+                    {
+                      "answer": 128,
+                      "args": [
+                        2,
+                        64
+                      ],
+                      "site": 2,
+                      "step": 20,
+                      "visits": 7
+                    }
+                  ]
+                ]
+              ],
+              "state": "919f21016778006ee004b92b145e6000d72ed693696b7fa72ab794c7582473c9"
+            }
+          },
+          "stage": "expand",
+          "name": "power"
+        },
+        {
+          "available": [
+            179,
+            256,
+            3993
+          ],
+          "direct": {
+            "matches": 0,
+            "probes": 1439,
+            "audit": null
+          },
+          "expanded": {
+            "bodies": [
+              159,
+              3367
+            ],
+            "callees": [
+              159
+            ],
+            "cost": 1127,
+            "depth": 2,
+            "matches": 164,
+            "plan": {
+              "left": {
+                "id": 3367,
+                "port": 0,
+                "visits": 1127
+              },
+              "minus": false,
+              "right": null
+            },
+            "probes": 16617,
+            "root": 57,
+            "audit": {
+              "n": 100,
+              "correct": 100,
+              "refused": 0,
+              "visits": 7400,
+              "calls": 200,
+              "cuts": [
+                [
+                  11590,
+                  100
+                ]
+              ],
+              "first": [
+                343,
+                47,
+                [
+                  [
+                    0,
+                    43670,
+                    11590,
+                    {
+                      "answer": -49,
+                      "args": [
+                        7,
+                        7
+                      ],
+                      "site": 0,
+                      "step": 0,
+                      "visits": 22
+                    }
+                  ],
+                  [
+                    0,
+                    43670,
+                    11590,
+                    {
+                      "answer": 343,
+                      "args": [
+                        7,
+                        -49
+                      ],
+                      "site": 1,
+                      "step": 1,
+                      "visits": 22
+                    }
+                  ]
+                ]
+              ],
+              "state": "919f21016778006ee004b92b145e6000d72ed693696b7fa72ab794c7582473c9"
+            }
+          },
+          "primitive": {
+            "matches": 0,
+            "probes": 1,
+            "audit": null
+          },
+          "reuse_probes": 21,
+          "selected": {
+            "bodies": [
+              159,
+              3367
+            ],
+            "callees": [
+              159
+            ],
+            "cost": 1127,
+            "depth": 2,
+            "matches": 164,
+            "plan": {
+              "left": {
+                "id": 3367,
+                "port": 0,
+                "visits": 1127
+              },
+              "minus": false,
+              "right": null
+            },
+            "probes": 16617,
+            "root": 58,
+            "audit": {
+              "n": 100,
+              "correct": 100,
+              "refused": 0,
+              "visits": 7400,
+              "calls": 200,
+              "cuts": [
+                [
+                  11590,
+                  100
+                ]
+              ],
+              "first": [
+                343,
+                47,
+                [
+                  [
+                    0,
+                    43670,
+                    11590,
+                    {
+                      "answer": -49,
+                      "args": [
+                        7,
+                        7
+                      ],
+                      "site": 0,
+                      "step": 0,
+                      "visits": 22
+                    }
+                  ],
+                  [
+                    0,
+                    43670,
+                    11590,
+                    {
+                      "answer": 343,
+                      "args": [
+                        7,
+                        -49
+                      ],
+                      "site": 1,
+                      "step": 1,
+                      "visits": 22
+                    }
+                  ]
+                ]
+              ],
+              "state": "919f21016778006ee004b92b145e6000d72ed693696b7fa72ab794c7582473c9"
+            }
+          },
+          "stage": "expand",
+          "name": "square_times"
+        },
+        {
+          "available": [
+            159,
+            179,
+            256,
+            3367,
+            3993
+          ],
+          "direct": {
+            "bodies": [
+              179,
+              193
+            ],
+            "callees": [],
+            "cost": 588,
+            "depth": 2,
+            "matches": 16,
+            "plan": {
+              "left": {
+                "id": 179,
+                "port": 2,
+                "visits": 490
+              },
+              "minus": false,
+              "right": {
+                "id": 193,
+                "port": 1,
+                "visits": 49
+              }
+            },
+            "probes": 1439,
+            "root": 59,
+            "audit": {
+              "n": 100,
+              "correct": 100,
+              "refused": 0,
+              "visits": 3750,
+              "calls": 0,
+              "cuts": [],
+              "first": [
+                56,
+                24,
+                []
+              ],
+              "state": "919f21016778006ee004b92b145e6000d72ed693696b7fa72ab794c7582473c9"
+            }
+          },
+          "expanded": {
+            "bodies": [
+              179,
+              193
+            ],
+            "callees": [],
+            "cost": 588,
+            "depth": 2,
+            "matches": 518,
+            "plan": {
+              "left": {
+                "id": 179,
+                "port": 2,
+                "visits": 490
+              },
+              "minus": false,
+              "right": {
+                "id": 193,
+                "port": 1,
+                "visits": 49
+              }
+            },
+            "probes": 16617,
+            "root": 60,
+            "audit": {
+              "n": 100,
+              "correct": 100,
+              "refused": 0,
+              "visits": 3750,
+              "calls": 0,
+              "cuts": [],
+              "first": [
+                56,
+                24,
+                []
+              ],
+              "state": "919f21016778006ee004b92b145e6000d72ed693696b7fa72ab794c7582473c9"
+            }
+          },
+          "primitive": {
+            "matches": 0,
+            "probes": 1,
+            "audit": null
+          },
+          "reuse_probes": 35,
+          "selected": {
+            "bodies": [
+              179,
+              193
+            ],
+            "callees": [],
+            "cost": 588,
+            "depth": 2,
+            "matches": 16,
+            "plan": {
+              "left": {
+                "id": 179,
+                "port": 2,
+                "visits": 490
+              },
+              "minus": false,
+              "right": {
+                "id": 193,
+                "port": 1,
+                "visits": 49
+              }
+            },
+            "probes": 1439,
+            "root": 61,
+            "audit": {
+              "n": 100,
+              "correct": 100,
+              "refused": 0,
+              "visits": 3750,
+              "calls": 0,
+              "cuts": [],
+              "first": [
+                56,
+                24,
+                []
+              ],
+              "state": "919f21016778006ee004b92b145e6000d72ed693696b7fa72ab794c7582473c9"
+            }
+          },
+          "stage": "direct",
+          "name": "square_plus"
+        },
+        {
+          "available": [
+            159,
+            179,
+            193,
+            256,
+            3367,
+            3993
+          ],
+          "direct": {
+            "matches": 0,
+            "probes": 1439,
+            "audit": null
+          },
+          "expanded": {
+            "bodies": [
+              159,
+              179,
+              3367
+            ],
+            "callees": [
+              159
+            ],
+            "cost": 1666,
+            "depth": 3,
+            "matches": 47,
+            "plan": {
+              "left": {
+                "id": 179,
+                "port": 0,
+                "visits": 490
+              },
+              "minus": false,
+              "right": {
+                "id": 3367,
+                "port": 2,
+                "visits": 1127
+              }
+            },
+            "probes": 16617,
+            "root": 62,
+            "audit": {
+              "n": 100,
+              "correct": 100,
+              "refused": 0,
+              "visits": 11050,
+              "calls": 200,
+              "cuts": [
+                [
+                  11590,
+                  100
+                ]
+              ],
+              "first": [
+                392,
+                70,
+                [
+                  [
+                    1,
+                    43670,
+                    11590,
+                    {
+                      "answer": -49,
+                      "args": [
+                        7,
+                        7
+                      ],
+                      "site": 0,
+                      "step": 0,
+                      "visits": 22
+                    }
+                  ],
+                  [
+                    1,
+                    43670,
+                    11590,
+                    {
+                      "answer": 343,
+                      "args": [
+                        7,
+                        -49
+                      ],
+                      "site": 1,
+                      "step": 1,
+                      "visits": 22
+                    }
+                  ]
+                ]
+              ],
+              "state": "919f21016778006ee004b92b145e6000d72ed693696b7fa72ab794c7582473c9"
+            }
+          },
+          "primitive": {
+            "matches": 0,
+            "probes": 1,
+            "audit": null
+          },
+          "reuse_probes": 39,
+          "selected": {
+            "bodies": [
+              159,
+              179,
+              3367
+            ],
+            "callees": [
+              159
+            ],
+            "cost": 1666,
+            "depth": 3,
+            "matches": 3,
+            "plan": {
+              "left": {
+                "id": 179,
+                "port": 0,
+                "visits": 490
+              },
+              "minus": false,
+              "right": {
+                "id": 3367,
+                "port": 2,
+                "visits": 1127
+              }
+            },
+            "probes": 39,
+            "root": 63,
+            "audit": {
+              "n": 100,
+              "correct": 100,
+              "refused": 0,
+              "visits": 11050,
+              "calls": 200,
+              "cuts": [
+                [
+                  11590,
+                  100
+                ]
+              ],
+              "first": [
+                392,
+                70,
+                [
+                  [
+                    1,
+                    43670,
+                    11590,
+                    {
+                      "answer": -49,
+                      "args": [
+                        7,
+                        7
+                      ],
+                      "site": 0,
+                      "step": 0,
+                      "visits": 22
+                    }
+                  ],
+                  [
+                    1,
+                    43670,
+                    11590,
+                    {
+                      "answer": 343,
+                      "args": [
+                        7,
+                        -49
+                      ],
+                      "site": 1,
+                      "step": 1,
+                      "visits": 22
+                    }
+                  ]
+                ]
+              ],
+              "state": "919f21016778006ee004b92b145e6000d72ed693696b7fa72ab794c7582473c9"
+            }
+          },
+          "stage": "reuse",
+          "name": "factor"
+        },
+        {
+          "available": [
+            159,
+            179,
+            193,
+            256,
+            3367,
+            3993
+          ],
+          "direct": {
+            "matches": 0,
+            "probes": 1439,
+            "audit": null
+          },
+          "expanded": {
+            "bodies": [
+              159,
+              3367
+            ],
+            "callees": [
+              159
+            ],
+            "cost": 2303,
+            "depth": 3,
+            "matches": 6,
+            "plan": {
+              "left": {
+                "id": 3367,
+                "port": 2,
+                "visits": 1127
+              },
+              "minus": false,
+              "right": {
+                "id": 3367,
+                "port": 3,
+                "visits": 1127
+              }
+            },
+            "probes": 16617,
+            "root": 64,
+            "audit": {
+              "n": 100,
+              "correct": 100,
+              "refused": 0,
+              "visits": 14900,
+              "calls": 400,
+              "cuts": [
+                [
+                  11590,
+                  100
+                ]
+              ],
+              "first": [
+                686,
+                95,
+                [
+                  [
+                    0,
+                    43670,
+                    11590,
+                    {
+                      "answer": -49,
+                      "args": [
+                        7,
+                        7
+                      ],
+                      "site": 0,
+                      "step": 0,
+                      "visits": 22
+                    }
+                  ],
+                  [
+                    0,
+                    43670,
+                    11590,
+                    {
+                      "answer": 343,
+                      "args": [
+                        7,
+                        -49
+                      ],
+                      "site": 1,
+                      "step": 1,
+                      "visits": 22
+                    }
+                  ],
+                  [
+                    1,
+                    43670,
+                    11590,
+                    {
+                      "answer": -49,
+                      "args": [
+                        7,
+                        7
+                      ],
+                      "site": 0,
+                      "step": 0,
+                      "visits": 22
+                    }
+                  ],
+                  [
+                    1,
+                    43670,
+                    11590,
+                    {
+                      "answer": 343,
+                      "args": [
+                        7,
+                        -49
+                      ],
+                      "site": 1,
+                      "step": 1,
+                      "visits": 22
+                    }
+                  ]
+                ]
+              ],
+              "state": "919f21016778006ee004b92b145e6000d72ed693696b7fa72ab794c7582473c9"
+            }
+          },
+          "primitive": {
+            "matches": 0,
+            "probes": 1,
+            "audit": null
+          },
+          "reuse_probes": 39,
+          "selected": {
+            "bodies": [
+              159,
+              3367
+            ],
+            "callees": [
+              159
+            ],
+            "cost": 2303,
+            "depth": 3,
+            "matches": 2,
+            "plan": {
+              "left": {
+                "id": 3367,
+                "port": 2,
+                "visits": 1127
+              },
+              "minus": false,
+              "right": {
+                "id": 3367,
+                "port": 3,
+                "visits": 1127
+              }
+            },
+            "probes": 39,
+            "root": 65,
+            "audit": {
+              "n": 100,
+              "correct": 100,
+              "refused": 0,
+              "visits": 14900,
+              "calls": 400,
+              "cuts": [
+                [
+                  11590,
+                  100
+                ]
+              ],
+              "first": [
+                686,
+                95,
+                [
+                  [
+                    0,
+                    43670,
+                    11590,
+                    {
+                      "answer": -49,
+                      "args": [
+                        7,
+                        7
+                      ],
+                      "site": 0,
+                      "step": 0,
+                      "visits": 22
+                    }
+                  ],
+                  [
+                    0,
+                    43670,
+                    11590,
+                    {
+                      "answer": 343,
+                      "args": [
+                        7,
+                        -49
+                      ],
+                      "site": 1,
+                      "step": 1,
+                      "visits": 22
+                    }
+                  ],
+                  [
+                    1,
+                    43670,
+                    11590,
+                    {
+                      "answer": -49,
+                      "args": [
+                        7,
+                        7
+                      ],
+                      "site": 0,
+                      "step": 0,
+                      "visits": 22
+                    }
+                  ],
+                  [
+                    1,
+                    43670,
+                    11590,
+                    {
+                      "answer": 343,
+                      "args": [
+                        7,
+                        -49
+                      ],
+                      "site": 1,
+                      "step": 1,
+                      "visits": 22
+                    }
+                  ]
+                ]
+              ],
+              "state": "919f21016778006ee004b92b145e6000d72ed693696b7fa72ab794c7582473c9"
+            }
+          },
+          "stage": "reuse",
+          "name": "cubes"
+        },
+        {
+          "available": [
+            159,
+            179,
+            193,
+            256,
+            3367,
+            3993
+          ],
+          "direct": {
+            "matches": 0,
+            "probes": 1439,
+            "audit": null
+          },
+          "expanded": {
+            "bodies": [
+              179,
+              3993
+            ],
+            "callees": [
+              179
+            ],
+            "cost": 3969,
+            "depth": 3,
+            "matches": 2,
+            "plan": {
+              "left": {
+                "id": 3993,
+                "port": 0,
+                "visits": 1960
+              },
+              "minus": false,
+              "right": {
+                "id": 3993,
+                "port": 1,
+                "visits": 1960
+              }
+            },
+            "probes": 16617,
+            "root": 66,
+            "audit": {
+              "n": 24,
+              "correct": 24,
+              "refused": 0,
+              "visits": 6828,
+              "calls": 312,
+              "cuts": [
+                [
+                  11790,
+                  24
+                ]
+              ],
+              "first": [
+                177,
+                123,
+                [
+                  [
+                    0,
+                    49930,
+                    11790,
+                    {
+                      "answer": 2,
+                      "args": [
+                        2,
+                        1
+                      ],
+                      "site": 2,
+                      "step": 2,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    0,
+                    49930,
+                    11790,
+                    {
+                      "answer": 4,
+                      "args": [
+                        2,
+                        2
+                      ],
+                      "site": 2,
+                      "step": 5,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    0,
+                    49930,
+                    11790,
+                    {
+                      "answer": 8,
+                      "args": [
+                        2,
+                        4
+                      ],
+                      "site": 2,
+                      "step": 8,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    0,
+                    49930,
+                    11790,
+                    {
+                      "answer": 16,
+                      "args": [
+                        2,
+                        8
+                      ],
+                      "site": 2,
+                      "step": 11,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    0,
+                    49930,
+                    11790,
+                    {
+                      "answer": 32,
+                      "args": [
+                        2,
+                        16
+                      ],
+                      "site": 2,
+                      "step": 14,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    0,
+                    49930,
+                    11790,
+                    {
+                      "answer": 64,
+                      "args": [
+                        2,
+                        32
+                      ],
+                      "site": 2,
+                      "step": 17,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    0,
+                    49930,
+                    11790,
+                    {
+                      "answer": 128,
+                      "args": [
+                        2,
+                        64
+                      ],
+                      "site": 2,
+                      "step": 20,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    1,
+                    49930,
+                    11790,
+                    {
+                      "answer": 7,
+                      "args": [
+                        7,
+                        1
+                      ],
+                      "site": 2,
+                      "step": 2,
+                      "visits": 22
+                    }
+                  ],
+                  [
+                    1,
+                    49930,
+                    11790,
+                    {
+                      "answer": 49,
+                      "args": [
+                        7,
+                        7
+                      ],
+                      "site": 2,
+                      "step": 5,
+                      "visits": 22
+                    }
+                  ]
+                ]
+              ],
+              "state": "919f21016778006ee004b92b145e6000d72ed693696b7fa72ab794c7582473c9"
+            }
+          },
+          "primitive": {
+            "matches": 0,
+            "probes": 1,
+            "audit": null
+          },
+          "reuse_probes": 39,
+          "selected": {
+            "bodies": [
+              179,
+              3993
+            ],
+            "callees": [
+              179
+            ],
+            "cost": 3969,
+            "depth": 3,
+            "matches": 2,
+            "plan": {
+              "left": {
+                "id": 3993,
+                "port": 0,
+                "visits": 1960
+              },
+              "minus": false,
+              "right": {
+                "id": 3993,
+                "port": 1,
+                "visits": 1960
+              }
+            },
+            "probes": 39,
+            "root": 67,
+            "audit": {
+              "n": 24,
+              "correct": 24,
+              "refused": 0,
+              "visits": 6828,
+              "calls": 312,
+              "cuts": [
+                [
+                  11790,
+                  24
+                ]
+              ],
+              "first": [
+                177,
+                123,
+                [
+                  [
+                    0,
+                    49930,
+                    11790,
+                    {
+                      "answer": 2,
+                      "args": [
+                        2,
+                        1
+                      ],
+                      "site": 2,
+                      "step": 2,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    0,
+                    49930,
+                    11790,
+                    {
+                      "answer": 4,
+                      "args": [
+                        2,
+                        2
+                      ],
+                      "site": 2,
+                      "step": 5,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    0,
+                    49930,
+                    11790,
+                    {
+                      "answer": 8,
+                      "args": [
+                        2,
+                        4
+                      ],
+                      "site": 2,
+                      "step": 8,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    0,
+                    49930,
+                    11790,
+                    {
+                      "answer": 16,
+                      "args": [
+                        2,
+                        8
+                      ],
+                      "site": 2,
+                      "step": 11,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    0,
+                    49930,
+                    11790,
+                    {
+                      "answer": 32,
+                      "args": [
+                        2,
+                        16
+                      ],
+                      "site": 2,
+                      "step": 14,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    0,
+                    49930,
+                    11790,
+                    {
+                      "answer": 64,
+                      "args": [
+                        2,
+                        32
+                      ],
+                      "site": 2,
+                      "step": 17,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    0,
+                    49930,
+                    11790,
+                    {
+                      "answer": 128,
+                      "args": [
+                        2,
+                        64
+                      ],
+                      "site": 2,
+                      "step": 20,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    1,
+                    49930,
+                    11790,
+                    {
+                      "answer": 7,
+                      "args": [
+                        7,
+                        1
+                      ],
+                      "site": 2,
+                      "step": 2,
+                      "visits": 22
+                    }
+                  ],
+                  [
+                    1,
+                    49930,
+                    11790,
+                    {
+                      "answer": 49,
+                      "args": [
+                        7,
+                        7
+                      ],
+                      "site": 2,
+                      "step": 5,
+                      "visits": 22
+                    }
+                  ]
+                ]
+              ],
+              "state": "919f21016778006ee004b92b145e6000d72ed693696b7fa72ab794c7582473c9"
+            }
+          },
+          "stage": "reuse",
+          "name": "paired_powers"
+        },
+        {
+          "available": [
+            159,
+            179,
+            193,
+            256,
+            3367,
+            3993
+          ],
+          "direct": {
+            "matches": 0,
+            "probes": 1439,
+            "audit": null
+          },
+          "expanded": {
+            "bodies": [
+              179,
+              3993
+            ],
+            "callees": [
+              179
+            ],
+            "cost": 2499,
+            "depth": 3,
+            "matches": 3,
+            "plan": {
+              "left": {
+                "id": 179,
+                "port": 0,
+                "visits": 490
+              },
+              "minus": false,
+              "right": {
+                "id": 3993,
+                "port": 0,
+                "visits": 1960
+              }
+            },
+            "probes": 16617,
+            "root": 68,
+            "audit": {
+              "n": 24,
+              "correct": 24,
+              "refused": 0,
+              "visits": 3966,
+              "calls": 204,
+              "cuts": [
+                [
+                  11790,
+                  24
+                ]
+              ],
+              "first": [
+                142,
+                79,
+                [
+                  [
+                    1,
+                    49930,
+                    11790,
+                    {
+                      "answer": 2,
+                      "args": [
+                        2,
+                        1
+                      ],
+                      "site": 2,
+                      "step": 2,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    1,
+                    49930,
+                    11790,
+                    {
+                      "answer": 4,
+                      "args": [
+                        2,
+                        2
+                      ],
+                      "site": 2,
+                      "step": 5,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    1,
+                    49930,
+                    11790,
+                    {
+                      "answer": 8,
+                      "args": [
+                        2,
+                        4
+                      ],
+                      "site": 2,
+                      "step": 8,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    1,
+                    49930,
+                    11790,
+                    {
+                      "answer": 16,
+                      "args": [
+                        2,
+                        8
+                      ],
+                      "site": 2,
+                      "step": 11,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    1,
+                    49930,
+                    11790,
+                    {
+                      "answer": 32,
+                      "args": [
+                        2,
+                        16
+                      ],
+                      "site": 2,
+                      "step": 14,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    1,
+                    49930,
+                    11790,
+                    {
+                      "answer": 64,
+                      "args": [
+                        2,
+                        32
+                      ],
+                      "site": 2,
+                      "step": 17,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    1,
+                    49930,
+                    11790,
+                    {
+                      "answer": 128,
+                      "args": [
+                        2,
+                        64
+                      ],
+                      "site": 2,
+                      "step": 20,
+                      "visits": 7
+                    }
+                  ]
+                ]
+              ],
+              "state": "919f21016778006ee004b92b145e6000d72ed693696b7fa72ab794c7582473c9"
+            }
+          },
+          "primitive": {
+            "matches": 0,
+            "probes": 1,
+            "audit": null
+          },
+          "reuse_probes": 39,
+          "selected": {
+            "bodies": [
+              179,
+              3993
+            ],
+            "callees": [
+              179
+            ],
+            "cost": 2499,
+            "depth": 3,
+            "matches": 3,
+            "plan": {
+              "left": {
+                "id": 179,
+                "port": 0,
+                "visits": 490
+              },
+              "minus": false,
+              "right": {
+                "id": 3993,
+                "port": 0,
+                "visits": 1960
+              }
+            },
+            "probes": 39,
+            "root": 69,
+            "audit": {
+              "n": 24,
+              "correct": 24,
+              "refused": 0,
+              "visits": 3966,
+              "calls": 204,
+              "cuts": [
+                [
+                  11790,
+                  24
+                ]
+              ],
+              "first": [
+                142,
+                79,
+                [
+                  [
+                    1,
+                    49930,
+                    11790,
+                    {
+                      "answer": 2,
+                      "args": [
+                        2,
+                        1
+                      ],
+                      "site": 2,
+                      "step": 2,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    1,
+                    49930,
+                    11790,
+                    {
+                      "answer": 4,
+                      "args": [
+                        2,
+                        2
+                      ],
+                      "site": 2,
+                      "step": 5,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    1,
+                    49930,
+                    11790,
+                    {
+                      "answer": 8,
+                      "args": [
+                        2,
+                        4
+                      ],
+                      "site": 2,
+                      "step": 8,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    1,
+                    49930,
+                    11790,
+                    {
+                      "answer": 16,
+                      "args": [
+                        2,
+                        8
+                      ],
+                      "site": 2,
+                      "step": 11,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    1,
+                    49930,
+                    11790,
+                    {
+                      "answer": 32,
+                      "args": [
+                        2,
+                        16
+                      ],
+                      "site": 2,
+                      "step": 14,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    1,
+                    49930,
+                    11790,
+                    {
+                      "answer": 64,
+                      "args": [
+                        2,
+                        32
+                      ],
+                      "site": 2,
+                      "step": 17,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    1,
+                    49930,
+                    11790,
+                    {
+                      "answer": 128,
+                      "args": [
+                        2,
+                        64
+                      ],
+                      "site": 2,
+                      "step": 20,
+                      "visits": 7
+                    }
+                  ]
+                ]
+              ],
+              "state": "919f21016778006ee004b92b145e6000d72ed693696b7fa72ab794c7582473c9"
+            }
+          },
+          "stage": "reuse",
+          "name": "mixed"
+        },
+        {
+          "available": [
+            159,
+            179,
+            193,
+            256,
+            3367,
+            3993
+          ],
+          "direct": {
+            "matches": 0,
+            "probes": 1439,
+            "audit": null
+          },
+          "expanded": {
+            "bodies": [
+              159,
+              3367
+            ],
+            "callees": [
+              159
+            ],
+            "cost": 1127,
+            "depth": 2,
+            "matches": 164,
+            "plan": {
+              "left": {
+                "id": 3367,
+                "port": 1,
+                "visits": 1127
+              },
+              "minus": false,
+              "right": null
+            },
+            "probes": 16617,
+            "root": 70,
+            "audit": {
+              "n": 100,
+              "correct": 100,
+              "refused": 0,
+              "visits": 7400,
+              "calls": 200,
+              "cuts": [
+                [
+                  11590,
+                  100
+                ]
+              ],
+              "first": [
+                343,
+                47,
+                [
+                  [
+                    0,
+                    43670,
+                    11590,
+                    {
+                      "answer": -49,
+                      "args": [
+                        7,
+                        7
+                      ],
+                      "site": 0,
+                      "step": 0,
+                      "visits": 22
+                    }
+                  ],
+                  [
+                    0,
+                    43670,
+                    11590,
+                    {
+                      "answer": 343,
+                      "args": [
+                        7,
+                        -49
+                      ],
+                      "site": 1,
+                      "step": 1,
+                      "visits": 22
+                    }
+                  ]
+                ]
+              ],
+              "state": "919f21016778006ee004b92b145e6000d72ed693696b7fa72ab794c7582473c9"
+            }
+          },
+          "primitive": {
+            "matches": 0,
+            "probes": 1,
+            "audit": null
+          },
+          "reuse_probes": 39,
+          "selected": {
+            "bodies": [
+              159,
+              3367
+            ],
+            "callees": [
+              159
+            ],
+            "cost": 1127,
+            "depth": 2,
+            "matches": 1,
+            "plan": {
+              "left": {
+                "id": 3367,
+                "port": 1,
+                "visits": 1127
+              },
+              "minus": false,
+              "right": null
+            },
+            "probes": 39,
+            "root": 71,
+            "audit": {
+              "n": 100,
+              "correct": 100,
+              "refused": 0,
+              "visits": 7400,
+              "calls": 200,
+              "cuts": [
+                [
+                  11590,
+                  100
+                ]
+              ],
+              "first": [
+                343,
+                47,
+                [
+                  [
+                    0,
+                    43670,
+                    11590,
+                    {
+                      "answer": -49,
+                      "args": [
+                        7,
+                        7
+                      ],
+                      "site": 0,
+                      "step": 0,
+                      "visits": 22
+                    }
+                  ],
+                  [
+                    0,
+                    43670,
+                    11590,
+                    {
+                      "answer": 343,
+                      "args": [
+                        7,
+                        -49
+                      ],
+                      "site": 1,
+                      "step": 1,
+                      "visits": 22
+                    }
+                  ]
+                ]
+              ],
+              "state": "919f21016778006ee004b92b145e6000d72ed693696b7fa72ab794c7582473c9"
+            }
+          },
+          "stage": "reuse",
+          "name": "reverse_product"
+        },
+        {
+          "available": [
+            159,
+            179,
+            193,
+            256,
+            3367,
+            3993
+          ],
+          "direct": {
+            "matches": 0,
+            "probes": 1439,
+            "audit": null
+          },
+          "expanded": {
+            "bodies": [
+              159,
+              179,
+              3367,
+              3993
+            ],
+            "callees": [
+              159,
+              179
+            ],
+            "cost": 3136,
+            "depth": 3,
+            "matches": 3,
+            "plan": {
+              "left": {
+                "id": 3367,
+                "port": 0,
+                "visits": 1127
+              },
+              "minus": false,
+              "right": {
+                "id": 3993,
+                "port": 0,
+                "visits": 1960
+              }
+            },
+            "probes": 16617,
+            "root": 72,
+            "audit": {
+              "n": 24,
+              "correct": 24,
+              "refused": 0,
+              "visits": 4674,
+              "calls": 252,
+              "cuts": [
+                [
+                  11590,
+                  24
+                ],
+                [
+                  11790,
+                  24
+                ]
+              ],
+              "first": [
+                156,
+                104,
+                [
+                  [
+                    0,
+                    43670,
+                    11590,
+                    {
+                      "answer": -4,
+                      "args": [
+                        2,
+                        2
+                      ],
+                      "site": 0,
+                      "step": 0,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    0,
+                    43670,
+                    11590,
+                    {
+                      "answer": 28,
+                      "args": [
+                        7,
+                        -4
+                      ],
+                      "site": 1,
+                      "step": 1,
+                      "visits": 22
+                    }
+                  ],
+                  [
+                    1,
+                    49930,
+                    11790,
+                    {
+                      "answer": 2,
+                      "args": [
+                        2,
+                        1
+                      ],
+                      "site": 2,
+                      "step": 2,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    1,
+                    49930,
+                    11790,
+                    {
+                      "answer": 4,
+                      "args": [
+                        2,
+                        2
+                      ],
+                      "site": 2,
+                      "step": 5,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    1,
+                    49930,
+                    11790,
+                    {
+                      "answer": 8,
+                      "args": [
+                        2,
+                        4
+                      ],
+                      "site": 2,
+                      "step": 8,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    1,
+                    49930,
+                    11790,
+                    {
+                      "answer": 16,
+                      "args": [
+                        2,
+                        8
+                      ],
+                      "site": 2,
+                      "step": 11,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    1,
+                    49930,
+                    11790,
+                    {
+                      "answer": 32,
+                      "args": [
+                        2,
+                        16
+                      ],
+                      "site": 2,
+                      "step": 14,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    1,
+                    49930,
+                    11790,
+                    {
+                      "answer": 64,
+                      "args": [
+                        2,
+                        32
+                      ],
+                      "site": 2,
+                      "step": 17,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    1,
+                    49930,
+                    11790,
+                    {
+                      "answer": 128,
+                      "args": [
+                        2,
+                        64
+                      ],
+                      "site": 2,
+                      "step": 20,
+                      "visits": 7
+                    }
+                  ]
+                ]
+              ],
+              "state": "919f21016778006ee004b92b145e6000d72ed693696b7fa72ab794c7582473c9"
+            }
+          },
+          "primitive": {
+            "matches": 0,
+            "probes": 1,
+            "audit": null
+          },
+          "reuse_probes": 39,
+          "selected": {
+            "bodies": [
+              159,
+              179,
+              3367,
+              3993
+            ],
+            "callees": [
+              159,
+              179
+            ],
+            "cost": 3136,
+            "depth": 3,
+            "matches": 2,
+            "plan": {
+              "left": {
+                "id": 3367,
+                "port": 0,
+                "visits": 1127
+              },
+              "minus": false,
+              "right": {
+                "id": 3993,
+                "port": 0,
+                "visits": 1960
+              }
+            },
+            "probes": 39,
+            "root": 73,
+            "audit": {
+              "n": 24,
+              "correct": 24,
+              "refused": 0,
+              "visits": 4674,
+              "calls": 252,
+              "cuts": [
+                [
+                  11590,
+                  24
+                ],
+                [
+                  11790,
+                  24
+                ]
+              ],
+              "first": [
+                156,
+                104,
+                [
+                  [
+                    0,
+                    43670,
+                    11590,
+                    {
+                      "answer": -4,
+                      "args": [
+                        2,
+                        2
+                      ],
+                      "site": 0,
+                      "step": 0,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    0,
+                    43670,
+                    11590,
+                    {
+                      "answer": 28,
+                      "args": [
+                        7,
+                        -4
+                      ],
+                      "site": 1,
+                      "step": 1,
+                      "visits": 22
+                    }
+                  ],
+                  [
+                    1,
+                    49930,
+                    11790,
+                    {
+                      "answer": 2,
+                      "args": [
+                        2,
+                        1
+                      ],
+                      "site": 2,
+                      "step": 2,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    1,
+                    49930,
+                    11790,
+                    {
+                      "answer": 4,
+                      "args": [
+                        2,
+                        2
+                      ],
+                      "site": 2,
+                      "step": 5,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    1,
+                    49930,
+                    11790,
+                    {
+                      "answer": 8,
+                      "args": [
+                        2,
+                        4
+                      ],
+                      "site": 2,
+                      "step": 8,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    1,
+                    49930,
+                    11790,
+                    {
+                      "answer": 16,
+                      "args": [
+                        2,
+                        8
+                      ],
+                      "site": 2,
+                      "step": 11,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    1,
+                    49930,
+                    11790,
+                    {
+                      "answer": 32,
+                      "args": [
+                        2,
+                        16
+                      ],
+                      "site": 2,
+                      "step": 14,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    1,
+                    49930,
+                    11790,
+                    {
+                      "answer": 64,
+                      "args": [
+                        2,
+                        32
+                      ],
+                      "site": 2,
+                      "step": 17,
+                      "visits": 7
+                    }
+                  ],
+                  [
+                    1,
+                    49930,
+                    11790,
+                    {
+                      "answer": 128,
+                      "args": [
+                        2,
+                        64
+                      ],
+                      "site": 2,
+                      "step": 20,
+                      "visits": 7
+                    }
+                  ]
+                ]
+              ],
+              "state": "919f21016778006ee004b92b145e6000d72ed693696b7fa72ab794c7582473c9"
+            }
+          },
+          "stage": "reuse",
+          "name": "cross"
+        },
+        {
+          "available": [
+            159,
+            179,
+            193,
+            256,
+            3367,
+            3993
+          ],
+          "direct": {
+            "matches": 0,
+            "probes": 1439,
+            "audit": null
+          },
+          "expanded": {
+            "matches": 0,
+            "probes": 16617,
+            "audit": null
+          },
+          "primitive": {
+            "matches": 0,
+            "probes": 1,
+            "audit": null
+          },
+          "reuse_probes": 39,
+          "selected": {
+            "matches": 0,
+            "probes": 16617,
+            "audit": null
+          },
+          "stage": "expand",
+          "name": "challenge"
+        }
+      ]
+    }
+  ],
+  "ok": true,
+  "pin": "86aef8fd861e97ae1bbc7334b0e99806038b1e532660495349c2101ab82b32d6"
+}
