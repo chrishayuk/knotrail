@@ -6,7 +6,7 @@ rust-version = "1.88"
 description = "Controlled discovery experiments and matched behavioural qualification for Knotrail"
 license = "Apache-2.0"
 readme = "README.md"
-include = ["src/**", "tests/**", "examples/**", "Cargo.toml", "Cargo.lock", "README.md", "LICENSE"]
+include = ["src/**", "tests/**", "examples/**", "Cargo.toml", "Cargo.lock", "README.md", "HISTORY.md", "DIVERSITY.md", "LICENSE"]
 repository = "https://github.com/chrishayuk/knotrail"
 
 [dependencies]

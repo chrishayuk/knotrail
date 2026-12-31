@@ -52,3 +52,7 @@ fn check(ok: bool, reason: &str) -> Result<()> {
 
 pub mod evidence;
 pub mod investigation;
+
+pub mod diversity;
+
+pub mod history;

@@ -1,5 +1,7 @@
 # Knotrail Learn
 
+This local 0.2 alpha adds [native decision history](HISTORY.md) and [computational diversity measurements](DIVERSITY.md). The following comparison examples also describe the released 0.1 API.
+
 **Knotrail Learn is a free Rust library that tests how something a program already knows changes what it can learn next.**
 
 It teaches a program the same lesson twice, from the same starting point. The second time, the program may not build on one thing it knows. It still knows that thing and can still use it. Then the library compares what was learned.

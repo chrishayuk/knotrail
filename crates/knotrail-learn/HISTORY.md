@@ -1,0 +1,23 @@
+# Decision history in the 0.2 alpha
+
+A consumer can now publish a decision to its existing Core graph. Learn never stores an executable copy, assigns a policy or opens a database of its own. The caller supplies the verified store and head to `history::History::open`. Inspect `entries()` in revision order and use `get(id)` to follow a decision. Each entry includes its exact input revision, publication revision and first invalidation. Open the historical input revision in Core to inspect the evidence as it was used.
+
+## Write and inspect
+
+1. Publish native definitions, observations, candidate descriptions and measurement records in the producer graph. Assign unique native IDs. Keep source identity stable even when two observations contain identical values.
+2. Build a `Decision::Acquire` for each retained definition. Name the actual teaching and selection evidence, ordered prior decisions, considered offers and reason. List repeated uses in order. A raw acquisition ID records a historical dependency. To record discovery enabled by promotion, include the particular qualification ID in the parents. Learn then requires that grant to be current in its scope and carry promotion authority. Separately recording the producer's actual authorised use is a consumer responsibility.
+3. Prepare an append with `history.append(&store, event_id, first_edge_id, &decision)`. The node ID and contiguous edge IDs must be free. Publish the single returned Core commit with the usual expected head check. Reopen at the new pin. Publication and head races belong to Core and the caller.
+4. Assess via `Decision::Qualify`. Scope identifies the entire contract, including consumer, dependency configuration, usage population, execution budget, objective and continuation. Hold execution and promotion separately. The caller declares the permissions and decides how missing evidence affects them. Inspect `standing(acquisition, scope)`. Absence differs from explicit denial of both permissions.
+5. Add a new assessment to change a grant prospectively. For a retrospective correction, publish a finding and a `Decision::Revoke` pointing to the challenged assessment or acquisition. Stale descendants require explicit review even after the original source is reapproved. A denied or invalidated latest assessment never brings an earlier grant back into force.
+
+## Interpretation
+
+The reserved node labels are `learn_acquire_v1`, `learn_qualify_v1` and `learn_revoke_v1`. Producers must leave the `learn_` prefix free. Edges run from a decision to its inputs. Acquisition uses a definition, learned_using edges, considered offers and evidence. Qualification uses an acquisition and evidence. Revocation links the invalidated decision and a finding. Every decision occupies its own commit. Reconstructing the canonical append checks the roles, fields, order and revision. Direct rewrites of a decision are rejected. Undeclared legacy knowledge has no decision.
+
+`independence(qualification)` compares source groups against the transitive acquisition and selection ancestry at the time of the decision. A known intersection takes precedence over gaps. Incomplete declarations, empty leaves and missing groups give Unknown when no overlap is shown. A declaration of disjointness describes reported source groups only. It cannot verify omitted observations, group independence in nature, producer honesty or selection outside the graph. Represent fold-specific label producers separately from deployed dependencies. A repeated observation cannot be relabelled with a different known group. Statistical thresholds and grant enforcement stay outside this API.
+
+Producer edits invalidate readers through the previous Core graph, including descendants and candidate comparisons. The first invalidation persists even when the old graph content returns. This conservative rule can require extra reviews. Replacing an implementation while retaining its evidence requires new decisions. An alternative can remain present and promotable while another runs. The actual executable graph stays accessible for diagnostics.
+
+## Alpha limits
+
+Requires a full linear commit chain in a verified Core store. Reconciliation of merges and pruned ancestry is unsupported. Native commits, dedicated role names and full ancestry simplify audit at a storage cost. Opening visits the chain and verifies decision commits. Reopening after each append repeats this work. Large histories need cost qualification before freeze. See `tests/history.rs` and the independent `experiments/learn/authority` client in this branch. No consumer migration or publication is implied.
