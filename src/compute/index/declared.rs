@@ -98,20 +98,20 @@ impl<'a> DeclaredIndex<'a> {
             }
             let is_held = new != Declared::default();
             let entry = is_held.then(|| encode(&new)).transpose()?;
-            entries.insert(entry_key(*id), entry);
+            entries.insert(entry_key(*id), entry.map(Into::into));
             for key in topic_keys(*id, &old) {
                 topics.insert(key, None);
             }
             for key in topic_keys(*id, &new) {
                 // One that was there already is not touched.
                 if topics.remove(&key).is_none() {
-                    topics.insert(key, Some(vec![]));
+                    topics.insert(key, Some(vec![].into()));
                 }
             }
             if old.delay != new.delay {
                 let (gone, come) = (delay_key(old.delay, *id), delay_key(new.delay, *id));
                 delays.extend((old.delay > 0).then_some((gone, None)));
-                delays.extend((new.delay > 0).then_some((come, Some(vec![]))));
+                delays.extend((new.delay > 0).then_some((come, Some(vec![].into()))));
             }
         }
         let store = after.store();

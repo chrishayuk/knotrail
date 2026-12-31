@@ -1,12 +1,12 @@
 //! Publications: parents, recorded changes and a graph state.
 use super::{
-    apply::apply,
+    apply::{apply, begin},
     assemble::Assembler,
     edit::{self, Edit},
     header::{has_repeats, Header, MAX_PARENTS},
-    schema::{Map, Roots},
+    schema::Roots,
     segment::Segment,
-    store::{Objects, Shared, Sink, Stage, Store},
+    store::{Shared, Sink, Stage, Store},
     view::Graph,
 };
 use crate::{Error, Pin};
@@ -102,17 +102,10 @@ pub(crate) fn replay(
         return apply(stage, &Graph::open(store, *base)?, edits);
     }
     // Start from an empty commit in a private store so that a first commit
-    // and every later one share a single path.
+    // is read and checked like every later one.
     let mut scratch = Store::new();
     let mut empty = Stage::new(&scratch);
     let nothing = Assembler::new().finish(&mut empty)?;
     let origin = Commit::seal(empty, &[], &nothing, edit::encode(&[])?).admit(&mut scratch)?;
-    let roots = apply(stage, &Graph::open(&scratch, origin)?, edits)?;
-    // Maps left empty still refer to the private store.
-    for map in Map::ALL {
-        if roots[map] == nothing[map] {
-            stage.put(scratch.get(&roots[map])?.to_vec());
-        }
-    }
-    Ok(roots)
+    begin(stage, &Graph::open(&scratch, origin)?, edits)
 }

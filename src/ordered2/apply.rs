@@ -5,11 +5,14 @@ use super::{
     record::Body,
     schema::{edge_key, node_key, slot_key, use_key, Map, Roots},
     store::Stage,
-    tree::{self, Changes},
+    tree::{self, Changes, MapBuilder},
     view::Graph,
 };
 use crate::{Error, Id};
-use std::collections::{btree_map::Entry, BTreeMap, BTreeSet};
+use std::{
+    borrow::Cow,
+    collections::{btree_map::Entry, BTreeMap, BTreeSet},
+};
 
 /// Apply edits in order, then judge only the final state. Every reference
 /// must resolve and every edge ID must keep its owner.
@@ -28,18 +31,70 @@ pub(crate) fn apply(
         tree::update(stage, base.store(), map.shape(), root, changes)
     })
 }
-/// Final declarations and rows of everything a batch touches.
-struct Draft<'g, 'a> {
+/// The same for the first graph of a history. There is nothing to compare with, so each
+/// map is built in the order of its keys instead of from a list of all changes.
+pub(crate) fn begin(
+    stage: &mut Stage<'_>,
+    empty: &Graph<'_>,
+    edits: &[Edit],
+) -> Result<Roots, Error> {
+    let mut draft = Draft::new(empty);
+    edits.iter().try_for_each(|e| draft.edit(e))?;
+    draft.check()?;
+    let Draft { nodes, rows, .. } = draft;
+    Roots::try_from_fn(|map| {
+        let mut out = MapBuilder::new(map.shape());
+        match map {
+            Map::Nodes => {
+                for (id, body) in &nodes {
+                    if let Some(body) = body {
+                        out.push(stage, node_key(*id), body.as_bytes())?;
+                    }
+                }
+            }
+            Map::Forward => {
+                for (&owner, row) in &rows {
+                    for (slot, edge) in row.after.iter().enumerate() {
+                        out.push(stage, slot_key(owner, slot), &edge.encode()?)?;
+                    }
+                }
+            }
+            Map::Reverse => {
+                let mut uses: Vec<_> = uses(&rows).map(|(o, e)| (e.target, o, e.id)).collect();
+                uses.sort_unstable();
+                for (target, owner, edge) in uses {
+                    out.push(stage, use_key(target, owner, edge), &[])?;
+                }
+            }
+            Map::Edges => {
+                let mut uses: Vec<_> = uses(&rows).map(|(o, e)| (e.id, o)).collect();
+                uses.sort_unstable();
+                for (edge, owner) in uses {
+                    out.push(stage, edge_key(edge), &owner.to_le_bytes())?;
+                }
+            }
+        }
+        out.finish(stage)
+    })
+}
+/// Every use of the final rows with its owner.
+fn uses<'r>(rows: &'r BTreeMap<Id, Touched<'_, '_>>) -> impl Iterator<Item = (Id, &'r EdgeDecl)> {
+    let all = rows.iter();
+    all.flat_map(|(&owner, row)| row.after.iter().map(move |edge| (owner, &**edge)))
+}
+/// Final declarations and rows of everything a batch touches. What the batch
+/// declares is borrowed from it, since a first commit can be a whole graph.
+struct Draft<'g, 'a, 'e> {
     base: &'g Graph<'a>,
     /// None marks a removed occurrence.
-    nodes: BTreeMap<Id, Option<Body>>,
-    rows: BTreeMap<Id, Touched<'a>>,
+    nodes: BTreeMap<Id, Option<&'e Body>>,
+    rows: BTreeMap<Id, Touched<'a, 'e>>,
 }
-struct Touched<'a> {
+struct Touched<'a, 'e> {
     before: Vec<Outgoing<'a>>,
-    after: Vec<EdgeDecl>,
+    after: Vec<Cow<'e, EdgeDecl>>,
 }
-impl<'g, 'a> Draft<'g, 'a> {
+impl<'g, 'a, 'e> Draft<'g, 'a, 'e> {
     fn new(base: &'g Graph<'a>) -> Self {
         Self {
             base,
@@ -47,13 +102,13 @@ impl<'g, 'a> Draft<'g, 'a> {
             rows: BTreeMap::new(),
         }
     }
-    fn edit(&mut self, edit: &Edit) -> Result<(), Error> {
+    fn edit(&mut self, edit: &'e Edit) -> Result<(), Error> {
         match edit {
             Edit::PutNode(0, _) | Edit::SetRow(0, _) | Edit::InsertEdge(0, ..) => {
                 return Err(Error::Invalid);
             }
             Edit::PutNode(id, body) => {
-                self.nodes.insert(*id, Some(body.clone()));
+                self.nodes.insert(*id, Some(body));
             }
             Edit::RemoveNode(id) => {
                 self.require(*id)?;
@@ -64,33 +119,35 @@ impl<'g, 'a> Draft<'g, 'a> {
                 if *slot > row.len() {
                     return Err(Error::Invalid);
                 }
-                row.insert(*slot, edge.clone());
+                row.insert(*slot, Cow::Borrowed(edge));
             }
             Edit::ReplaceEdge(edge) => {
                 let (row, slot) = self.locate(edge.id)?;
-                row[slot] = edge.clone();
+                row[slot] = Cow::Borrowed(edge);
             }
             Edit::RemoveEdge(id) => {
                 let (row, slot) = self.locate(*id)?;
                 row.remove(slot);
             }
-            Edit::SetRow(owner, row) => *self.row(*owner)? = row.clone(),
+            Edit::SetRow(owner, row) => {
+                *self.row(*owner)? = row.iter().map(Cow::Borrowed).collect();
+            }
         }
         Ok(())
     }
-    fn row(&mut self, owner: Id) -> Result<&mut Vec<EdgeDecl>, Error> {
+    fn row(&mut self, owner: Id) -> Result<&mut Vec<Cow<'e, EdgeDecl>>, Error> {
         let touched = match self.rows.entry(owner) {
             Entry::Occupied(e) => e.into_mut(),
             Entry::Vacant(e) => {
                 let before = self.base.uses(owner)?;
-                let after = before.iter().map(Outgoing::declaration).collect();
+                let after = before.iter().map(|u| Cow::Owned(u.declaration())).collect();
                 e.insert(Touched { before, after })
             }
         };
         Ok(&mut touched.after)
     }
     /// The current row and slot of a use, including uses this batch inserted.
-    fn locate(&mut self, id: Id) -> Result<(&mut Vec<EdgeDecl>, usize), Error> {
+    fn locate(&mut self, id: Id) -> Result<(&mut Vec<Cow<'e, EdgeDecl>>, usize), Error> {
         if let Some(owner) = self.base.owner(id)? {
             self.row(owner)?;
         }
@@ -139,11 +196,11 @@ impl<'g, 'a> Draft<'g, 'a> {
         (!held).then_some(()).ok_or(Error::Missing)
     }
     /// Net changes per map, in [`Map::ALL`] order.
-    fn changes(self) -> Result<[Changes; Map::ALL.len()], Error> {
-        let mut out: [Changes; Map::ALL.len()] = Default::default();
+    fn changes(self) -> Result<[Changes<'e>; Map::ALL.len()], Error> {
+        let mut out: [Changes<'e>; Map::ALL.len()] = Default::default();
         let [nodes, forward, reverse, edges] = &mut out;
         for (id, body) in self.nodes {
-            nodes.insert(node_key(id), body.map(|b| b.as_bytes().to_vec()));
+            nodes.insert(node_key(id), body.map(|b| b.as_bytes().into()));
         }
         // Clear every old entry first. A later insertion of the same key wins.
         for (&owner, row) in &self.rows {
@@ -155,9 +212,12 @@ impl<'g, 'a> Draft<'g, 'a> {
         }
         for (&owner, row) in &self.rows {
             for (slot, edge) in row.after.iter().enumerate() {
-                forward.insert(slot_key(owner, slot), Some(edge.encode()?));
-                reverse.insert(use_key(edge.target, owner, edge.id), Some(vec![]));
-                edges.insert(edge_key(edge.id), Some(owner.to_le_bytes().to_vec()));
+                forward.insert(slot_key(owner, slot), Some(edge.encode()?.into()));
+                reverse.insert(
+                    use_key(edge.target, owner, edge.id),
+                    Some(Cow::Borrowed(&[])),
+                );
+                edges.insert(edge_key(edge.id), Some(owner.to_le_bytes().to_vec().into()));
             }
         }
         for (map, changes) in Map::ALL.into_iter().zip(&mut out) {
@@ -167,7 +227,7 @@ impl<'g, 'a> Draft<'g, 'a> {
     }
 }
 /// Entries that end where they began must not touch any chunk.
-fn drop_unchanged(base: &Graph<'_>, map: Map, changes: &mut Changes) -> Result<(), Error> {
+fn drop_unchanged(base: &Graph<'_>, map: Map, changes: &mut Changes<'_>) -> Result<(), Error> {
     let mut error = None;
     changes.retain(|key, value| match base.lookup(map, key) {
         Ok(old) => old != value.as_deref(),
@@ -177,4 +237,75 @@ fn drop_unchanged(base: &Graph<'_>, map: Map, changes: &mut Changes) -> Result<(
         }
     });
     error.map_or(Ok(()), Err)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ordered2::{assemble::Assembler, commit::Commit, edit, store::Store};
+
+    /// A small generator, so that a failure can be repeated.
+    struct Random(u64);
+    impl Random {
+        fn below(&mut self, n: u64) -> u64 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            self.0 % n
+        }
+        fn edge(&mut self, ids: u64) -> EdgeDecl {
+            EdgeDecl {
+                id: self.below(60),
+                target: 1 + self.below(ids),
+                port: 0,
+                weight: 1.0,
+                body: Body::new("USES", 1, &[]).unwrap(),
+            }
+        }
+        fn edit(&mut self, ids: u64) -> Edit {
+            let id = 1 + self.below(ids);
+            match self.below(8) {
+                0..=2 => Edit::PutNode(id, Body::new("Op", id, &[]).unwrap()),
+                3 => Edit::RemoveNode(id),
+                4 => Edit::SetRow(id, (0..self.below(4)).map(|_| self.edge(ids)).collect()),
+                5 => Edit::RemoveEdge(self.below(60)),
+                6 => Edit::ReplaceEdge(self.edge(ids)),
+                _ => Edit::InsertEdge(id, self.below(2) as usize, self.edge(ids)),
+            }
+        }
+    }
+    /// The first graph is built another way than later ones, and has to be the same graph
+    /// or the same refusal, made of the same objects.
+    #[test]
+    fn a_first_graph_is_what_the_same_edits_make_of_an_empty_one() {
+        let mut scratch = Store::new();
+        let mut stage = Stage::new(&scratch);
+        let nothing = Assembler::new().finish(&mut stage).unwrap();
+        let none = edit::encode(&[]).unwrap();
+        let origin = Commit::seal(stage, &[], &nothing, none)
+            .admit(&mut scratch)
+            .unwrap();
+        let empty = Graph::open(&scratch, origin).unwrap();
+        let (mut random, mut good, mut refused) = (Random(42), 0, 0);
+        for _ in 0..4000 {
+            let ids = 1 + random.below(8);
+            let mut edits: Vec<_> = (1..=ids)
+                .map(|id| Edit::PutNode(id, Body::new("Op", id, &[]).unwrap()))
+                .collect();
+            edits.extend((0..random.below(6)).map(|_| random.edit(ids)));
+            let mut stages = [Stage::new(&scratch), Stage::new(&scratch)];
+            let [first, later] = &mut stages;
+            let made = begin(first, &empty, &edits);
+            assert_eq!(made, apply(later, &empty, &edits), "{edits:?}");
+            match made {
+                Ok(_) => good += 1,
+                Err(_) => refused += 1,
+            }
+            let [first, later] = stages.map(|stage| stage.seal().0);
+            if made.is_ok() {
+                assert_eq!(first, later, "{edits:?}");
+            }
+        }
+        assert!(good > 500 && refused > 500, "{good} {refused}");
+    }
 }
