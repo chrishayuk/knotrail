@@ -1,0 +1,97 @@
+{
+  "references": {
+    "equal": 384,
+    "interventions": 1152,
+    "inner": 384,
+    "outer": 768,
+    "bypass": 384
+  },
+  "composition": {
+    "rows": 64,
+    "blocks": 16,
+    "restored": true,
+    "pin": "beae72f3592cd8ac88f01f4609448655ccea5a7eba09b58ccfcf98d93145e791"
+  },
+  "bridges": {
+    "(True, True)": [
+      1800,
+      1560,
+      3354,
+      3108
+    ],
+    "(True, False)": [
+      null,
+      null,
+      null,
+      null
+    ],
+    "(False, True)": [
+      null,
+      null,
+      null,
+      null
+    ],
+    "(False, False)": [
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "vocabulary": {
+    "candidates": 84,
+    "by_length": [
+      {
+        "3": 64,
+        "2": 16,
+        "1": 2
+      },
+      {
+        "2": 2,
+        "3": 2
+      }
+    ],
+    "dropped": 78,
+    "admitted": 0,
+    "gains": [
+      {
+        "stale": 1769.33397,
+        "requalified": 291.14858,
+        "withdrawn": 0,
+        "frequent": 1771.40394,
+        "fixed": [
+          -2.3887,
+          1891.42761,
+          1769.33397
+        ],
+        "random_mean": 1772.22634
+      },
+      {
+        "stale": -47.08535,
+        "requalified": -2.55858,
+        "withdrawn": 0,
+        "frequent": -46.24453,
+        "fixed": [
+          -799.31596,
+          -11.15873,
+          -47.08535
+        ],
+        "random_mean": -46.22301
+      }
+    ]
+  },
+  "continuation": {
+    "once_wins": 130,
+    "forced_disagrees": 207,
+    "strict_improvements": 146,
+    "immediate_override_losses": 45,
+    "incumbent": 1419,
+    "once": 1420,
+    "repeated": 1361,
+    "random": 1495,
+    "best_frozen": 2113,
+    "optimal": 2728,
+    "repeated_wins": 106,
+    "ties": 20
+  }
+}

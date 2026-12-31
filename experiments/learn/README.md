@@ -80,3 +80,5 @@ The [BENCH-013 through 020 follow-up](EXTENDED.md) covers computational cost, lo
 ## Cross-project research
 
 The [BENCH-045 through BENCH-060 evidence review and plan](campaign/README.md) includes an offline replay with no consumer repositories.
+
+The [BENCH-045–060 development results](inquiry/README.md) cover active investigation, cold reconsideration, independent challenges and three cross-domain fixtures.

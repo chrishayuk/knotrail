@@ -1,0 +1,1400 @@
+{
+  "transfer": {
+    "lexical": {
+      "results": {
+        "none": {
+          "supplied": {
+            "path": [],
+            "cost": 0,
+            "queries": 0,
+            "survivors": 8,
+            "correct": 3,
+            "complete": 0,
+            "work": null
+          },
+          "alternatives": {
+            "n": 8,
+            "complete": 0,
+            "queries": 0,
+            "cost": 0,
+            "work": null
+          }
+        },
+        "fixed": {
+          "supplied": {
+            "path": [
+              2,
+              3,
+              4,
+              5
+            ],
+            "cost": 9,
+            "queries": 4,
+            "survivors": 2,
+            "correct": 7,
+            "complete": 0,
+            "work": null
+          },
+          "alternatives": {
+            "n": 8,
+            "complete": 4,
+            "queries": 30,
+            "cost": 68,
+            "work": null
+          }
+        },
+        "cheap": {
+          "supplied": {
+            "path": [
+              2,
+              3,
+              5,
+              4
+            ],
+            "cost": 9,
+            "queries": 4,
+            "survivors": 2,
+            "correct": 7,
+            "complete": 0,
+            "work": null
+          },
+          "alternatives": {
+            "n": 8,
+            "complete": 4,
+            "queries": 32,
+            "cost": 72,
+            "work": null
+          }
+        },
+        "random": {
+          "supplied": {
+            "path": [
+              6,
+              3,
+              7,
+              2
+            ],
+            "cost": 10,
+            "queries": 4,
+            "survivors": 2,
+            "correct": 9,
+            "complete": 0,
+            "work": null
+          },
+          "alternatives": {
+            "n": 512,
+            "complete": 227,
+            "queries": 1659,
+            "cost": 4558,
+            "work": null
+          }
+        },
+        "random_split": {
+          "supplied": {
+            "path": [
+              9,
+              4
+            ],
+            "cost": 7,
+            "queries": 2,
+            "survivors": 1,
+            "correct": 12,
+            "complete": 1,
+            "work": null
+          },
+          "alternatives": {
+            "n": 512,
+            "complete": 476,
+            "queries": 1398,
+            "cost": 3849,
+            "work": null
+          }
+        },
+        "unit": {
+          "supplied": {
+            "path": [
+              8,
+              2,
+              4
+            ],
+            "cost": 9,
+            "queries": 3,
+            "survivors": 1,
+            "correct": 12,
+            "complete": 1,
+            "work": null
+          },
+          "alternatives": {
+            "n": 8,
+            "complete": 8,
+            "queries": 20,
+            "cost": 60,
+            "work": null
+          }
+        },
+        "minimax": {
+          "supplied": {
+            "path": [
+              2,
+              5,
+              7
+            ],
+            "cost": 7,
+            "queries": 3,
+            "survivors": 1,
+            "correct": 12,
+            "complete": 1,
+            "work": null
+          },
+          "alternatives": {
+            "n": 8,
+            "complete": 8,
+            "queries": 24,
+            "cost": 56,
+            "work": null
+          }
+        },
+        "split": {
+          "supplied": {
+            "path": [
+              2,
+              5,
+              7
+            ],
+            "cost": 7,
+            "queries": 3,
+            "survivors": 1,
+            "correct": 12,
+            "complete": 1,
+            "work": null
+          },
+          "alternatives": {
+            "n": 8,
+            "complete": 8,
+            "queries": 24,
+            "cost": 56,
+            "work": null
+          }
+        },
+        "worker": {
+          "supplied": {
+            "path": [
+              2,
+              5,
+              7
+            ],
+            "cost": 7,
+            "queries": 3,
+            "survivors": 1,
+            "correct": 12,
+            "complete": 1,
+            "work": 278
+          },
+          "alternatives": {
+            "n": 8,
+            "complete": 8,
+            "queries": 24,
+            "cost": 56,
+            "work": 2224
+          }
+        },
+        "optimal": {
+          "supplied": {
+            "path": [
+              5,
+              7,
+              2
+            ],
+            "cost": 7,
+            "queries": 3,
+            "survivors": 1,
+            "correct": 12,
+            "complete": 1,
+            "work": null
+          },
+          "alternatives": {
+            "n": 8,
+            "complete": 8,
+            "queries": 20,
+            "cost": 48,
+            "work": null
+          }
+        },
+        "exhaustive": {
+          "supplied": {
+            "path": [
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8,
+              9
+            ],
+            "cost": 23,
+            "queries": 8,
+            "survivors": 1,
+            "correct": 12,
+            "complete": 1,
+            "work": null
+          },
+          "alternatives": {
+            "n": 8,
+            "complete": 8,
+            "queries": 64,
+            "cost": 184,
+            "work": null
+          }
+        }
+      },
+      "pins": [
+        "3bc9c7f794eba3041537739dad07549f70b4a5164da1e1afa6851336268db65d",
+        "777651369a376ddcb9597ab6f98d6fc7f9cdbcc5227240841e3dccfa4bbe0e72",
+        "146566a8cd7adbfbc960c8b6940e2dd4b1047750bbbd15c6746548cdbc248f35",
+        "be31524ecd9f1e81e8895f568b644bd1894429d1adae83bc8e4981f0d7738bd2"
+      ],
+      "worlds": 8,
+      "distinct": 8,
+      "final": "identified",
+      "states": 111,
+      "agreement": [
+        1,
+        3,
+        1,
+        2,
+        3,
+        2,
+        2,
+        1,
+        2,
+        3,
+        2,
+        2
+      ],
+      "budget": 10,
+      "probes": 12
+    },
+    "maths": {
+      "results": {
+        "none": {
+          "supplied": {
+            "path": [],
+            "cost": 0,
+            "queries": 0,
+            "survivors": 8,
+            "correct": 4,
+            "complete": 0,
+            "work": null
+          },
+          "alternatives": {
+            "n": 8,
+            "complete": 0,
+            "queries": 0,
+            "cost": 0,
+            "work": null
+          }
+        },
+        "fixed": {
+          "supplied": {
+            "path": [
+              1,
+              2,
+              7,
+              9
+            ],
+            "cost": 8,
+            "queries": 4,
+            "survivors": 2,
+            "correct": 10,
+            "complete": 0,
+            "work": null
+          },
+          "alternatives": {
+            "n": 8,
+            "complete": 0,
+            "queries": 32,
+            "cost": 64,
+            "work": null
+          }
+        },
+        "cheap": {
+          "supplied": {
+            "path": [
+              2,
+              9,
+              1,
+              7
+            ],
+            "cost": 8,
+            "queries": 4,
+            "survivors": 2,
+            "correct": 10,
+            "complete": 0,
+            "work": null
+          },
+          "alternatives": {
+            "n": 8,
+            "complete": 0,
+            "queries": 32,
+            "cost": 64,
+            "work": null
+          }
+        },
+        "random": {
+          "supplied": {
+            "path": [
+              8,
+              2,
+              1,
+              9
+            ],
+            "cost": 9,
+            "queries": 4,
+            "survivors": 2,
+            "correct": 10,
+            "complete": 0,
+            "work": null
+          },
+          "alternatives": {
+            "n": 512,
+            "complete": 104,
+            "queries": 1632,
+            "cost": 4752,
+            "work": null
+          }
+        },
+        "random_split": {
+          "supplied": {
+            "path": [
+              8,
+              7,
+              1
+            ],
+            "cost": 10,
+            "queries": 3,
+            "survivors": 1,
+            "correct": 14,
+            "complete": 1,
+            "work": null
+          },
+          "alternatives": {
+            "n": 512,
+            "complete": 328,
+            "queries": 1208,
+            "cost": 4960,
+            "work": null
+          }
+        },
+        "unit": {
+          "supplied": {
+            "path": [
+              10,
+              1
+            ],
+            "cost": 9,
+            "queries": 2,
+            "survivors": 1,
+            "correct": 14,
+            "complete": 1,
+            "work": null
+          },
+          "alternatives": {
+            "n": 8,
+            "complete": 8,
+            "queries": 16,
+            "cost": 72,
+            "work": null
+          }
+        },
+        "minimax": {
+          "supplied": {
+            "path": [
+              1,
+              7,
+              8
+            ],
+            "cost": 10,
+            "queries": 3,
+            "survivors": 1,
+            "correct": 14,
+            "complete": 1,
+            "work": null
+          },
+          "alternatives": {
+            "n": 8,
+            "complete": 8,
+            "queries": 24,
+            "cost": 80,
+            "work": null
+          }
+        },
+        "split": {
+          "supplied": {
+            "path": [
+              1,
+              7,
+              8
+            ],
+            "cost": 10,
+            "queries": 3,
+            "survivors": 1,
+            "correct": 14,
+            "complete": 1,
+            "work": null
+          },
+          "alternatives": {
+            "n": 8,
+            "complete": 8,
+            "queries": 24,
+            "cost": 80,
+            "work": null
+          }
+        },
+        "worker": {
+          "supplied": {
+            "path": [
+              1,
+              7,
+              8
+            ],
+            "cost": 10,
+            "queries": 3,
+            "survivors": 1,
+            "correct": 14,
+            "complete": 1,
+            "work": 308
+          },
+          "alternatives": {
+            "n": 8,
+            "complete": 8,
+            "queries": 24,
+            "cost": 80,
+            "work": 2464
+          }
+        },
+        "optimal": {
+          "supplied": {
+            "path": [
+              1,
+              10
+            ],
+            "cost": 9,
+            "queries": 2,
+            "survivors": 1,
+            "correct": 14,
+            "complete": 1,
+            "work": null
+          },
+          "alternatives": {
+            "n": 8,
+            "complete": 8,
+            "queries": 16,
+            "cost": 72,
+            "work": null
+          }
+        },
+        "exhaustive": {
+          "supplied": {
+            "path": [
+              1,
+              2,
+              3,
+              7,
+              8,
+              9,
+              10
+            ],
+            "cost": 25,
+            "queries": 7,
+            "survivors": 1,
+            "correct": 14,
+            "complete": 1,
+            "work": null
+          },
+          "alternatives": {
+            "n": 8,
+            "complete": 8,
+            "queries": 56,
+            "cost": 200,
+            "work": null
+          }
+        }
+      },
+      "pins": [
+        "b8b9cc27eafcaf658f8d296790c11294d36ef58e75aa15d38fc02fc88996ec45",
+        "6fc543f1fa6f61e290a03087a8bfdfe64caec77c177457732d308e211075195d",
+        "bfb9a16d664b5e7b81500145245b85d020037b6c7fac02b39c110eac296f5dba",
+        "d04105ec8edc1bb9cab512a13bc38193750f28fb0b85da36c1676f8696437c14"
+      ],
+      "worlds": 8,
+      "distinct": 8,
+      "final": "identified",
+      "states": 53,
+      "agreement": [
+        23,
+        17,
+        1763,
+        1847,
+        4291,
+        1800,
+        1560,
+        35,
+        27,
+        1763,
+        7020,
+        372060,
+        3354,
+        3108
+      ],
+      "budget": 10,
+      "probes": 14
+    },
+    "zero": {
+      "results": {
+        "none": {
+          "supplied": {
+            "path": [],
+            "cost": 0,
+            "queries": 0,
+            "survivors": 13,
+            "correct": 8,
+            "complete": 0,
+            "work": null
+          },
+          "alternatives": {
+            "n": 13,
+            "complete": 0,
+            "queries": 0,
+            "cost": 0,
+            "work": null
+          }
+        },
+        "fixed": {
+          "supplied": {
+            "path": [
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8,
+              9,
+              10
+            ],
+            "cost": 10,
+            "queries": 10,
+            "survivors": 8,
+            "correct": 53,
+            "complete": 0,
+            "work": null
+          },
+          "alternatives": {
+            "n": 13,
+            "complete": 5,
+            "queries": 99,
+            "cost": 99,
+            "work": null
+          }
+        },
+        "cheap": {
+          "supplied": {
+            "path": [
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8,
+              9,
+              10
+            ],
+            "cost": 10,
+            "queries": 10,
+            "survivors": 8,
+            "correct": 53,
+            "complete": 0,
+            "work": null
+          },
+          "alternatives": {
+            "n": 13,
+            "complete": 5,
+            "queries": 99,
+            "cost": 99,
+            "work": null
+          }
+        },
+        "random": {
+          "supplied": {
+            "path": [
+              54,
+              42,
+              4,
+              61,
+              34,
+              59,
+              28,
+              6,
+              8,
+              45
+            ],
+            "cost": 10,
+            "queries": 10,
+            "survivors": 6,
+            "correct": 58,
+            "complete": 0,
+            "work": null
+          },
+          "alternatives": {
+            "n": 832,
+            "complete": 362,
+            "queries": 6390,
+            "cost": 6390,
+            "work": null
+          }
+        },
+        "random_split": {
+          "supplied": {
+            "path": [
+              62,
+              38,
+              60,
+              46,
+              8,
+              41,
+              61
+            ],
+            "cost": 7,
+            "queries": 7,
+            "survivors": 4,
+            "correct": 64,
+            "complete": 1,
+            "work": null
+          },
+          "alternatives": {
+            "n": 832,
+            "complete": 832,
+            "queries": 3936,
+            "cost": 3936,
+            "work": null
+          }
+        },
+        "unit": {
+          "supplied": {
+            "path": [
+              54,
+              29,
+              33,
+              35
+            ],
+            "cost": 4,
+            "queries": 4,
+            "survivors": 4,
+            "correct": 64,
+            "complete": 1,
+            "work": null
+          },
+          "alternatives": {
+            "n": 13,
+            "complete": 13,
+            "queries": 46,
+            "cost": 46,
+            "work": null
+          }
+        },
+        "minimax": {
+          "supplied": {
+            "path": [
+              54,
+              29,
+              33,
+              35
+            ],
+            "cost": 4,
+            "queries": 4,
+            "survivors": 4,
+            "correct": 64,
+            "complete": 1,
+            "work": null
+          },
+          "alternatives": {
+            "n": 13,
+            "complete": 13,
+            "queries": 46,
+            "cost": 46,
+            "work": null
+          }
+        },
+        "split": {
+          "supplied": {
+            "path": [
+              54,
+              29,
+              33,
+              35
+            ],
+            "cost": 4,
+            "queries": 4,
+            "survivors": 4,
+            "correct": 64,
+            "complete": 1,
+            "work": null
+          },
+          "alternatives": {
+            "n": 13,
+            "complete": 13,
+            "queries": 46,
+            "cost": 46,
+            "work": null
+          }
+        },
+        "worker": {
+          "supplied": {
+            "path": [
+              54,
+              29,
+              33,
+              35
+            ],
+            "cost": 4,
+            "queries": 4,
+            "survivors": 4,
+            "correct": 64,
+            "complete": 1,
+            "work": 2487
+          },
+          "alternatives": {
+            "n": 13,
+            "complete": 13,
+            "queries": 46,
+            "cost": 46,
+            "work": 25366
+          }
+        },
+        "optimal": {
+          "supplied": {
+            "path": [
+              8,
+              29,
+              42,
+              35
+            ],
+            "cost": 4,
+            "queries": 4,
+            "survivors": 4,
+            "correct": 64,
+            "complete": 1,
+            "work": null
+          },
+          "alternatives": {
+            "n": 13,
+            "complete": 13,
+            "queries": 46,
+            "cost": 46,
+            "work": null
+          }
+        },
+        "exhaustive": {
+          "supplied": {
+            "path": [
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8,
+              9,
+              10,
+              11,
+              12,
+              13,
+              14,
+              15,
+              16,
+              17,
+              18,
+              19,
+              20,
+              21,
+              22,
+              23,
+              24,
+              25,
+              26,
+              27,
+              28,
+              29,
+              30,
+              31,
+              32,
+              33,
+              34,
+              35,
+              36,
+              37,
+              38,
+              39,
+              40,
+              41,
+              42,
+              43,
+              44,
+              45,
+              46,
+              47,
+              48,
+              49,
+              50,
+              51,
+              52,
+              53,
+              54,
+              55,
+              56,
+              57,
+              58,
+              59,
+              60,
+              61,
+              62,
+              63
+            ],
+            "cost": 63,
+            "queries": 63,
+            "survivors": 4,
+            "correct": 64,
+            "complete": 1,
+            "work": null
+          },
+          "alternatives": {
+            "n": 13,
+            "complete": 13,
+            "queries": 819,
+            "cost": 819,
+            "work": null
+          }
+        }
+      },
+      "pins": [
+        "61090dbce51040a7ead440167667e2e0f9a61175f4cd4dd6eae6a81a342fe3c2",
+        "c1314504611db2a93b1449f50ae1e6bf20f00bb9139ab0de709e931af4ab2ad9",
+        "627171eb661608eaf818f2d6310f761c7ee7df07c3c944ebf9871c54ef7fe0ca",
+        "2a2361af9e917f0b9be9eebaae7ca30bd06833c9a4dfb91189f72ab8afdcaadb",
+        "77690787cdbbae1092fbaeb458ca692df8e52f2a113e9fe37a08a00159ef77aa"
+      ],
+      "worlds": 13,
+      "distinct": 10,
+      "final": "no_distinguishing_probe",
+      "states": 836,
+      "agreement": [
+        3,
+        3,
+        1,
+        6,
+        5,
+        3,
+        4,
+        5,
+        2,
+        4,
+        5,
+        4,
+        5,
+        4,
+        3,
+        1,
+        6,
+        4,
+        2,
+        3,
+        5,
+        2,
+        3,
+        3,
+        3,
+        4,
+        6,
+        6,
+        4,
+        4,
+        4,
+        3,
+        3,
+        5,
+        3,
+        5,
+        6,
+        6,
+        3,
+        5,
+        3,
+        3,
+        2,
+        3,
+        3,
+        6,
+        0,
+        4,
+        4,
+        5,
+        2,
+        3,
+        3,
+        4,
+        2,
+        2,
+        5,
+        4,
+        4,
+        6,
+        2,
+        3,
+        4,
+        3
+      ],
+      "budget": 10,
+      "probes": 64
+    },
+    "maths9": {
+      "results": {
+        "none": {
+          "supplied": {
+            "path": [],
+            "cost": 0,
+            "queries": 0,
+            "survivors": 8,
+            "correct": 4,
+            "complete": 0,
+            "work": null
+          },
+          "alternatives": {
+            "n": 8,
+            "complete": 0,
+            "queries": 0,
+            "cost": 0,
+            "work": null
+          }
+        },
+        "fixed": {
+          "supplied": {
+            "path": [
+              1,
+              2,
+              7,
+              9
+            ],
+            "cost": 8,
+            "queries": 4,
+            "survivors": 2,
+            "correct": 10,
+            "complete": 0,
+            "work": null
+          },
+          "alternatives": {
+            "n": 8,
+            "complete": 0,
+            "queries": 32,
+            "cost": 64,
+            "work": null
+          }
+        },
+        "cheap": {
+          "supplied": {
+            "path": [
+              2,
+              9,
+              1,
+              7
+            ],
+            "cost": 8,
+            "queries": 4,
+            "survivors": 2,
+            "correct": 10,
+            "complete": 0,
+            "work": null
+          },
+          "alternatives": {
+            "n": 8,
+            "complete": 0,
+            "queries": 32,
+            "cost": 64,
+            "work": null
+          }
+        },
+        "random": {
+          "supplied": {
+            "path": [
+              8,
+              2,
+              1,
+              9
+            ],
+            "cost": 9,
+            "queries": 4,
+            "survivors": 2,
+            "correct": 10,
+            "complete": 0,
+            "work": null
+          },
+          "alternatives": {
+            "n": 512,
+            "complete": 32,
+            "queries": 1720,
+            "cost": 4440,
+            "work": null
+          }
+        },
+        "random_split": {
+          "supplied": {
+            "path": [
+              8,
+              7
+            ],
+            "cost": 7,
+            "queries": 2,
+            "survivors": 2,
+            "correct": 10,
+            "complete": 0,
+            "work": null
+          },
+          "alternatives": {
+            "n": 512,
+            "complete": 144,
+            "queries": 912,
+            "cost": 3800,
+            "work": null
+          }
+        },
+        "unit": {
+          "supplied": {
+            "path": [
+              10,
+              1
+            ],
+            "cost": 9,
+            "queries": 2,
+            "survivors": 1,
+            "correct": 14,
+            "complete": 1,
+            "work": null
+          },
+          "alternatives": {
+            "n": 8,
+            "complete": 8,
+            "queries": 16,
+            "cost": 72,
+            "work": null
+          }
+        },
+        "minimax": {
+          "supplied": {
+            "path": [
+              1,
+              7
+            ],
+            "cost": 6,
+            "queries": 2,
+            "survivors": 2,
+            "correct": 10,
+            "complete": 0,
+            "work": null
+          },
+          "alternatives": {
+            "n": 8,
+            "complete": 0,
+            "queries": 16,
+            "cost": 48,
+            "work": null
+          }
+        },
+        "split": {
+          "supplied": {
+            "path": [
+              1,
+              7
+            ],
+            "cost": 6,
+            "queries": 2,
+            "survivors": 2,
+            "correct": 10,
+            "complete": 0,
+            "work": null
+          },
+          "alternatives": {
+            "n": 8,
+            "complete": 0,
+            "queries": 16,
+            "cost": 48,
+            "work": null
+          }
+        },
+        "worker": {
+          "supplied": {
+            "path": [
+              1,
+              7
+            ],
+            "cost": 6,
+            "queries": 2,
+            "survivors": 2,
+            "correct": 10,
+            "complete": 0,
+            "work": 264
+          },
+          "alternatives": {
+            "n": 8,
+            "complete": 0,
+            "queries": 16,
+            "cost": 48,
+            "work": 2112
+          }
+        },
+        "optimal": {
+          "supplied": {
+            "path": [
+              1,
+              10
+            ],
+            "cost": 9,
+            "queries": 2,
+            "survivors": 1,
+            "correct": 14,
+            "complete": 1,
+            "work": null
+          },
+          "alternatives": {
+            "n": 8,
+            "complete": 8,
+            "queries": 16,
+            "cost": 72,
+            "work": null
+          }
+        },
+        "exhaustive": {
+          "supplied": {
+            "path": [
+              1,
+              2,
+              3,
+              7,
+              8,
+              9,
+              10
+            ],
+            "cost": 25,
+            "queries": 7,
+            "survivors": 1,
+            "correct": 14,
+            "complete": 1,
+            "work": null
+          },
+          "alternatives": {
+            "n": 8,
+            "complete": 8,
+            "queries": 56,
+            "cost": 200,
+            "work": null
+          }
+        }
+      },
+      "pins": [
+        "b6a2623d2bd9ec2db10acd388c1b0bc2bbb6b8a840a5657e1dd27220c350313a",
+        "3ea6e631808b11f89f3678caae215855ee8874ad708df5dac5b71f79a9b1d44d",
+        "e083e7612703079672636645276941a9311c93f5628f59d4993acdd94b907eac"
+      ],
+      "worlds": 8,
+      "distinct": 8,
+      "final": "budget",
+      "states": 37,
+      "agreement": [
+        23,
+        17,
+        1763,
+        1847,
+        4291,
+        1800,
+        1560,
+        35,
+        null,
+        1763,
+        null,
+        null,
+        3354,
+        null
+      ],
+      "budget": 9,
+      "probes": 14
+    }
+  },
+  "arithmetic": {
+    "probes": [
+      [
+        2,
+        2
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        1,
+        1
+      ],
+      [
+        2,
+        3
+      ],
+      [
+        3,
+        2
+      ],
+      [
+        4,
+        4
+      ]
+    ],
+    "first": {
+      "active": [
+        true,
+        true
+      ],
+      "agreement": [
+        4,
+        0,
+        null,
+        null,
+        null,
+        null
+      ],
+      "next": 3,
+      "ok": true,
+      "ranking": [
+        [
+          3,
+          1,
+          1
+        ],
+        [
+          4,
+          2,
+          1
+        ],
+        [
+          2,
+          4,
+          1
+        ]
+      ],
+      "rejections": [],
+      "remaining": 5,
+      "state": "provisional",
+      "stop": "investigate",
+      "survivors": [
+        0,
+        1
+      ],
+      "work": {
+        "checks": 4,
+        "reads": 12
+      }
+    },
+    "runs": [
+      {
+        "y": 5,
+        "state": "established",
+        "pin": "05e8ed989292b57a7edcc556a1d6e00656b92c3ac44e8e0e043455c8687f415a",
+        "restored": "b7109e979aef8f826f64126d5680b0dc1998ad4a94ce92be35dd2b18d0271c72"
+      },
+      {
+        "y": 6,
+        "state": "established",
+        "pin": "39385906d39a7bff888c9a2f489eabe3490c62af794bdccf465cd39d7f1977a1",
+        "restored": "34a1e197e9350ba5e2125d745f4cf3088b4e2c3b6dbe82440dfe64b8b724652e"
+      },
+      {
+        "y": 7,
+        "state": "contradicted",
+        "pin": "208c9e9ecd9bd0dea88cc24b2315d37e0880ff9fca613f2b1881169de8b6b031",
+        "restored": "944e613cbf911b15d9a37fc26ed76eda74b2b3f32bf744d50553ae72487427c8"
+      }
+    ]
+  },
+  "many": {
+    "worker": {
+      "n": 8,
+      "complete": 8,
+      "queries": 72,
+      "cost": 72,
+      "work": 425688
+    },
+    "split": {
+      "n": 8,
+      "complete": 8,
+      "queries": 72,
+      "cost": 72,
+      "work": null
+    },
+    "unit": {
+      "n": 8,
+      "complete": 0,
+      "queries": 35,
+      "cost": 96,
+      "work": null
+    },
+    "minimax": {
+      "n": 8,
+      "complete": 8,
+      "queries": 72,
+      "cost": 72,
+      "work": null
+    },
+    "cheap": {
+      "n": 8,
+      "complete": 0,
+      "queries": 96,
+      "cost": 96,
+      "work": null
+    },
+    "fixed": {
+      "n": 8,
+      "complete": 0,
+      "queries": 41,
+      "cost": 96,
+      "work": null
+    },
+    "random": {
+      "n": 512,
+      "complete": 0,
+      "queries": 3285,
+      "cost": 6144,
+      "work": null
+    },
+    "random_split": {
+      "n": 512,
+      "complete": 18,
+      "queries": 2798,
+      "cost": 6142,
+      "work": null
+    },
+    "optimal": {
+      "n": 8,
+      "complete": 8,
+      "queries": 72,
+      "cost": 72,
+      "work": null
+    },
+    "exhaustive": {
+      "n": 8,
+      "complete": 8,
+      "queries": 304,
+      "cost": 664,
+      "work": null
+    }
+  }
+}

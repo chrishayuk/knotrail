@@ -1,0 +1,20 @@
+{
+  "host": "Darwin",
+  "arch": "arm64",
+  "python": "3.12.2",
+  "worker": "485d95986be42ffbebd481a08d175215c349d1fbb5adfda82807e47589e393be",
+  "rows": 164,
+  "worlds": 82,
+  "queries": 528,
+  "matrix_ms": 0.9511,
+  "index_ms": 0.8113,
+  "bitset_ms": 18.4124,
+  "jsonl_worker_ms": 317.0864,
+  "packed_incidence_bytes": 2672,
+  "peak_worker_rss_bytes": 3178496,
+  "fit_bytes": 389120,
+  "cold_appends": 7,
+  "history_bytes": 2457600,
+  "fit_and_cold_append_cpu_ms": 151.728,
+  "cold_read_ms": 11.8542
+}

@@ -1,0 +1,669 @@
+{
+  "discovery": {
+    "inputs": 64,
+    "raw": 240,
+    "distinct": 164,
+    "summary": {
+      "worker": {
+        "n": 164,
+        "complete": 164,
+        "queries": 1220,
+        "cost": 1220,
+        "work": 3785280
+      },
+      "split": {
+        "n": 164,
+        "complete": 164,
+        "queries": 1220,
+        "cost": 1220,
+        "work": null
+      },
+      "minimax": {
+        "n": 164,
+        "complete": 164,
+        "queries": 1220,
+        "cost": 1220,
+        "work": null
+      },
+      "fixed": {
+        "n": 164,
+        "complete": 40,
+        "queries": 1510,
+        "cost": 1510,
+        "work": null
+      },
+      "random": {
+        "n": 164,
+        "complete": 88,
+        "queries": 1480,
+        "cost": 1480,
+        "work": null
+      },
+      "random_split": {
+        "n": 164,
+        "complete": 152,
+        "queries": 1314,
+        "cost": 1314,
+        "work": null
+      },
+      "exhaustive": {
+        "n": 164,
+        "complete": 164,
+        "queries": 10496,
+        "cost": 10496,
+        "work": null
+      }
+    },
+    "missing": {
+      "premature_agreement": 164,
+      "one_uniform_check_hits": 51,
+      "all_checks_hit": 164
+    }
+  },
+  "corners": {
+    "normal": {
+      "stop": "investigate",
+      "results": {
+        "worker": {
+          "n": 64,
+          "complete": 64,
+          "queries": 64,
+          "cost": 64,
+          "work": 3968
+        },
+        "split": {
+          "n": 64,
+          "complete": 64,
+          "queries": 64,
+          "cost": 64,
+          "work": null
+        },
+        "random": {
+          "n": 64,
+          "complete": 10,
+          "queries": 64,
+          "cost": 64,
+          "work": null
+        },
+        "random_split": {
+          "n": 64,
+          "complete": 64,
+          "queries": 64,
+          "cost": 64,
+          "work": null
+        },
+        "cheap": {
+          "n": 64,
+          "complete": 8,
+          "queries": 64,
+          "cost": 64,
+          "work": null
+        },
+        "fixed": {
+          "n": 64,
+          "complete": 8,
+          "queries": 64,
+          "cost": 64,
+          "work": null
+        },
+        "exhaustive": {
+          "n": 64,
+          "complete": 64,
+          "queries": 640,
+          "cost": 640,
+          "work": null
+        },
+        "none": {
+          "n": 64,
+          "complete": 0,
+          "queries": 0,
+          "cost": 0,
+          "work": null
+        }
+      }
+    },
+    "expensive": {
+      "stop": "budget",
+      "results": {
+        "worker": {
+          "n": 64,
+          "complete": 0,
+          "queries": 0,
+          "cost": 0,
+          "work": 2432
+        },
+        "split": {
+          "n": 64,
+          "complete": 0,
+          "queries": 0,
+          "cost": 0,
+          "work": null
+        },
+        "random": {
+          "n": 64,
+          "complete": 0,
+          "queries": 64,
+          "cost": 64,
+          "work": null
+        },
+        "random_split": {
+          "n": 64,
+          "complete": 0,
+          "queries": 0,
+          "cost": 0,
+          "work": null
+        },
+        "cheap": {
+          "n": 64,
+          "complete": 0,
+          "queries": 64,
+          "cost": 64,
+          "work": null
+        },
+        "fixed": {
+          "n": 64,
+          "complete": 0,
+          "queries": 64,
+          "cost": 64,
+          "work": null
+        },
+        "exhaustive": {
+          "n": 64,
+          "complete": 64,
+          "queries": 640,
+          "cost": 768,
+          "work": null
+        },
+        "none": {
+          "n": 64,
+          "complete": 0,
+          "queries": 0,
+          "cost": 0,
+          "work": null
+        }
+      }
+    },
+    "inaccessible": {
+      "stop": "no_distinguishing_probe",
+      "results": {
+        "worker": {
+          "n": 64,
+          "complete": 0,
+          "queries": 0,
+          "cost": 0,
+          "work": 2432
+        },
+        "split": {
+          "n": 64,
+          "complete": 0,
+          "queries": 0,
+          "cost": 0,
+          "work": null
+        },
+        "random": {
+          "n": 64,
+          "complete": 0,
+          "queries": 64,
+          "cost": 64,
+          "work": null
+        },
+        "random_split": {
+          "n": 64,
+          "complete": 0,
+          "queries": 0,
+          "cost": 0,
+          "work": null
+        },
+        "cheap": {
+          "n": 64,
+          "complete": 0,
+          "queries": 64,
+          "cost": 64,
+          "work": null
+        },
+        "fixed": {
+          "n": 64,
+          "complete": 0,
+          "queries": 64,
+          "cost": 64,
+          "work": null
+        },
+        "exhaustive": {
+          "n": 64,
+          "complete": 0,
+          "queries": 576,
+          "cost": 576,
+          "work": null
+        },
+        "none": {
+          "n": 64,
+          "complete": 0,
+          "queries": 0,
+          "cost": 0,
+          "work": null
+        }
+      }
+    }
+  },
+  "scope": {
+    "False/False": {
+      "gain": 417,
+      "loss": 296,
+      "unchanged_decisions": 1349
+    },
+    "False/True": {
+      "gain": 417,
+      "loss": 296,
+      "unchanged_decisions": 1349
+    },
+    "True/False": {
+      "gain": 1033,
+      "loss": 0,
+      "unchanged_decisions": 1029
+    },
+    "True/True": {
+      "gain": 1033,
+      "loss": 0,
+      "unchanged_decisions": 1029
+    }
+  },
+  "archive": {
+    "histories": [
+      {
+        "before": [
+          1,
+          1
+        ],
+        "after": [
+          null,
+          null
+        ],
+        "pin": "9d74539254c0ebda22f9f4cae198653c443fa3ee447ad37c66b183dd4e739da9"
+      },
+      {
+        "before": [
+          1,
+          1
+        ],
+        "after": [
+          1,
+          1
+        ],
+        "pin": "c9fc808656dab338dff78e343cc8115e471510daa1232fd3188912a7fa72f5e2"
+      }
+    ],
+    "restored": "26ca7490c3d0455012f6f44aba22c65e49b4560fca15b7752dc167f85c898661",
+    "known_distinction_coverage": {
+      "first": 256,
+      "targeted": 2048,
+      "full": 2048,
+      "random": 261,
+      "rank": 256,
+      "recent": 256
+    },
+    "tests": 2048
+  },
+  "integrated": [
+    {
+      "pair": [
+        0,
+        1
+      ],
+      "path": [
+        15,
+        51,
+        28,
+        21,
+        16,
+        18,
+        32
+      ],
+      "held": 56,
+      "initial_repairs": 2,
+      "extra": [
+        0
+      ],
+      "rejected_occurrence": 8,
+      "newest_reverse_correct": false,
+      "final": "6cd59aa8e6b63c808b4f4f621212cbd4babb107cafc5596488dc44ca328f831b",
+      "historical": "079fb140b0946cf92c7b6c85a31fec0ae92a5a1bf432277b47ca6de206fc5803",
+      "restored_conflict": "c175c7d0ce7920ecbe02e3781659636b7841375324a9889d15df93a23eb0f8fe",
+      "retained": 64
+    },
+    {
+      "pair": [
+        0,
+        2
+      ],
+      "path": [
+        15,
+        3,
+        7,
+        24,
+        32,
+        40
+      ],
+      "held": 57,
+      "initial_repairs": 1,
+      "extra": [],
+      "rejected_occurrence": 7,
+      "newest_reverse_correct": false,
+      "final": "e08ce1ee66a897662a1b689ae28efcf3f9645d59aecd6f7c6e482ae98c6e695e",
+      "historical": "08d4b21be7c458a1bd025bf2b27f2b433043193ef89849248df808c496f86ff4",
+      "restored_conflict": "6997ab8e2db35b545f84e0efa521d3cfcccc68e16a63f04c780ea441d7ae482a",
+      "retained": 64
+    },
+    {
+      "pair": [
+        0,
+        3
+      ],
+      "path": [
+        15,
+        3,
+        7,
+        53,
+        20,
+        32
+      ],
+      "held": 57,
+      "initial_repairs": 1,
+      "extra": [],
+      "rejected_occurrence": 7,
+      "newest_reverse_correct": false,
+      "final": "25d914c528ad06539a7953de2ca2c1e94452d3c2f595263d2e99aab52db63421",
+      "historical": "3082ad883e6a891c1e1e3b4a74023c4ee9e48cc5b4b29048b5c18972232e32ba",
+      "restored_conflict": "f1d02540a1a6263bc0f52809fe56ba574c124a024ce6fc826e1b9036ef084a8a",
+      "retained": 64
+    },
+    {
+      "pair": [
+        0,
+        4
+      ],
+      "path": [
+        15,
+        3,
+        1,
+        50,
+        18,
+        32
+      ],
+      "held": 57,
+      "initial_repairs": 1,
+      "extra": [],
+      "rejected_occurrence": 7,
+      "newest_reverse_correct": false,
+      "final": "bffa7b02ba5e234ea838c1d87839a4c49feec2f51daa84371fd41dd9d0b69c2f",
+      "historical": "3c5c9a5bbd4c7bf0e06256ed0eb8626c52a6857b5f8112b8816c53bf0368021c",
+      "restored_conflict": "24735a2e7c3b3cc9fcb998ae495913bed79474d143d4f887ae76d4c78225208c",
+      "retained": 64
+    },
+    {
+      "pair": [
+        0,
+        5
+      ],
+      "path": [
+        15,
+        3,
+        1,
+        30,
+        32,
+        33
+      ],
+      "held": 57,
+      "initial_repairs": 1,
+      "extra": [],
+      "rejected_occurrence": 7,
+      "newest_reverse_correct": false,
+      "final": "d86f877cc9afc457fe399374da8cb2bcf17683cb55985595e9f9674d8bc48dcf",
+      "historical": "45c56061c2ea96d939cc54ee683b5f9b70fc5e6afc77c36cca40af45191d2e8a",
+      "restored_conflict": "52726e6a6833d3c6690b6adf4139284ffb49c3161b62a777b4eb2676e6898f76",
+      "retained": 64
+    },
+    {
+      "pair": [
+        1,
+        2
+      ],
+      "path": [
+        15,
+        3,
+        7,
+        24,
+        8,
+        16
+      ],
+      "held": 57,
+      "initial_repairs": 1,
+      "extra": [],
+      "rejected_occurrence": 7,
+      "newest_reverse_correct": false,
+      "final": "9ae9bf01f486ea5c97aa9592589bf2a0da3010a337ac9c3ebed664abef4eb8a8",
+      "historical": "348623c2b0209046ddc799235c68d5c38ae970371d2bd8b8f4660b8ce2a14895",
+      "restored_conflict": "3200eaf8163de3bbcf64a22a591131da3cda4366d7c24d07ba405d7b535ddc8f",
+      "retained": 64
+    },
+    {
+      "pair": [
+        1,
+        3
+      ],
+      "path": [
+        15,
+        3,
+        7,
+        53,
+        20,
+        4,
+        16
+      ],
+      "held": 56,
+      "initial_repairs": 1,
+      "extra": [],
+      "rejected_occurrence": 8,
+      "newest_reverse_correct": false,
+      "final": "480e7c5042db74412b14dcfa54c4e84c0aa5480ed5c8e21735f09b9a3d02049a",
+      "historical": "8f1d154085d83bb0818e0d9b677084671a4ebdd708aa149438567763e4c06500",
+      "restored_conflict": "bd3fbfeed7d9f025fbbe9546b8e648427c04f7cb84c1b0ef5dbaa6617ee95c48",
+      "retained": 64
+    },
+    {
+      "pair": [
+        1,
+        4
+      ],
+      "path": [
+        15,
+        3,
+        1,
+        50,
+        18,
+        2,
+        16
+      ],
+      "held": 56,
+      "initial_repairs": 1,
+      "extra": [],
+      "rejected_occurrence": 8,
+      "newest_reverse_correct": false,
+      "final": "0afe2c77a85d979b6253d4c9c1dbb1f03716c271a5deeab4bce59be322621226",
+      "historical": "a95fa82d4440812732781cdbceb6247c158a1c21b14e4937c3a0203731b271f2",
+      "restored_conflict": "b9a38f12d05b6fd3183242efeb0d208514cd406bc3cf7dbaa22adc13942db5f2",
+      "retained": 64
+    },
+    {
+      "pair": [
+        1,
+        5
+      ],
+      "path": [
+        15,
+        3,
+        1,
+        30,
+        6,
+        8,
+        17
+      ],
+      "held": 56,
+      "initial_repairs": 1,
+      "extra": [],
+      "rejected_occurrence": 8,
+      "newest_reverse_correct": false,
+      "final": "2e417d8b78a4001a047923f2881839cbc25afd1d494e717cf990ecefa489a9d2",
+      "historical": "47871a2318ce45a3d622e005d7cade205bef5377c1bbf8ba44b8d79051968acc",
+      "restored_conflict": "b1592deb48de5bb489569209d87e02c70c9f5990181560deb29e093c7ea6761d",
+      "retained": 64
+    },
+    {
+      "pair": [
+        2,
+        3
+      ],
+      "path": [
+        15,
+        51,
+        28,
+        36,
+        32,
+        4,
+        8
+      ],
+      "held": 56,
+      "initial_repairs": 1,
+      "extra": [],
+      "rejected_occurrence": 8,
+      "newest_reverse_correct": false,
+      "final": "955c9d75b7dccb67aff9531333405eb45cb7cc2271fcf6dfde34217507124a67",
+      "historical": "fa411021a09a5b21ae919c0632459dba5b15c0bebfbcdf94d79ea242107eb128",
+      "restored_conflict": "437567a2c9224a5a6daa26234c632fce904cbdaf4c87504a777fb112018691cf",
+      "retained": 64
+    },
+    {
+      "pair": [
+        2,
+        4
+      ],
+      "path": [
+        15,
+        51,
+        17,
+        18,
+        6,
+        8
+      ],
+      "held": 57,
+      "initial_repairs": 1,
+      "extra": [],
+      "rejected_occurrence": 7,
+      "newest_reverse_correct": false,
+      "final": "c410191901f94d0389f17c0a253c596c37198517bd9f73caddf5be10701d5737",
+      "historical": "e47053385005050d5f36e2b2ceb6337761959d95d7c2203fb84d16d2074270b7",
+      "restored_conflict": "7ae9f7688ec775fc3da4a06db917616e87fb2fe8f6fdda3d73469092e0619e19",
+      "retained": 64
+    },
+    {
+      "pair": [
+        2,
+        5
+      ],
+      "path": [
+        15,
+        51,
+        17,
+        1,
+        5,
+        8
+      ],
+      "held": 57,
+      "initial_repairs": 2,
+      "extra": [
+        6,
+        0
+      ],
+      "rejected_occurrence": 7,
+      "newest_reverse_correct": false,
+      "final": "610c48e84395d65febf1763153df84d3e7a1845e94b2863500eab3e146d412a7",
+      "historical": "f645a0fc94a0d650f3311da1a4948d560cfaa6d6d63da2c6f8d6bb5132ccd0e7",
+      "restored_conflict": "584d9de6cc76599c45290bd0861ede6ee23658bc1f484568ce38ded05bcc5f75",
+      "retained": 64
+    },
+    {
+      "pair": [
+        3,
+        4
+      ],
+      "path": [
+        15,
+        51,
+        17,
+        18,
+        6,
+        2,
+        4
+      ],
+      "held": 56,
+      "initial_repairs": 1,
+      "extra": [],
+      "rejected_occurrence": 8,
+      "newest_reverse_correct": false,
+      "final": "8484888ac88edbdbb35c784fd3ad5868582aab755afca7d31a74e0bb067e5772",
+      "historical": "96851ff779b5cc24c66c4b5b64a7aec934a88cad748eaa34e7777019e11760b3",
+      "restored_conflict": "469b8a3b9aeea56b648200b2161fd8f5ba0f6dfef153621fcb979375486e818f",
+      "retained": 64
+    },
+    {
+      "pair": [
+        3,
+        5
+      ],
+      "path": [
+        15,
+        51,
+        17,
+        1,
+        5,
+        4
+      ],
+      "held": 57,
+      "initial_repairs": 2,
+      "extra": [
+        0
+      ],
+      "rejected_occurrence": 7,
+      "newest_reverse_correct": false,
+      "final": "1097a946e661434a52451093e068134be88daa1f105d635613c0a51151c82759",
+      "historical": "cfd33066abc7e0a164b3aa111fe84a7501754ffd4f3c9169671111bdc682d651",
+      "restored_conflict": "8acb822176f3ffb0a74ccc914d633dc1c4324e13e5c8497342efdf6a60307455",
+      "retained": 64
+    },
+    {
+      "pair": [
+        4,
+        5
+      ],
+      "path": [
+        15,
+        51,
+        28,
+        36,
+        9,
+        1,
+        2
+      ],
+      "held": 56,
+      "initial_repairs": 2,
+      "extra": [
+        0
+      ],
+      "rejected_occurrence": 8,
+      "newest_reverse_correct": false,
+      "final": "e4d69a67f4b1140a24c719eb29dc652167e5f1bb7bedfe03acc54671ef0f16e5",
+      "historical": "3158e42b2d23702e7a8f4b2808111fe382840d8d0d6f82533c92b1fcb2258333",
+      "restored_conflict": "e8b28b815c1f36c7fb0af0a30acc75d25ce40129ca364b1db1cf4ba21a1dbeb6",
+      "retained": 64
+    }
+  ]
+}
