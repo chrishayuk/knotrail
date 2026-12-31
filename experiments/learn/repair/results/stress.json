@@ -1,0 +1,146 @@
+{
+  "recheck_transitions": 1258,
+  "source_assessment": {
+    "chosen4": {
+      "banks": [
+        {
+          "audits": 3.156420190697399,
+          "child": 0.9968624061164627,
+          "child_gain": 0.015433625580712635,
+          "child_loss": 0.0,
+          "gain": 0.01070888175466368,
+          "loss": 0.0,
+          "loss_witness": null,
+          "net": 90.04131535262697,
+          "recovery": 0.9987268737154343,
+          "safe": true
+        },
+        {
+          "audits": 3.486041,
+          "child": 0.9757047971211553,
+          "child_gain": 0.03458058238856376,
+          "child_loss": 0.0,
+          "gain": 0.022373905255716874,
+          "loss": 0.0,
+          "loss_witness": null,
+          "net": 18.56935968720762,
+          "recovery": 0.9857699306745918,
+          "safe": true
+        },
+        {
+          "audits": 4.0,
+          "child": 0.5054805703125,
+          "child_gain": 0.5054805703125,
+          "child_loss": 0.0,
+          "gain": 0.5238140625,
+          "loss": 0.0,
+          "loss_witness": null,
+          "net": 14.001753529806956,
+          "recovery": 0.5238140625,
+          "safe": true
+        }
+      ],
+      "individual": true,
+      "late": 0.5054805703125,
+      "net": 122.61242856964154,
+      "paid": 10.6424611906974
+    },
+    "incomplete": {
+      "banks": [
+        {
+          "audits": 3.0171745758373736,
+          "child": 0.9968624061164627,
+          "child_gain": 0.015433625580712635,
+          "child_loss": 0.0,
+          "gain": 0.01070888175466368,
+          "loss": 0.0,
+          "loss_witness": null,
+          "net": 86.58042412602124,
+          "recovery": 0.9987268737154343,
+          "safe": true
+        },
+        {
+          "audits": 3.0499263556365612,
+          "child": 0.9757047971211553,
+          "child_gain": 0.03458058238856376,
+          "child_loss": 0.0,
+          "gain": 0.022373905255716874,
+          "loss": 0.0,
+          "loss_witness": null,
+          "net": 13.954875418982578,
+          "recovery": 0.9857699306745918,
+          "safe": true
+        },
+        {
+          "audits": 4.0,
+          "child": 0.5054805703125,
+          "child_gain": 0.5054805703125,
+          "child_loss": 0.0,
+          "gain": 0.5238140625,
+          "loss": 0.0,
+          "loss_witness": null,
+          "net": 14.001753529806956,
+          "recovery": 0.5238140625,
+          "safe": true
+        }
+      ],
+      "individual": true,
+      "late": 0.5054805703125,
+      "net": 114.53705307481077,
+      "paid": 10.067100931473934
+    },
+    "original": {
+      "banks": [
+        {
+          "audits": 3.0,
+          "child": 0.98142878053575,
+          "child_gain": 0.0,
+          "child_loss": 0.0,
+          "gain": 0.0,
+          "loss": 0.0,
+          "loss_witness": null,
+          "net": 86.05106059420638,
+          "recovery": 0.9880179919607707,
+          "safe": true
+        },
+        {
+          "audits": 3.0,
+          "child": 0.9411242147325916,
+          "child_gain": 0.0,
+          "child_loss": 0.0,
+          "gain": 0.0,
+          "loss": 0.0,
+          "loss_witness": null,
+          "net": 13.62797812833436,
+          "recovery": 0.963396025418875,
+          "safe": true
+        },
+        {
+          "audits": 3.0,
+          "child": 0.0,
+          "child_gain": 0.0,
+          "child_loss": 0.0,
+          "gain": 0.0,
+          "loss": 0.0,
+          "loss_witness": null,
+          "net": -3.0,
+          "recovery": 0.0,
+          "safe": true
+        }
+      ],
+      "individual": true,
+      "late": 0.0,
+      "net": 96.67903872254074,
+      "paid": 9.0
+    }
+  },
+  "successful_uses": [
+    [
+      37
+    ],
+    [],
+    [
+      37
+    ]
+  ]
+}
