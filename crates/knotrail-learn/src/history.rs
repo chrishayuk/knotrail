@@ -1,8 +1,9 @@
 //! Acquisition and qualification in a linear native Core history.
 //!
-//! Each decision adds a fresh node and its ordered uses in one Core commit.
+//! One or more independent decisions can share a Core input revision.
 //! Its parent pins all referenced inputs. No policy is inferred from agreement.
 //! Reopen with the full commit ancestry. Callers retain publication control.
+mod wire;
 use crate::evidence::{Independence, Permissions};
 use crate::{check, Failure, Result};
 use knotrail::{
@@ -13,7 +14,9 @@ use knotrail::{
     Id, Pin,
 };
 use std::collections::{BTreeMap, BTreeSet};
+use wire::{decode, encode, read_panel};
 
+const PANEL: &str = "learn_panel_v1";
 const ACQUIRE: &str = "learn_acquire_v1";
 const QUALIFY: &str = "learn_qualify_v1";
 const REVOKE: &str = "learn_revoke_v1";
@@ -76,6 +79,39 @@ pub enum Decision {
         reason: String,
     },
 }
+/// A producer's report of the search family at this decision. No statistical
+/// threshold follows from these counts. The family is a native producer node.
+#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+pub struct Investigation {
+    /// Stable search family in the input graph.
+    pub family: Id,
+    /// Candidates actually investigated, including rejected offers.
+    pub candidates: u64,
+    /// One-based investigation number declared for this family, if known.
+    pub round: Option<u64>,
+}
+/// A decision made against the same reviewed graph as the rest of its batch.
+/// IDs in a batch must increase. Use separate commits for sequential decisions.
+#[derive(Debug, Clone, Eq, PartialEq)]
+pub struct Submission {
+    /// Fresh decision node.
+    pub id: Id,
+    /// First free use ID for this decision.
+    pub first_edge: Id,
+    /// Full semantics, even when reusing an earlier panel.
+    pub decision: Decision,
+    /// Optional producer report. Omission leaves the search extent unknown.
+    pub investigation: Option<Investigation>,
+    /// Earlier native panel with exactly the same ordered evidence.
+    /// A change to the underlying evidence invalidates all its readers.
+    pub evidence_from: Option<Id>,
+}
+fn observations(d: &Decision) -> &[Evidence] {
+    match d {
+        Decision::Acquire { evidence, .. } | Decision::Qualify { evidence, .. } => evidence,
+        Decision::Revoke { .. } => &[],
+    }
+}
 /// Immutable evidence record. The ID names the decision node.
 #[derive(Debug, Clone, Eq, PartialEq)]
 pub struct Entry {
@@ -87,6 +123,10 @@ pub struct Entry {
     pub revision: Pin,
     /// Ordered facts and declared policy.
     pub decision: Decision,
+    /// Search size and repeated investigation, when declared.
+    pub investigation: Option<Investigation>,
+    /// Source panel when the same ordered evidence was reused.
+    pub evidence_from: Option<Id>,
     /// First loss of validity, including through ancestors.
     pub invalidated: Option<Pin>,
 }
@@ -97,6 +137,8 @@ pub struct History {
     entries: BTreeMap<Id, Entry>,
     order: Vec<Id>,
     groups: BTreeMap<Id, String>,
+    latest: BTreeMap<Id, BTreeMap<String, Id>>,
+    panels: BTreeMap<Id, (Vec<Evidence>, bool)>,
 }
 impl History {
     /// Decision order follows commits, never node numbering.
@@ -119,7 +161,7 @@ impl History {
         }
     }
     fn latest(&self, id: Id, scope: &str) -> Option<&Entry> {
-        self.order.iter().rev().map(|n| &self.entries[n]).find(|e|matches!(&e.decision,Decision::Qualify{acquisition,scope:s,..} if *acquisition==id && s==scope))
+        self.get(*self.latest.get(&id)?.get(scope)?)
     }
     /// Compare the declared assessment groups to all acquisition ancestors
     /// as of the assessment. This result does not grant authority.
@@ -288,27 +330,218 @@ impl History {
         first_edge: Id,
         d: &Decision,
     ) -> Result<Commit> {
+        self.append_batch(
+            store,
+            &[Submission {
+                id,
+                first_edge,
+                decision: d.clone(),
+                investigation: None,
+                evidence_from: None,
+            }],
+        )
+    }
+    /// Prepare an atomic set of independent decisions on the current pin.
+    /// All references must predate the set. Order by increasing ID. There may
+    /// be at most one assessment per (acquisition, scope). Revoke separately.
+    pub fn append_batch(&self, store: &Store<'_>, items: &[Submission]) -> Result<Commit> {
+        check(
+            !items.is_empty() && items.windows(2).all(|w| w[0].id < w[1].id),
+            "empty or unordered decision set",
+        )?;
         let g = core(Graph::open(store, self.head))?;
-        check(core(g.occurrence(id))?.is_none(), "decision id collision")?;
-        self.validate(&g, d)?;
-        let edits = encode(id, first_edge, d)?;
+        let mut edits = vec![];
+        let mut groups = BTreeMap::new();
+        let mut assessments = BTreeSet::new();
+        for item in items {
+            check(
+                core(g.occurrence(item.id))?.is_none(),
+                "decision id collision",
+            )?;
+            self.validate(&g, &item.decision)?;
+            match &item.decision {
+                Decision::Revoke { .. } => check(items.len() == 1, "isolate revocations")?,
+                Decision::Qualify {
+                    acquisition, scope, ..
+                } => check(
+                    assessments.insert((*acquisition, scope)),
+                    "duplicate assessment scope",
+                )?,
+                _ => {}
+            }
+            if let Some(i) = item.investigation {
+                check(
+                    i.round != Some(0) && !reserved(core(g.get(i.family))?.record.label),
+                    "invalid investigation family or round",
+                )?;
+            }
+            let obs = observations(&item.decision);
+            if let Some(id) = item.evidence_from {
+                check(
+                    !obs.is_empty()
+                        && self
+                            .panels
+                            .get(&id)
+                            .is_some_and(|(panel, live)| *live && panel == obs),
+                    "invalid evidence reference",
+                )?;
+            }
+            for e in obs {
+                if let Some(group) = &e.group {
+                    check(
+                        groups.insert(e.node, group).is_none_or(|v| v == group),
+                        "inconsistent group within batch",
+                    )?;
+                }
+            }
+            edits.extend(encode(item)?);
+        }
         core(commit(store, &[self.head], &edits))
     }
-    /// Open a verified store at an immutable revision. Untracked legacy nodes
-    /// remain untracked. Merges require an explicit reconciliation and are refused.
+    /// Declare an immutable ordered evidence panel. References to it
+    /// depend on the observations, never on another consumer's grant.
+    pub fn panel(
+        &self,
+        store: &Store<'_>,
+        id: Id,
+        first: Id,
+        evidence: &[Evidence],
+    ) -> Result<Commit> {
+        let g = core(Graph::open(store, self.head))?;
+        check(
+            !evidence.is_empty() && core(g.occurrence(id))?.is_none(),
+            "empty or colliding panel",
+        )?;
+        let mut seen = BTreeSet::new();
+        let mut edges = Vec::new();
+        for e in evidence {
+            check(
+                seen.insert(e.node) && !reserved(core(g.get(e.node))?.record.label),
+                "invalid panel member",
+            )?;
+            if let Some(group) = &e.group {
+                check(
+                    !group.trim().is_empty() && self.groups.get(&e.node).is_none_or(|v| v == group),
+                    "inconsistent panel group",
+                )?;
+            }
+            let edge = first
+                .checked_add(edges.len() as u64)
+                .ok_or_else(|| Failure::Invalid("panel overflow".into()))?;
+            let prop = e.group.as_deref().map(|v| ("group", Value::Text(v)));
+            edges.push(EdgeDecl {
+                id: edge,
+                target: e.node,
+                port: 0,
+                weight: 1.,
+                body: core(Body::new("evidence", edge, prop.as_slice()))?,
+            });
+        }
+        core(commit(
+            store,
+            &[self.head],
+            &[
+                Edit::PutNode(id, core(Body::new(PANEL, id, &[]))?),
+                Edit::SetRow(id, edges),
+            ],
+        ))
+    }
+    /// Last validated revision.
+    pub fn head(&self) -> Pin {
+        self.head
+    }
+    /// Read a single declared decision and at most one shared evidence row at
+    /// this graph. This is historical content only. Use a validated History
+    /// for effective permissions, independence, input pins and invalidation.
+    pub fn inspect(g: &Graph<'_>, id: Id) -> Result<Submission> {
+        let n = core(g.get(id))?;
+        let uses = core(g.row(id))?;
+        let first_edge = uses
+            .uses()
+            .first()
+            .ok_or_else(|| Failure::Invalid("missing subject".into()))?
+            .id;
+        let mut decision = decode(n.record, &uses)?;
+        let mut investigation = None;
+        let mut evidence_from = None;
+        for e in uses.uses() {
+            match e.record.label {
+                "investigation" => {
+                    let Some(Value::Uint(candidates)) = n.record.get("candidates") else {
+                        return Err(Failure::Invalid("missing population".into()));
+                    };
+                    let round = match n.record.get("round") {
+                        None => None,
+                        Some(Value::Uint(round)) if round > 0 => Some(round),
+                        _ => return Err(Failure::Invalid("invalid round".into())),
+                    };
+                    investigation = Some(Investigation {
+                        family: e.target,
+                        candidates,
+                        round,
+                    });
+                }
+                "evidence_from" => {
+                    let row = core(g.row(e.target))?;
+                    check(
+                        core(g.get(e.target))?.record.label == PANEL,
+                        "invalid evidence panel",
+                    )?;
+                    let source = read_panel(&row);
+                    let evidence = match &mut decision {
+                        Decision::Qualify { evidence, .. } | Decision::Acquire { evidence, .. } => {
+                            evidence
+                        }
+                        _ => return Err(Failure::Invalid("unexpected shared panel".into())),
+                    };
+                    check(
+                        !source.is_empty() && evidence.is_empty() && evidence_from.is_none(),
+                        "invalid shared panel",
+                    )?;
+                    *evidence = source;
+                    evidence_from = Some(e.target);
+                }
+                _ => {}
+            }
+        }
+        Ok(Submission {
+            id,
+            first_edge,
+            decision,
+            investigation,
+            evidence_from,
+        })
+    }
+    /// Open the complete linear chain from a verified Core store.
     pub fn open(store: &Store<'_>, head: Pin) -> Result<Self> {
+        let (at, chain) = Self::path(store, head, None)?;
+        let graph = core(Graph::open(store, at))?;
+        check(
+            core(graph.nodes())?
+                .iter()
+                .all(|n| !reserved(n.record.label)),
+            "unbound learning record",
+        )?;
+        let mut h = Self {
+            head: at,
+            entries: BTreeMap::new(),
+            order: vec![],
+            groups: BTreeMap::new(),
+            latest: BTreeMap::new(),
+            panels: BTreeMap::new(),
+        };
+        for revision in chain.into_iter().rev() {
+            h.step(store, revision)?;
+        }
+        Ok(h)
+    }
+    fn path(store: &Store<'_>, mut at: Pin, base: Option<Pin>) -> Result<(Pin, Vec<Pin>)> {
         let mut chain = vec![];
-        let mut at = head;
-        loop {
+        while Some(at) != base {
             let graph = core(Graph::open(store, at))?;
             match core(graph.parents())?.as_slice() {
                 [] => {
-                    check(
-                        core(graph.nodes())?
-                            .iter()
-                            .all(|n| !reserved(n.record.label)),
-                        "unbound learning record",
-                    )?;
+                    check(base.is_none(), "not a descendant")?;
                     break;
                 }
                 [prev] => {
@@ -318,93 +551,138 @@ impl History {
                 _ => return Err(Failure::Unsupported("merged decision history".into())),
             }
         }
-        let mut h = Self {
-            head: at,
-            entries: BTreeMap::new(),
-            order: vec![],
-            groups: BTreeMap::new(),
-        };
+        Ok((at, chain))
+    }
+    /// Validate only the commits since the current pin. Refuses forks.
+    /// If a suffix fails validation the view stops at the last valid commit.
+    pub fn advance(&mut self, store: &Store<'_>, head: Pin) -> Result<()> {
+        let (_, chain) = Self::path(store, head, Some(self.head))?;
         for revision in chain.into_iter().rev() {
-            let before = core(Graph::open(store, h.head))?;
-            let after = core(Graph::open(store, revision))?;
-            let delta = core(diff(&before, &after))?;
-            let event = delta
-                .nodes
-                .iter()
-                .filter_map(|c| c.after)
-                .find(|n| reserved(n.record.label));
-            if let Some(n) = event {
-                let uses = core(after.row(n.id))?;
-                let first = uses
-                    .uses()
-                    .first()
-                    .ok_or_else(|| Failure::Invalid("missing subject".into()))?
-                    .id;
-                let d = decode(n.record, &uses)?;
-                // Canonical reconstruction rejects rewritten events, reordered roles,
-                // colliding use IDs and unrelated edits hidden in a decision.
-                check(
-                    h.append(store, n.id, first, &d)?.pin() == revision,
-                    "noncanonical decision",
-                )?;
-                if let Decision::Revoke { target, .. } = &d {
-                    h.invalidate(&before, vec![*target], revision)?
+            self.step(store, revision)?;
+        }
+        Ok(())
+    }
+    fn step(&mut self, store: &Store<'_>, revision: Pin) -> Result<()> {
+        let before = core(Graph::open(store, self.head))?;
+        let after = core(Graph::open(store, revision))?;
+        let delta = core(diff(&before, &after))?;
+        if let Some(n) = delta
+            .nodes
+            .iter()
+            .filter_map(|c| c.after)
+            .find(|n| n.record.label == PANEL)
+        {
+            let row = core(after.row(n.id))?;
+            let first = row
+                .uses()
+                .first()
+                .ok_or_else(|| Failure::Invalid("empty panel".into()))?
+                .id;
+            let obs = read_panel(&row);
+            check(
+                self.panel(store, n.id, first, &obs)?.pin() == revision,
+                "noncanonical panel",
+            )?;
+            for e in &obs {
+                if let Some(group) = &e.group {
+                    self.groups.insert(e.node, group.clone());
                 }
-                if let Decision::Acquire { evidence, .. } | Decision::Qualify { evidence, .. } = &d
+            }
+            self.panels.insert(n.id, (obs, true));
+            self.head = revision;
+            return Ok(());
+        }
+        let events = delta
+            .nodes
+            .iter()
+            .filter_map(|c| c.after)
+            .filter(|n| reserved(n.record.label))
+            .map(|n| Self::inspect(&after, n.id))
+            .collect::<Result<Vec<_>>>()?;
+        if !events.is_empty() {
+            check(
+                self.append_batch(store, &events)?.pin() == revision,
+                "noncanonical decisions",
+            )?;
+            for item in events {
+                let Submission {
+                    id,
+                    decision,
+                    investigation,
+                    evidence_from,
+                    ..
+                } = item;
+                if let Decision::Revoke { target, .. } = &decision {
+                    self.invalidate(&before, vec![*target], revision)?;
+                }
+                if let Decision::Qualify {
+                    acquisition, scope, ..
+                } = &decision
                 {
-                    for e in evidence {
-                        if let Some(g) = &e.group {
-                            h.groups.insert(e.node, g.clone());
-                        }
+                    self.latest
+                        .entry(*acquisition)
+                        .or_default()
+                        .insert(scope.clone(), id);
+                }
+                for e in observations(&decision) {
+                    if let Some(g) = &e.group {
+                        self.groups.insert(e.node, g.clone());
                     }
                 }
-                h.order.push(n.id);
-                h.entries.insert(
-                    n.id,
+                self.order.push(id);
+                self.entries.insert(
+                    id,
                     Entry {
-                        id: n.id,
-                        input: h.head,
+                        id,
+                        input: self.head,
                         revision,
-                        decision: d,
+                        decision,
+                        investigation,
+                        evidence_from,
                         invalidated: None,
                     },
                 );
-            } else {
-                let mut changed = BTreeSet::new();
-                for c in delta.nodes {
-                    if c.before.is_some() {
-                        changed.insert(c.id);
-                    }
+            }
+        } else {
+            let mut changed = BTreeSet::new();
+            for c in delta.nodes {
+                if c.before.is_some() {
+                    changed.insert(c.id);
                 }
-                for c in delta.edges {
-                    if let Some(e) = c.before {
+            }
+            for c in delta.edges {
+                if let Some(e) = c.before {
+                    changed.insert(e.owner);
+                }
+                if let Some(e) = c.after {
+                    check(
+                        !reserved(core(after.get(e.target))?.record.label),
+                        "producer depends on learning record",
+                    )?;
+                    if core(before.occurrence(e.owner))?.is_some() {
                         changed.insert(e.owner);
                     }
-                    if let Some(e) = c.after {
-                        check(
-                            !reserved(core(after.get(e.target))?.record.label),
-                            "producer depends on learning record",
-                        )?;
-                        if core(before.occurrence(e.owner))?.is_some() {
-                            changed.insert(e.owner);
-                        }
-                    }
                 }
-                check(
-                    changed.iter().all(|id| !h.entries.contains_key(id)),
-                    "mutated learning history",
-                )?;
-                h.invalidate(&before, changed.into_iter().collect(), revision)?;
             }
-            h.head = revision;
+            check(
+                changed
+                    .iter()
+                    .all(|id| !self.entries.contains_key(id) && !self.panels.contains_key(id)),
+                "mutated learning history",
+            )?;
+            self.invalidate(&before, changed.into_iter().collect(), revision)?;
         }
-        Ok(h)
+        self.head = revision;
+        Ok(())
     }
     fn invalidate(&mut self, g: &Graph<'_>, roots: Vec<Id>, pin: Pin) -> Result<()> {
-        if roots.is_empty() || self.entries.is_empty() {
+        if roots.is_empty() || (self.entries.is_empty() && self.panels.is_empty()) {
             return Ok(());
         }
         for id in core(reach(g, roots, Direction::Readers, |_| true, u64::MAX))? {
+            if let Some((_, live)) = self.panels.get_mut(&id) {
+                *live = false;
+            }
             if let Some(e) = self.entries.get_mut(&id) {
                 e.invalidated.get_or_insert(pin);
             }
@@ -413,148 +691,73 @@ impl History {
     }
 }
 
-fn encode(id: Id, first: Id, d: &Decision) -> Result<Vec<Edit>> {
-    let mut edges = vec![];
-    let mut link = |target, role: &str, group: Option<&str>| -> Result<()> {
-        let e = first
-            .checked_add(edges.len() as u64)
-            .ok_or_else(|| Failure::Invalid("use overflow".into()))?;
-        let fields = group.map(|g| ("group", Value::Text(g)));
-        edges.push(EdgeDecl {
-            id: e,
-            target,
-            port: 0,
-            weight: 1.,
-            body: core(Body::new(role, e, fields.as_slice()))?,
-        });
-        Ok(())
-    };
-    let (label, mut props, obs) = match d {
-        Decision::Acquire {
-            subject,
-            evidence,
-            parents,
-            offers,
-            complete,
-            reason,
-        } => {
-            link(*subject, "definition", None)?;
-            for p in parents {
-                link(*p, "learned_using", None)?
-            }
-            for a in offers {
-                link(*a, "considered", None)?
-            }
-            (
-                ACQUIRE,
-                vec![
-                    ("reason", Value::Text(reason)),
-                    ("complete", Value::Bool(*complete)),
-                ],
-                evidence.as_slice(),
-            )
-        }
-        Decision::Qualify {
-            acquisition,
-            scope,
-            evidence,
-            complete,
-            permissions,
-            reason,
-        } => {
-            link(*acquisition, "acquisition", None)?;
-            (
-                QUALIFY,
-                vec![
-                    ("reason", Value::Text(reason)),
-                    ("complete", Value::Bool(*complete)),
-                    ("scope", Value::Text(scope)),
-                    ("execute", Value::Bool(permissions.execute)),
-                    ("promote", Value::Bool(permissions.promote)),
-                ],
-                evidence.as_slice(),
-            )
-        }
-        Decision::Revoke {
-            target,
-            finding,
-            reason,
-        } => {
-            link(*target, "invalidates", None)?;
-            link(*finding, "finding", None)?;
-            (REVOKE, vec![("reason", Value::Text(reason))], &[][..])
-        }
-    };
-    for e in obs {
-        link(e.node, "evidence", e.group.as_deref())?
+/// A reduced, read-only view of current standing and its recorded causes.
+/// Older non-causal assessments remain in Core. Never append to a projection.
+#[derive(Debug)]
+pub struct Current(History);
+impl Current {
+    /// Original full-history pin.
+    pub fn head(&self) -> Pin {
+        self.0.head()
     }
-    props.sort_by_key(|p| p.0);
-    Ok(vec![
-        Edit::PutNode(id, core(Body::new(label, id, &props))?),
-        Edit::SetRow(id, edges),
-    ])
+    /// Includes superseded decisions still needed by descendants or findings.
+    pub fn entries(&self) -> impl Iterator<Item = &Entry> {
+        self.0.entries()
+    }
+    /// A retained decision by ID, if part of this projection.
+    pub fn get(&self, id: Id) -> Option<&Entry> {
+        self.0.get(id)
+    }
+    /// Current scoped permissions, with no fallback after invalidation.
+    pub fn standing(&self, acquisition: Id, scope: &str) -> Option<Permissions> {
+        self.0.standing(acquisition, scope)
+    }
+    /// Group comparison for a retained qualification.
+    pub fn independence(&self, qualification: Id) -> Result<Independence> {
+        self.0.independence(qualification)
+    }
 }
-fn decode(n: Record<'_>, row: &knotrail::ordered2::Row<'_>) -> Result<Decision> {
-    let text = |name| match n.get(name) {
-        Some(Value::Text(t)) => Ok(t.to_string()),
-        _ => Err(Failure::Invalid("missing description".into())),
-    };
-    let flag = |name| match n.get(name) {
-        Some(Value::Bool(t)) => Ok(t),
-        _ => Err(Failure::Invalid("missing flag".into())),
-    };
-    let target = |slot| {
-        row.uses()
-            .get(slot)
-            .map(|e: &knotrail::ordered2::Outgoing<'_>| e.target)
-            .ok_or_else(|| Failure::Invalid("missing target".into()))
-    };
-    let ids = |role: &str| {
-        row.uses()
+impl History {
+    /// Project the latest grant per scope, all acquisitions and revocations,
+    /// and the transitive input decisions of every retained record. The
+    /// original store is untouched. Use [History::inspect] for earlier rows.
+    pub fn current(&self) -> Current {
+        let mut todo: Vec<Id> = self
+            .latest
+            .values()
+            .flat_map(|v| v.values().copied())
+            .collect();
+        todo.extend(
+            self.entries()
+                .filter(|e| !matches!(e.decision, Decision::Qualify { .. }))
+                .map(|e| e.id),
+        );
+        let mut entries = BTreeMap::new();
+        while let Some(id) = todo.pop() {
+            if entries.contains_key(&id) {
+                continue;
+            }
+            let e = &self.entries[&id];
+            match &e.decision {
+                Decision::Acquire { parents, .. } => todo.extend(parents),
+                Decision::Qualify { acquisition, .. } => todo.push(*acquisition),
+                Decision::Revoke { target, .. } => todo.push(*target),
+            }
+            entries.insert(id, e.clone());
+        }
+        let order = self
+            .order
             .iter()
-            .filter(|e| e.record.label == role)
-            .map(|e| e.target)
-            .collect::<Vec<Id>>()
-    };
-    let evidence = || {
-        row.uses()
-            .iter()
-            .filter(|e| e.record.label == "evidence")
-            .map(|e| Evidence {
-                node: e.target,
-                group: match e.record.get("group") {
-                    Some(Value::Text(v)) => Some(v.to_string()),
-                    _ => None,
-                },
-            })
-            .collect::<Vec<_>>()
-    };
-    let reason = text("reason")?;
-    match n.label {
-        ACQUIRE => Ok(Decision::Acquire {
-            subject: target(0)?,
-            parents: ids("learned_using"),
-            offers: ids("considered"),
-            evidence: evidence(),
-            complete: flag("complete")?,
-            reason,
-        }),
-        QUALIFY => Ok(Decision::Qualify {
-            acquisition: target(0)?,
-            scope: text("scope")?,
-            evidence: evidence(),
-            complete: flag("complete")?,
-            permissions: Permissions {
-                execute: flag("execute")?,
-                promote: flag("promote")?,
-            },
-            reason,
-        }),
-        REVOKE => Ok(Decision::Revoke {
-            target: target(0)?,
-            finding: target(1)?,
-            reason,
-        }),
-        _ => Err(Failure::Unsupported("unrecognised learn schema".into())),
+            .filter(|id| entries.contains_key(id))
+            .copied()
+            .collect();
+        Current(History {
+            order,
+            entries,
+            latest: self.latest.clone(),
+            head: self.head,
+            panels: BTreeMap::new(),
+            groups: BTreeMap::new(),
+        })
     }
 }
