@@ -1,0 +1,179 @@
+{
+  "child": "7e36bb9e31e4115cafbeb2f949a6b7fd9ca7240813e22d77fe7d8cbca183d2a2",
+  "held_count": 35,
+  "held_visits": [
+    [
+      2240,
+      2240
+    ],
+    [
+      7140,
+      7140
+    ],
+    [
+      7315,
+      4725
+    ],
+    [
+      7490,
+      4900
+    ]
+  ],
+  "receipt": {
+    "adopted": true,
+    "break_even_replays": 2208,
+    "candidate_content": "89322c95b8b8285bfa7d84ac52379c9be6a130e72e4eafa9b272ef6b4cd1b128",
+    "candidate_pin": "cb2521fd770bbec5a0c39186428642f551bc601ee1205c3c0cdd59c4b588f697",
+    "candidates": 619848,
+    "chosen_visits": 11109,
+    "content": "89322c95b8b8285bfa7d84ac52379c9be6a130e72e4eafa9b272ef6b4cd1b128",
+    "cost": {
+      "native_requalification": 10255,
+      "native_usage": 11109,
+      "original_evidence_audit": 13419,
+      "original_reopen": 13419,
+      "original_usage": 16990,
+      "search": 12898352,
+      "trial_evidence": 10255,
+      "trial_usage": 11109
+    },
+    "decision": "adopted",
+    "elapsed_us": 123395,
+    "eligible": [
+      1
+    ],
+    "file_bytes_after": 122880,
+    "file_bytes_before": 114688,
+    "forecast_baseline": 1699000000,
+    "forecast_net": 575115092,
+    "forecast_plan": 1123884908,
+    "history_count": 51,
+    "horizon": 100000,
+    "lessons": 196,
+    "native_trial_us": 777,
+    "ok": true,
+    "old_visits": 16990,
+    "open_us": 1643,
+    "original_body": "add(y,apply(x,n3,repeat(y,n1,apply(x,acc,repeat(x,x,if(eq(i,n0),y,add(acc,y)))))))",
+    "original_call_depth": 2,
+    "original_refused": 0,
+    "original_visits": [
+      0,
+      0,
+      16415,
+      575
+    ],
+    "parent": "39693d90c8d7c0b1462d03dada0cc46452f7f363b1715a378d8bc928b0a07d2e",
+    "pin": "cb2521fd770bbec5a0c39186428642f551bc601ee1205c3c0cdd59c4b588f697",
+    "planning_visits": 12984908,
+    "protocol": "LEARN-CONSOLIDATE-001/1",
+    "publish_us": 11209,
+    "rounds": [
+      {
+        "checks": 3298,
+        "decision": "no_unique_fit",
+        "dependencies": [],
+        "depth": 1,
+        "loops": false,
+        "matched": 0,
+        "offer": [],
+        "partial": 0,
+        "signatures": 0,
+        "tried": 1410,
+        "visits": 16020
+      },
+      {
+        "checks": 3374,
+        "decision": "no_unique_fit",
+        "dependencies": [],
+        "depth": 1,
+        "loops": false,
+        "matched": 0,
+        "offer": [
+          1
+        ],
+        "partial": 0,
+        "signatures": 0,
+        "tried": 1446,
+        "visits": 17002
+      },
+      {
+        "checks": 9942,
+        "decision": "no_unique_fit",
+        "dependencies": [],
+        "depth": 2,
+        "loops": false,
+        "matched": 0,
+        "offer": [],
+        "partial": 0,
+        "signatures": 0,
+        "tried": 5298,
+        "visits": 49240
+      },
+      {
+        "checks": 15790,
+        "decision": "no_unique_fit",
+        "dependencies": [],
+        "depth": 2,
+        "loops": false,
+        "matched": 0,
+        "offer": [
+          1
+        ],
+        "partial": 0,
+        "signatures": 0,
+        "tried": 8358,
+        "visits": 141854
+      },
+      {
+        "checks": 303115,
+        "decision": "no_unique_fit",
+        "dependencies": [],
+        "depth": 3,
+        "loops": false,
+        "matched": 0,
+        "offer": [],
+        "partial": 0,
+        "signatures": 0,
+        "tried": 180258,
+        "visits": 2101451
+      },
+      {
+        "body": "add(y,apply(x,apply(x,x,repeat(x,x,if(eq(i,n0),y,add(acc,y)))),repeat(x,x,if(eq(i,n0),y,add(acc,y)))))",
+        "call_depth": 1,
+        "changed": 0,
+        "checks": 739837,
+        "decision": "repays",
+        "dependencies": [
+          1,
+          1
+        ],
+        "depth": 3,
+        "failed_lesson_definitions": [],
+        "loops": false,
+        "matched": 4,
+        "offer": [
+          1
+        ],
+        "partial": 2,
+        "signatures": 1,
+        "trial_evidence": 10255,
+        "trial_visits": [
+          0,
+          0,
+          10731,
+          378
+        ],
+        "tried": 423078,
+        "visits": 10572785
+      }
+    ],
+    "search_us": 103831,
+    "target": 3,
+    "trial_segment_bytes": 5160,
+    "would_adopt": true
+  },
+  "short_candidates": 735348,
+  "short_visits": 15229545,
+  "withheld_candidates": 236652
+}
