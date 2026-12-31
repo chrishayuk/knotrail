@@ -1,4 +1,6 @@
 //! Independent verification by complete reconstruction.
+#[cfg(feature = "dense")]
+use super::apply::apply_bare;
 use super::{
     assemble::Assembler,
     commit::replay,
@@ -43,8 +45,8 @@ pub fn audit(store: &Store<'_>, commit: Pin) -> Result<(u64, u64), Error> {
 /// Audit every ancestor and replay its recorded changes on its first parent.
 /// Returns the number of commits. The caller supplies a trusted tip.
 ///
-/// If an index is left out, a change of uses cannot be replayed, and this is refused as
-/// [`Error::Unindexed`].
+/// If an index is left out, this needs none: what a change of uses would ask of it is found
+/// by one more walk through the rows of its parent.
 pub fn verify_history(store: &Store<'_>, tip: Pin, limit: usize) -> Result<usize, Error> {
     let commits = ancestry(store, &[tip], limit)?;
     for (pin, header) in &commits {
@@ -60,6 +62,21 @@ fn check_changes(store: &Store<'_>, header: &Header) -> Result<(), Error> {
         return Ok(());
     }
     let edits = edit::decode(changes)?;
+    #[cfg(feature = "dense")]
+    if let Some(parent) = header.parents.first() {
+        if [Map::Reverse, Map::Edges]
+            .iter()
+            .any(|map| store.may_lack(*map))
+        {
+            // The audit of each of the two has built both indexes from the rows.
+            let base = Graph::named(store, *parent)?;
+            let again = apply_bare(&mut Stage::new(store), &base, &edits)?;
+            let roots = Roots::load(store, &header.state)?;
+            return (again == [roots[Map::Nodes], roots[Map::Forward]])
+                .then_some(())
+                .ok_or(Error::Invalid);
+        }
+    }
     let mut stage = Stage::new(store);
     let again = replay(&mut stage, store, header.parents.first(), &edits)?;
     (again == Roots::load(store, &header.state)?)

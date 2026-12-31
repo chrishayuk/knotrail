@@ -505,6 +505,7 @@ fn an_index_goes_and_comes_back_the_same() {
             assert_eq!(g.nodes(), same.nodes());
             for t in &tips {
                 assert_eq!(audit(&store, *t), audit(&whole, *t));
+                verify_history(&store, *t, LIMIT).unwrap();
             }
             // It is said that an index is missing, and never that something is not there.
             match has(Derived::Incoming) {

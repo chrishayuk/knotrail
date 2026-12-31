@@ -8,6 +8,8 @@ use super::{
     tree::{self, Changes},
     view::Graph,
 };
+#[cfg(feature = "dense")]
+use crate::Pin;
 use crate::{Error, Id};
 use std::collections::{btree_map::Entry, BTreeMap, BTreeSet};
 
@@ -31,9 +33,78 @@ pub(crate) fn apply(
         store.explain(map, tree::update(stage, store, map.shape(), root, changes))
     })
 }
+/// Apply edits to a graph whose indexes are left out, and give the roots of its occurrences
+/// and rows alone. Both indexes follow from those. The same is refused as with them.
+///
+/// What an index would say is found by one walk through all uses, which keeps only what the
+/// edits ask for.
+#[cfg(feature = "dense")]
+pub(crate) fn apply_bare(
+    stage: &mut Stage<'_>,
+    base: &Graph<'_>,
+    edits: &[Edit],
+) -> Result<[Pin; 2], Error> {
+    let mut draft = Draft::new(base);
+    draft.found = Some(Found::look(base, edits)?);
+    edits.iter().try_for_each(|e| draft.edit(e))?;
+    draft.check()?;
+    let [nodes, forward, ..] = draft.changes()?;
+    let mut update = |map: Map, changes| {
+        tree::update(
+            stage,
+            base.store(),
+            map.shape(),
+            &base.roots()[map],
+            changes,
+        )
+    };
+    Ok([update(Map::Nodes, nodes)?, update(Map::Forward, forward)?])
+}
+/// What the indexes of a graph say about the uses and occurrences that some edits name.
+struct Found {
+    owners: BTreeMap<Id, Id>,
+    /// Consumers of what is removed.
+    incoming: BTreeMap<Id, BTreeSet<Id>>,
+}
+impl Found {
+    #[cfg(feature = "dense")]
+    fn look(base: &Graph<'_>, edits: &[Edit]) -> Result<Self, Error> {
+        let (mut uses, mut removed) = (BTreeSet::new(), BTreeSet::new());
+        for edit in edits {
+            match edit {
+                Edit::PutNode(..) => {}
+                Edit::RemoveNode(id) => _ = removed.insert(*id),
+                Edit::InsertEdge(_, _, edge) | Edit::ReplaceEdge(edge) => {
+                    uses.insert(edge.id);
+                }
+                Edit::RemoveEdge(id) => _ = uses.insert(*id),
+                Edit::SetRow(_, row) => uses.extend(row.iter().map(|edge| edge.id)),
+            }
+        }
+        let mut found = Self {
+            owners: BTreeMap::new(),
+            incoming: BTreeMap::new(),
+        };
+        if uses.is_empty() && removed.is_empty() {
+            return Ok(found);
+        }
+        base.visit_uses(|u| {
+            if uses.contains(&u.id) {
+                found.owners.insert(u.id, u.owner);
+            }
+            if removed.contains(&u.target) {
+                found.incoming.entry(u.target).or_default().insert(u.owner);
+            }
+            Ok(())
+        })?;
+        Ok(found)
+    }
+}
 /// Final declarations and rows of everything a batch touches.
 struct Draft<'g, 'a> {
     base: &'g Graph<'a>,
+    /// Instead of the indexes, if they are left out.
+    found: Option<Found>,
     /// None marks a removed occurrence.
     nodes: BTreeMap<Id, Option<Body>>,
     rows: BTreeMap<Id, Touched<'a>>,
@@ -46,8 +117,16 @@ impl<'g, 'a> Draft<'g, 'a> {
     fn new(base: &'g Graph<'a>) -> Self {
         Self {
             base,
+            found: None,
             nodes: BTreeMap::new(),
             rows: BTreeMap::new(),
+        }
+    }
+    /// Which occurrence has a use in the graph below.
+    fn owner(&self, edge: Id) -> Result<Option<Id>, Error> {
+        match &self.found {
+            Some(found) => Ok(found.owners.get(&edge).copied()),
+            None => self.base.owner(edge),
         }
     }
     fn edit(&mut self, edit: &Edit) -> Result<(), Error> {
@@ -94,7 +173,7 @@ impl<'g, 'a> Draft<'g, 'a> {
     }
     /// The current row and slot of a use, including uses this batch inserted.
     fn locate(&mut self, id: Id) -> Result<(&mut Vec<EdgeDecl>, usize), Error> {
-        if let Some(owner) = self.base.owner(id)? {
+        if let Some(owner) = self.owner(id)? {
             self.row(owner)?;
         }
         self.rows
@@ -132,7 +211,7 @@ impl<'g, 'a> Draft<'g, 'a> {
                     }
                     continue;
                 }
-                let elsewhere = self.base.owner(edge.id)?.is_some_and(|o| o != owner);
+                let elsewhere = self.owner(edge.id)?.is_some_and(|o| o != owner);
                 if elsewhere || !ids.insert(edge.id) {
                     return Err(Error::Invalid);
                 }
@@ -146,10 +225,16 @@ impl<'g, 'a> Draft<'g, 'a> {
     /// only an untouched row can still hold a removed occurrence.
     fn check_removed(&self, id: Id) -> Result<(), Error> {
         let mut held = !self.rows.contains_key(&id) && !self.base.uses(id)?.is_empty();
-        self.base.scan_incoming(id, |i| {
-            held |= !self.rows.contains_key(&i.owner);
-            !held
-        })?;
+        match &self.found {
+            Some(found) => {
+                let mut owners = found.incoming.get(&id).into_iter().flatten();
+                held |= owners.any(|owner| !self.rows.contains_key(owner));
+            }
+            None => self.base.scan_incoming(id, |i| {
+                held |= !self.rows.contains_key(&i.owner);
+                !held
+            })?,
+        }
         (!held).then_some(()).ok_or(Error::Missing)
     }
     /// Net changes per map, in [`Map::ALL`] order.
@@ -189,6 +274,9 @@ impl<'g, 'a> Draft<'g, 'a> {
             }
         }
         for (map, changes) in Map::ALL.into_iter().zip(&mut out) {
+            if self.found.is_some() && matches!(map, Map::Reverse | Map::Edges) {
+                continue;
+            }
             drop_unchanged(self.base, map, changes)?;
         }
         Ok(out)
@@ -205,4 +293,83 @@ fn drop_unchanged(base: &Graph<'_>, map: Map, changes: &mut Changes) -> Result<(
         }
     });
     error.map_or(Ok(()), Err)
+}
+
+#[cfg(all(test, feature = "dense"))]
+mod tests {
+    use super::*;
+    use crate::ordered2::{commit, Store};
+
+    struct Random(u64);
+    impl Random {
+        fn below(&mut self, n: u64) -> u64 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            (self.0.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 11) % n
+        }
+    }
+    /// Right and wrong edits give the same roots or the same refusal with the indexes and
+    /// without them.
+    #[test]
+    fn the_same_edits_are_right_without_the_indexes() {
+        const NODES: u64 = 12;
+        let r = &mut Random(7);
+        let body = || Body::new("Op", 1, &[]).unwrap();
+        let edge = |id, target| EdgeDecl {
+            id,
+            target,
+            port: 0,
+            weight: 1.0,
+            body: body(),
+        };
+        let (mut right, mut wrong) = (0, 0);
+        for _ in 0..40 {
+            let mut store = Store::new();
+            let mut last = 0;
+            let mut first: Vec<_> = (1..=NODES).map(|id| Edit::PutNode(id, body())).collect();
+            for owner in 1..=NODES {
+                let row = (0..r.below(5)).map(|_| {
+                    last += 1;
+                    edge(last, 1 + r.below(NODES))
+                });
+                first.push(Edit::SetRow(owner, row.collect()));
+            }
+            let mut tip = commit(&store, &[], &first).unwrap();
+            for _ in 0..60 {
+                let pin = tip.admit(&mut store).unwrap();
+                let base = Graph::open(&store, pin).unwrap();
+                let edits: Vec<_> = (0..1 + r.below(4))
+                    .map(|_| {
+                        let (id, target) = (1 + r.below(NODES + 1), 1 + r.below(NODES + 1));
+                        // One that is new, or somebody's.
+                        let used = 1 + r.below(last + 3);
+                        match r.below(7) {
+                            0 => Edit::PutNode(id, body()),
+                            1 => Edit::RemoveNode(id),
+                            2 => Edit::InsertEdge(id, 0, edge(used, target)),
+                            3 => Edit::ReplaceEdge(edge(used, target)),
+                            4 => Edit::RemoveEdge(used),
+                            5 => Edit::SetRow(id, vec![]),
+                            _ => Edit::SetRow(id, vec![edge(used, target), edge(last + 9, id)]),
+                        }
+                    })
+                    .collect();
+                last += 9;
+                let mut stage = Stage::new(&store);
+                let with = apply(&mut stage, &base, &edits);
+                let bare = apply_bare(&mut Stage::new(&store), &base, &edits);
+                let expected = with.map(|roots| [roots[Map::Nodes], roots[Map::Forward]]);
+                assert_eq!(bare, expected, "{edits:?}");
+                match commit(&store, &[pin], &edits) {
+                    Ok(next) => (right, tip) = (right + 1, next),
+                    Err(_) => {
+                        wrong += 1;
+                        tip = commit(&store, &[pin], &[]).unwrap();
+                    }
+                }
+            }
+        }
+        assert!(right > 300 && wrong > 300, "{right} {wrong}");
+    }
 }

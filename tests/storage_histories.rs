@@ -393,7 +393,7 @@ impl World {
         }
         let without = self.repo.load(Verify::OnRead).unwrap();
         for tip in self.model.heads.values() {
-            audit(&without, *tip).unwrap();
+            verify_history(&without, *tip, LIMIT).unwrap();
         }
         for derived in Derived::ALL {
             self.repo.build_index(derived, LIMIT).unwrap();
@@ -627,7 +627,7 @@ impl World {
         }
         let store = bare.load(Verify::Now).unwrap();
         for tip in self.model.heads.values() {
-            audit(&store, *tip).unwrap();
+            verify_history(&store, *tip, LIMIT).unwrap();
         }
         drop(bare);
         fs::create_dir(dir).unwrap();
