@@ -94,7 +94,9 @@ deterministic seeds are development fixtures, not a sealed confirmation.
 The transaction copies affected sites and groups and reconnects the active
 root alone. Old revisions stay executable. The script checks protected site
 identity, protected outputs, changed site counts and untouched pins on every
-arm. Updating globally would break an identical protected reduction, so the
+arm. For every accepted revision, the evaluator independently compares each
+replaced occurrence and both ordered source references to the hidden edit map.
+All four successful arms reached the same native pin on each aligned panel. Updating globally would break an identical protected reduction, so the
 global control is analytically vetoed on all 24 two-edit tasks. Executing just
 one rule and random equal-count editing each solved 0/24.
 
