@@ -1,0 +1,86 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Knotrail Learn · How one discovery enables another</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;padding:28px 5vw 60px;background:#f9f8f3;color:#17352f;max-width:1260px;font:16px/1.5 system-ui,sans-serif}header,.row,.control,nav{display:flex;align-items:center;gap:16px;justify-content:space-between}header{border-bottom:1px solid #ced5cd;padding-bottom:19px;font-weight:650;letter-spacing:-.04em;font-size:20px}.brand{display:flex;align-items:center;gap:10px}small,.label{font:600 12px/1.4 ui-monospace,monospace;text-transform:uppercase;letter-spacing:.1em}.sub{font-weight:400;color:#546d66}h1,h2,p{margin:0}h1{font:normal clamp(37px,5vw,66px)/1.05 Georgia,serif;letter-spacing:-.045em;max-width:850px;margin:35px 0 12px}p{max-width:780px;color:#496059}h2{font-size:22px;letter-spacing:-.025em;margin-bottom:7px}.board{margin:26px 0 0;padding:26px 32px;border-radius:20px 20px 0 0;background:radial-gradient(#30554b 1px, transparent 1px) 0 0/17px 17px,#10372f;color:#fff}.board small{color:#bcddd1}.flow{display:grid;align-items:center;grid-template-columns:1fr 6% 1fr 6% 1fr;margin:24px 0}.card{text-align:left;border:1px solid #6d968a;background:#17493e;color:inherit;display:grid;border-radius:14px;padding:18px;gap:7px;transition:background .2s}.card[aria-pressed=true]{border-color:#d9f9ad;background:#def6b8;color:#16372e}.card[aria-pressed=true] small{color:#295956}.card[aria-pressed=false]:hover{background:#235a4c}.card.blocked{border-style:dashed;background:#30443e;color:#ffc69b}.card.blocked[aria-pressed=true]{outline:2px solid #f5ad78}.math{font:italic 40px Georgia;letter-spacing:-.03em}.link{text-align:center;font-size:30px;color:#d9f9ad}.broken{color:#ffae7b}.control{font-size:14px;justify-content:flex-start;gap:12px;flex-wrap:wrap}.control span{margin-left:auto;color:#bcddd1}button,select{font:inherit;font-weight:600;cursor:pointer;border-radius:10px;border:1px solid #b6c5b7;background:#fffef8;color:#143d32;padding:9px 15px}button:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid #ea8038;outline-offset:3px}button.primary{background:#163c34;color:white;border-color:#163c34}.switch{font-size:14px;color:#d9f9ad;background:#17372c;border:1px solid currentColor;border-radius:30px}.switch[aria-checked=false]{color:#ffba88}.switch:before{content:"";display:inline-block;width:10px;height:10px;border-radius:10px;background:currentColor;margin-right:8px}.info{padding:24px 32px;display:grid;grid-template-columns:1fr 1fr;gap:26px;background:#fff;border:1px solid #d4dbd2;border-radius:0 0 20px 20px}.metrics{display:grid;grid-template-columns:1fr 1fr;gap:15px}b.fig{display:block;font-size:28px;letter-spacing:-.04em}nav{margin-top:15px;justify-content:end;flex-wrap:wrap}nav .sub{margin-right:auto}details{margin-top:20px;border-top:1px solid #ccd6cd;padding-top:14px}summary{cursor:pointer;font-weight:600}code{overflow-wrap:anywhere;display:block;padding:12px;background:#e9ede6;border-radius:8px;margin-top:12px}select{padding:4px 9px}.test{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0}.calc{padding:4px 9px;background:#e4ecdd;border-radius:6px;font-weight:600}.fine{font-size:14px;margin-top:12px}button:disabled{opacity:.45;cursor:auto}
+@media(max-width:760px){.board,.info{padding:18px}.info,.flow{grid-template-columns:1fr}.card{display:flex;align-items:center;justify-content:space-between;padding:12px;font-size:14px}.card small{font-size:10px}.math{font-size:24px;white-space:nowrap}.card span:last-child{font-size:13px}.flow{margin:15px 0}.link{line-height:25px;transform:rotate(90deg);font-size:22px}.row small,nav .sub{font-size:11px}.control span{margin:0}.info{gap:14px}nav{gap:8px}nav .sub{width:100%}.card small{max-width:90px}header .label{font-size:10px}.brand{font-size:16px}}
+</style>
+<header><div class="brand"><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><path fill="none" stroke="#17493e" stroke-width="3.5" d="M5 25V5m0 10h10L25 5M15 15l10 10"/><circle cx="25" cy="5" r="4" fill="#e47f40"/><circle cx="25" cy="25" r="4" fill="#17493e"/></svg>Knotrail <span class="sub">Learn</span></div><span class="label">INVENT–001 / Replay</span></header>
+<main><h1>How one discovery enables another</h1>
+<p>Start with addition, subtraction, tests and bounded repetition. Follow three searches, then switch off promotion to see what the next search can still discover.</p>
+<section class="board" aria-label="Discovery sequence">
+<div class="row"><small>Acquisition history</small><small id="position"></small></div>
+<div class="flow">
+<button class="card"><small>01 / Product</small><span class="math">x × y</span><span></span></button>
+<div class="link" aria-hidden="true">→</div>
+<button class="card"><small>02 / Power</small><span class="math">xʸ</span><span></span></button>
+<div class="link" aria-hidden="true">→</div>
+<button class="card"><small>03 / Sum of cubes</small><span class="math">x³ + y³</span><span></span></button>
+</div>
+<div class="control"><button class="switch" id="promote" role="switch" aria-label="Promote multiplication for discovery"></button><span>Execution stays enabled for multiplication.</span></div>
+</section>
+<section class="info" aria-live="polite">
+<div><h2 id="title"></h2><p id="explain"></p></div>
+<div class="metrics"><div><small id="workLabel">Candidates</small><b class="fig" id="work"></b></div><div><small id="outLabel"></small><b class="fig" id="result"></b></div>
+<div style="grid-column:1/-1"><small id="traceLabel"></small><div id="trace"></div></div></div></section>
+<nav aria-label="Replay controls"><span class="sub">Recorded searches · fixed grammar and bounds</span><button id="prev">Back</button><button class="primary" id="next"></button></nav>
+<section><h2>Try the final library for this history</h2>
+<div class="test"><label>x <select id="x"></select></label><label>y <select id="y"></select></label><span class="calc" id="product"></span><span class="calc" id="power"></span><span class="calc" id="sum"></span></div>
+<p class="fine">The browser evaluates the saved expressions locally. Changing the inputs leaves the original teaching examples and search counts intact.</p></section>
+<details><summary>Inspect the evidence and executable expression</summary><p class="fine" id="lessons"></p><code id="expr"></code><code id="pin"></code>
+<p class="fine">Each search began with four labelled examples. When surviving programs disagreed on the 0–6 grid, the learner requested more labels. Counts show candidates per search pass. The original run supplied the grammar, constants, task sequence and promotion decisions. Success on a finite grid offers no guarantee outside the tested range.</p></details>
+</main>
+<script>
+const stages=[{"term": "repeat(x,x,if(eq(i,n0),y,add(acc,y)))", "pin": "397c73bfb7f2d75e3403ca0e3cb990e360b9c64a26608640c4d6319cbd6d6386", "lessons": [[2, 2, 4], [3, 2, 6], [4, 3, 12], [5, 4, 20], [0, 0, 0], [0, 1, 0], [1, 0, 0]], "fresh": 256, "signatures": [9, 3, 2, 1], "tried": 228642, "off": 228642, "matches": 12}, {"term": "repeat(y,n1,apply(x,acc,repeat(x,x,if(eq(i,n0),y,add(acc,y)))))", "pin": "2af3310d024415f6dbd1b940c34e6b2d49efd520908aa6d165839edd947b4a65", "lessons": [[2, 2, 4], [3, 2, 9], [2, 3, 8], [3, 3, 27], [4, 0, 1]], "fresh": 24, "signatures": [5, 1], "tried": 487590, "off": 228642, "matches": 4}, {"term": "add(apply(x,n3,repeat(y,n1,apply(x,acc,repeat(x,x,if(eq(i,n0),y,add(acc,y)))))),apply(y,n3,repeat(y,n1,apply(x,acc,repeat(x,x,if(eq(i,n0),y,add(acc,y)))))))", "pin": "93575a55220d2c969e8739306623d726114e6a7545810113e754b9b287a0b48d", "lessons": [[2, 2, 16], [3, 2, 35], [4, 3, 91], [5, 4, 189]], "fresh": 100, "signatures": [1], "tried": 822282, "off": 487590, "matches": 2}], by=id=>document.getElementById(id), put=(id,v)=>by(id).textContent=v
+const cards=[...document.querySelectorAll('.card')], links=[...document.querySelectorAll('.link')]
+let stage=0,on=true
+function parse(s){
+ const ts=s.match(/[a-z0-9]+|[()]/g)
+ function node(){const k=ts.shift(),a=[]
+ if(ts[0]==='('){ts.shift();while(ts[0]!==')')a.push(node());ts.shift()}
+ return [k,a]}
+ return node()
+}
+const terms=stages.map(s=>parse(s.term))
+function run([op,args],x,y,acc=0,i=0){
+ const c=j=>run(args[j],x,y,acc,i)
+ switch(op){
+ case 'x':return x
+ case 'y':return y
+ case 'i':return i
+ case 'acc':return acc
+ case 'add':return c(0)+c(1)
+ case 'eq':return Number(c(0)===c(1))
+ case 'if':return c(0)?c(1):c(2)
+ case 'apply':return run(args[2],c(0),c(1))
+ case 'repeat':{const n=c(0);let v=c(1);for(let j=0;j<n;j++)v=run(args[2],x,y,v,j);return v}
+ default:if(/^n[0-3]$/.test(op))return Number(op.slice(1));throw Error(op)
+ }}
+function calculate(){
+ const x=Number(by('x').value),y=Number(by('y').value)
+ ;['product','power','sum'].forEach((id,j)=>put(id,['Product','Power','Sum of cubes'][j]+'  '+(!on&&j?'—':run(terms[j],x,y).toLocaleString('en-US'))))
+}
+function render(){
+ const s=stages[stage],blocked=!on&&stage>0,skipped=blocked&&stage===2
+ cards.forEach((c,i)=>{c.setAttribute('aria-pressed',i===stage);c.classList.toggle('blocked',!on&&i>0)
+ c.lastElementChild.textContent=!on&&i?(i===1?'No match':'Unreached'):i<=stage?'Acquired':'Explore'})
+ links.forEach(l=>{l.textContent=on?'→':'×';l.classList.toggle('broken',!on)})
+ put('position','Stage 0'+(stage+1)+' / 03')
+ by('promote').setAttribute('aria-checked',on);put('promote','Promote multiplication · '+(on?'On':'Off'))
+ put('title',blocked?(skipped?'No power to reuse':'Execution still works'):['Build a product','Reuse the product','Combine two powers'][stage])
+ put('explain',blocked?(skipped?'This path stops before the third task. No search was run for this missing-parent history.':'Multiplication is available in the calculator. With its discovery permission withdrawn, the search for a power found no matching program.'):['Four lessons left nine distinct behaviours. Three additional answers narrowed them to one on the probe grid.','The learner uses its acquired product inside a bounded repetition. One more example distinguishes the surviving behaviours.','The learner calls the acquired power twice with exponent three and adds the results.'][stage])
+ put('work',skipped?'—':(blocked?s.off:s.tried).toLocaleString('en-US'))
+ put('outLabel',blocked?'Matches':'Fresh tests passed');put('result',blocked?(skipped?'—':'0'):s.fresh+' / '+s.fresh)
+ put('traceLabel',blocked?'Discovery access':'Distinct behaviours after each lesson round')
+ put('trace',blocked?(skipped?'Power unavailable':'Multiplication withheld'):s.signatures.join('   →   '))
+ put('lessons',skipped?'No lessons submitted.':(blocked?s.lessons.slice(0,4):s.lessons).map(([a,b,v])=>'('+a+', '+b+') → '+v).join('   ·   '))
+ put('expr',blocked?'No expression acquired in this branch.':s.term)
+ put('pin',blocked?'No acquisition commit.':'Core revision  '+s.pin)
+ by('prev').disabled=stage===0;put('next',stage===2?'Replay from start':'Next discovery →');calculate()
+}
+cards.forEach((c,i)=>c.onclick=()=>{stage=i;render()})
+by('promote').onclick=()=>{on=!on;if(!on)stage=1;render()}
+by('prev').onclick=()=>{stage--;render()}
+by('next').onclick=()=>{stage=(stage+1)%3;render()}
+for(const id of ['x','y']){for(let i=0;i<10;i++)by(id).add(new Option(i,i));by(id).value=id==='x'?7:8;by(id).onchange=calculate}
+render()
+</script></html>

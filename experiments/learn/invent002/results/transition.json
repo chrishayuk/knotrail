@@ -1,0 +1,838 @@
+{
+  "machine": {
+    "controls": {
+      "acyclic": {
+        "ok": true,
+        "ops": [
+          "zero",
+          "copy",
+          "add",
+          "subtract"
+        ],
+        "parent": null,
+        "signatures": 0,
+        "stats": {
+          "candidates": 261174,
+          "fitted": 0,
+          "graphs": 62,
+          "total": 0,
+          "visits": 753831
+        }
+      },
+      "two": {
+        "ok": true,
+        "ops": [
+          "zero",
+          "copy",
+          "add",
+          "subtract"
+        ],
+        "parent": null,
+        "signatures": 0,
+        "stats": {
+          "candidates": 5544,
+          "fitted": 0,
+          "graphs": 52,
+          "total": 0,
+          "visits": 96276
+        }
+      },
+      "no_unit": {
+        "ok": true,
+        "ops": [
+          "zero",
+          "copy",
+          "add",
+          "subtract"
+        ],
+        "parent": null,
+        "signatures": 0,
+        "stats": {
+          "candidates": 459486,
+          "fitted": 0,
+          "graphs": 980,
+          "total": 0,
+          "visits": 14467506
+        }
+      }
+    },
+    "fit": {
+      "ok": true,
+      "ops": [
+        "zero",
+        "copy",
+        "add",
+        "subtract"
+      ],
+      "parent": null,
+      "pin": "8a9ab032596634ef1563479bcbacbb26ffa71788b047dbc32b54ded56b437ae8",
+      "pool_visits": 490,
+      "program": [
+        {
+          "dst": 0,
+          "next": [
+            3,
+            1
+          ],
+          "op": 0,
+          "src": 0
+        },
+        {
+          "dst": 0,
+          "next": [
+            2,
+            0
+          ],
+          "op": 3,
+          "src": 5
+        },
+        {
+          "dst": 2,
+          "next": [
+            0,
+            0
+          ],
+          "op": 2,
+          "src": 1
+        }
+      ],
+      "seed": 0,
+      "signatures": 1,
+      "stats": {
+        "candidates": 652086,
+        "fitted": 16,
+        "graphs": 980,
+        "total": 8,
+        "visits": 19235054
+      }
+    },
+    "cold": {
+      "answers": [
+        [
+          6,
+          10
+        ],
+        [
+          0,
+          1
+        ],
+        [
+          62,
+          94
+        ],
+        [
+          null,
+          96
+        ],
+        [
+          null,
+          96
+        ],
+        [
+          -2,
+          7
+        ]
+      ],
+      "content": "7f874b854a865cd7fb72a35f6744a9479d72c53c45dd4a9ed2fbcd61e2ef2c56",
+      "first_trace": [
+        [
+          0,
+          1,
+          1,
+          [
+            3,
+            2,
+            0
+          ]
+        ],
+        [
+          1,
+          0,
+          2,
+          [
+            2,
+            2,
+            0
+          ]
+        ],
+        [
+          2,
+          0,
+          0,
+          [
+            2,
+            2,
+            2
+          ]
+        ],
+        [
+          0,
+          1,
+          1,
+          [
+            2,
+            2,
+            2
+          ]
+        ],
+        [
+          1,
+          0,
+          2,
+          [
+            1,
+            2,
+            2
+          ]
+        ],
+        [
+          2,
+          0,
+          0,
+          [
+            1,
+            2,
+            4
+          ]
+        ],
+        [
+          0,
+          1,
+          1,
+          [
+            1,
+            2,
+            4
+          ]
+        ],
+        [
+          1,
+          0,
+          2,
+          [
+            0,
+            2,
+            4
+          ]
+        ],
+        [
+          2,
+          0,
+          0,
+          [
+            0,
+            2,
+            6
+          ]
+        ],
+        [
+          0,
+          0,
+          3,
+          [
+            0,
+            2,
+            6
+          ]
+        ]
+      ],
+      "ok": true,
+      "pin": "8a9ab032596634ef1563479bcbacbb26ffa71788b047dbc32b54ded56b437ae8",
+      "program": [
+        {
+          "dst": 0,
+          "next": [
+            3,
+            1
+          ],
+          "op": 0,
+          "src": 0
+        },
+        {
+          "dst": 0,
+          "next": [
+            2,
+            0
+          ],
+          "op": 3,
+          "src": 5
+        },
+        {
+          "dst": 2,
+          "next": [
+            0,
+            0
+          ],
+          "op": 2,
+          "src": 1
+        }
+      ],
+      "seed": 0
+    },
+    "fresh": 256,
+    "blocked": 256,
+    "visits": 11392,
+    "restored": true
+  },
+  "power": {
+    "controls": {
+      "denied": {
+        "ok": true,
+        "ops": [
+          "zero",
+          "copy",
+          "add",
+          "subtract"
+        ],
+        "parent": null,
+        "signatures": 0,
+        "stats": {
+          "candidates": 1304172,
+          "fitted": 0,
+          "graphs": 1960,
+          "total": 0,
+          "visits": 38711662
+        }
+      },
+      "no_seed": {
+        "ok": true,
+        "ops": [
+          "zero",
+          "copy",
+          "add",
+          "subtract",
+          "call"
+        ],
+        "parent": "8a9ab032596634ef1563479bcbacbb26ffa71788b047dbc32b54ded56b437ae8",
+        "signatures": 0,
+        "stats": {
+          "candidates": 1176282,
+          "fitted": 0,
+          "graphs": 980,
+          "total": 0,
+          "visits": 49970567
+        }
+      },
+      "acyclic": {
+        "ok": true,
+        "ops": [
+          "zero",
+          "copy",
+          "add",
+          "subtract",
+          "call"
+        ],
+        "parent": "8a9ab032596634ef1563479bcbacbb26ffa71788b047dbc32b54ded56b437ae8",
+        "signatures": 0,
+        "stats": {
+          "candidates": 1103100,
+          "fitted": 0,
+          "graphs": 124,
+          "total": 0,
+          "visits": 8269455
+        }
+      },
+      "unrelated": {
+        "ok": true,
+        "ops": [
+          "zero",
+          "copy",
+          "add",
+          "subtract",
+          "call"
+        ],
+        "parent": "dd12988b36300fc582d262a9850c5d30fa1529cd88cc8ac77ec5f2efc3ec974c",
+        "signatures": 0,
+        "stats": {
+          "candidates": 2352564,
+          "fitted": 0,
+          "graphs": 1960,
+          "total": 0,
+          "visits": 78203520
+        }
+      }
+    },
+    "unrelated": {
+      "ok": true,
+      "ops": [
+        "zero",
+        "copy",
+        "add",
+        "subtract"
+      ],
+      "parent": null,
+      "pin": "dd12988b36300fc582d262a9850c5d30fa1529cd88cc8ac77ec5f2efc3ec974c",
+      "pool_visits": 98,
+      "program": [
+        {
+          "dst": 0,
+          "next": [
+            1,
+            0
+          ],
+          "op": 2,
+          "src": 1
+        },
+        {
+          "dst": 2,
+          "next": [
+            2,
+            0
+          ],
+          "op": 1,
+          "src": 0
+        }
+      ],
+      "seed": 0,
+      "signatures": 1,
+      "stats": {
+        "candidates": 5544,
+        "fitted": 24,
+        "graphs": 52,
+        "total": 24,
+        "visits": 145758
+      }
+    },
+    "fit": {
+      "ok": true,
+      "ops": [
+        "zero",
+        "copy",
+        "add",
+        "subtract",
+        "call"
+      ],
+      "parent": "8a9ab032596634ef1563479bcbacbb26ffa71788b047dbc32b54ded56b437ae8",
+      "pin": "a4ee50fa9069f018c6fb1c85a79fa4a9ddac0ff8998df3f92ae1a8ecc7bf60a0",
+      "pool_visits": 1960,
+      "program": [
+        {
+          "dst": 1,
+          "next": [
+            3,
+            1
+          ],
+          "op": 0,
+          "src": 0
+        },
+        {
+          "dst": 1,
+          "next": [
+            2,
+            0
+          ],
+          "op": 3,
+          "src": 5
+        },
+        {
+          "dst": 2,
+          "next": [
+            0,
+            0
+          ],
+          "op": 4,
+          "src": 0
+        }
+      ],
+      "seed": 1,
+      "signatures": 1,
+      "stats": {
+        "candidates": 2352564,
+        "fitted": 8,
+        "graphs": 1960,
+        "total": 4,
+        "visits": 101401274
+      }
+    },
+    "fresh": 24,
+    "blocked": 24,
+    "visits": 3594,
+    "first_trace": [
+      [
+        0,
+        1,
+        1,
+        [
+          2,
+          7,
+          1
+        ]
+      ],
+      [
+        1,
+        0,
+        2,
+        [
+          2,
+          6,
+          1
+        ]
+      ],
+      [
+        2,
+        0,
+        0,
+        [
+          2,
+          6,
+          2
+        ]
+      ],
+      [
+        0,
+        1,
+        1,
+        [
+          2,
+          6,
+          2
+        ]
+      ],
+      [
+        1,
+        0,
+        2,
+        [
+          2,
+          5,
+          2
+        ]
+      ],
+      [
+        2,
+        0,
+        0,
+        [
+          2,
+          5,
+          4
+        ]
+      ],
+      [
+        0,
+        1,
+        1,
+        [
+          2,
+          5,
+          4
+        ]
+      ],
+      [
+        1,
+        0,
+        2,
+        [
+          2,
+          4,
+          4
+        ]
+      ],
+      [
+        2,
+        0,
+        0,
+        [
+          2,
+          4,
+          8
+        ]
+      ],
+      [
+        0,
+        1,
+        1,
+        [
+          2,
+          4,
+          8
+        ]
+      ],
+      [
+        1,
+        0,
+        2,
+        [
+          2,
+          3,
+          8
+        ]
+      ],
+      [
+        2,
+        0,
+        0,
+        [
+          2,
+          3,
+          16
+        ]
+      ],
+      [
+        0,
+        1,
+        1,
+        [
+          2,
+          3,
+          16
+        ]
+      ],
+      [
+        1,
+        0,
+        2,
+        [
+          2,
+          2,
+          16
+        ]
+      ],
+      [
+        2,
+        0,
+        0,
+        [
+          2,
+          2,
+          32
+        ]
+      ],
+      [
+        0,
+        1,
+        1,
+        [
+          2,
+          2,
+          32
+        ]
+      ],
+      [
+        1,
+        0,
+        2,
+        [
+          2,
+          1,
+          32
+        ]
+      ],
+      [
+        2,
+        0,
+        0,
+        [
+          2,
+          1,
+          64
+        ]
+      ],
+      [
+        0,
+        1,
+        1,
+        [
+          2,
+          1,
+          64
+        ]
+      ],
+      [
+        1,
+        0,
+        2,
+        [
+          2,
+          0,
+          64
+        ]
+      ],
+      [
+        2,
+        0,
+        0,
+        [
+          2,
+          0,
+          128
+        ]
+      ],
+      [
+        0,
+        0,
+        3,
+        [
+          2,
+          0,
+          128
+        ]
+      ]
+    ],
+    "restored": true
+  },
+  "flags": {
+    "control": {
+      "ok": true,
+      "ops": [
+        "zero",
+        "copy",
+        "add",
+        "subtract"
+      ],
+      "parent": null,
+      "signatures": 0,
+      "stats": {
+        "candidates": 551550,
+        "fitted": 0,
+        "graphs": 62,
+        "total": 0,
+        "visits": 1593795
+      }
+    },
+    "steps": [
+      {
+        "next": [
+          0,
+          1
+        ],
+        "ok": true,
+        "ops": [
+          "zero",
+          "copy",
+          "add",
+          "subtract"
+        ],
+        "pairs": 2,
+        "parent": null,
+        "signatures": 3,
+        "stats": {
+          "candidates": 1176282,
+          "fitted": 44,
+          "graphs": 980,
+          "total": 16,
+          "visits": 31034412
+        }
+      },
+      {
+        "next": [
+          1,
+          0
+        ],
+        "ok": true,
+        "ops": [
+          "zero",
+          "copy",
+          "add",
+          "subtract"
+        ],
+        "pairs": 1,
+        "parent": null,
+        "signatures": 2,
+        "stats": {
+          "candidates": 1176282,
+          "fitted": 20,
+          "graphs": 980,
+          "total": 12,
+          "visits": 31032572
+        }
+      },
+      {
+        "ok": true,
+        "ops": [
+          "zero",
+          "copy",
+          "add",
+          "subtract"
+        ],
+        "parent": null,
+        "pool_visits": 490,
+        "program": [
+          {
+            "dst": 0,
+            "next": [
+              3,
+              1
+            ],
+            "op": 0,
+            "src": 0
+          },
+          {
+            "dst": 0,
+            "next": [
+              2,
+              0
+            ],
+            "op": 3,
+            "src": 6
+          },
+          {
+            "dst": 2,
+            "next": [
+              0,
+              0
+            ],
+            "op": 2,
+            "src": 1
+          }
+        ],
+        "seed": 0,
+        "signatures": 1,
+        "stats": {
+          "candidates": 1176282,
+          "fitted": 8,
+          "graphs": 980,
+          "total": 8,
+          "visits": 31030686
+        }
+      }
+    ],
+    "lessons": [
+      [
+        2,
+        2,
+        4
+      ],
+      [
+        3,
+        2,
+        6
+      ],
+      [
+        4,
+        3,
+        12
+      ],
+      [
+        5,
+        4,
+        20
+      ],
+      [
+        0,
+        1,
+        0
+      ],
+      [
+        1,
+        0,
+        0
+      ]
+    ],
+    "pin": "5b4289fd0a288af3a81f3132e0873b69a8afab52b0bb607cc3946291e4dc4008",
+    "correct": 256
+  },
+  "alternative": {
+    "shape": "apply(x,add(y,apply(x,x,repeat(x,x,if(eq(i,n0),y,add(acc,y))))),repeat(x,x,if(eq(i,n0),y,add(acc,y))))",
+    "without": 228642,
+    "with_product": 487590,
+    "verified": {
+      "n": 100,
+      "failed": 0,
+      "first": [],
+      "visits": 17000
+    },
+    "content": "dbfb32ed737ebb5c7c025b23594bcf342827cf64a6df35fb0d28c5e1e202d2e2",
+    "restored": "bb1392c49f1fde6aab534e7862f1eb3fb2abf21b7d52f92cf1e15a74059ba7dd"
+  }
+}

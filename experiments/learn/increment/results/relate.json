@@ -1,0 +1,882 @@
+[
+  {
+    "contract": "relate-v1",
+    "ok": true,
+    "producer_pin": "dev-v1",
+    "rows": [
+      {
+        "donors": [],
+        "id": "q0",
+        "mass": {
+          "m": 1.0
+        },
+        "selected": "m",
+        "source": "direct",
+        "tie": false,
+        "witnesses": [
+          "e3"
+        ]
+      },
+      {
+        "donors": [
+          {
+            "subject": "s0",
+            "target_events": [
+              "e3"
+            ],
+            "weight": 1.0
+          },
+          {
+            "subject": "s1",
+            "target_events": [
+              "e7"
+            ],
+            "weight": 0.6666666666666666
+          },
+          {
+            "subject": "s3",
+            "target_events": [
+              "e15"
+            ],
+            "weight": 0.3333333333333333
+          }
+        ],
+        "id": "q1",
+        "mass": {
+          "m": 0.8333333333333334,
+          "n": 0.16666666666666669
+        },
+        "selected": "m",
+        "source": "transfer",
+        "tie": false,
+        "witnesses": [
+          "e0",
+          "e1",
+          "e12",
+          "e13",
+          "e14",
+          "e15",
+          "e16",
+          "e17",
+          "e18",
+          "e2",
+          "e3",
+          "e4",
+          "e5",
+          "e6",
+          "e7"
+        ]
+      },
+      {
+        "donors": [
+          {
+            "subject": "s0",
+            "target_events": [
+              "e3"
+            ],
+            "weight": 0.3333333333333333
+          },
+          {
+            "subject": "s1",
+            "target_events": [
+              "e7"
+            ],
+            "weight": 0.3333333333333333
+          },
+          {
+            "subject": "s2",
+            "target_events": [
+              "e11"
+            ],
+            "weight": 0.3333333333333333
+          },
+          {
+            "subject": "s3",
+            "target_events": [
+              "e15"
+            ],
+            "weight": 0.3333333333333333
+          }
+        ],
+        "id": "q2",
+        "mass": {
+          "m": 0.5,
+          "n": 0.5
+        },
+        "selected": null,
+        "source": "transfer",
+        "tie": true,
+        "witnesses": [
+          "e0",
+          "e1",
+          "e10",
+          "e11",
+          "e12",
+          "e13",
+          "e14",
+          "e15",
+          "e19",
+          "e2",
+          "e20",
+          "e3",
+          "e4",
+          "e5",
+          "e6",
+          "e7",
+          "e8",
+          "e9"
+        ]
+      },
+      {
+        "donors": [
+          {
+            "subject": "s1",
+            "target_events": [
+              "e7"
+            ],
+            "weight": 0.3333333333333333
+          },
+          {
+            "subject": "s2",
+            "target_events": [
+              "e11"
+            ],
+            "weight": 1.0
+          },
+          {
+            "subject": "s3",
+            "target_events": [
+              "e15"
+            ],
+            "weight": 0.6666666666666666
+          }
+        ],
+        "id": "q3",
+        "mass": {
+          "m": 0.16666666666666669,
+          "n": 0.8333333333333334
+        },
+        "selected": "n",
+        "source": "transfer",
+        "tie": false,
+        "witnesses": [
+          "e10",
+          "e11",
+          "e12",
+          "e13",
+          "e14",
+          "e15",
+          "e21",
+          "e22",
+          "e23",
+          "e4",
+          "e5",
+          "e6",
+          "e7",
+          "e8",
+          "e9"
+        ]
+      },
+      {
+        "donors": [
+          {
+            "subject": "s0",
+            "target_events": [
+              "e3"
+            ],
+            "weight": 0.3333333333333333
+          },
+          {
+            "subject": "s3",
+            "target_events": [
+              "e15"
+            ],
+            "weight": 0.3333333333333333
+          }
+        ],
+        "id": "q4",
+        "mass": {
+          "m": 0.5,
+          "n": 0.5
+        },
+        "selected": null,
+        "source": "transfer",
+        "tie": true,
+        "witnesses": [
+          "e0",
+          "e1",
+          "e12",
+          "e13",
+          "e14",
+          "e15",
+          "e2",
+          "e24",
+          "e25",
+          "e26",
+          "e3"
+        ]
+      },
+      {
+        "donors": [],
+        "id": "q5",
+        "mass": {},
+        "selected": null,
+        "source": "none",
+        "tie": false,
+        "witnesses": []
+      }
+    ],
+    "withhold": []
+  },
+  {
+    "contract": "relate-v1",
+    "ok": true,
+    "producer_pin": "dev-v1",
+    "rows": [
+      {
+        "donors": [],
+        "id": "q0",
+        "mass": {
+          "m": 1.0
+        },
+        "selected": "m",
+        "source": "direct",
+        "tie": false,
+        "witnesses": [
+          "e3"
+        ]
+      },
+      {
+        "donors": [
+          {
+            "subject": "s0",
+            "target_events": [
+              "e3"
+            ],
+            "weight": 0.6666666666666666
+          },
+          {
+            "subject": "s1",
+            "target_events": [
+              "e7"
+            ],
+            "weight": 0.3333333333333333
+          },
+          {
+            "subject": "s3",
+            "target_events": [
+              "e15"
+            ],
+            "weight": 0.3333333333333333
+          }
+        ],
+        "id": "q1",
+        "mass": {
+          "m": 0.75,
+          "n": 0.25
+        },
+        "selected": "m",
+        "source": "transfer",
+        "tie": false,
+        "witnesses": [
+          "e0",
+          "e1",
+          "e12",
+          "e13",
+          "e14",
+          "e15",
+          "e17",
+          "e18",
+          "e2",
+          "e3",
+          "e4",
+          "e5",
+          "e6",
+          "e7"
+        ]
+      },
+      {
+        "donors": [
+          {
+            "subject": "s0",
+            "target_events": [
+              "e3"
+            ],
+            "weight": 0.3333333333333333
+          },
+          {
+            "subject": "s1",
+            "target_events": [
+              "e7"
+            ],
+            "weight": 0.3333333333333333
+          },
+          {
+            "subject": "s2",
+            "target_events": [
+              "e11"
+            ],
+            "weight": 0.3333333333333333
+          },
+          {
+            "subject": "s3",
+            "target_events": [
+              "e15"
+            ],
+            "weight": 0.3333333333333333
+          }
+        ],
+        "id": "q2",
+        "mass": {
+          "m": 0.5,
+          "n": 0.5
+        },
+        "selected": null,
+        "source": "transfer",
+        "tie": true,
+        "witnesses": [
+          "e0",
+          "e1",
+          "e10",
+          "e11",
+          "e12",
+          "e13",
+          "e14",
+          "e15",
+          "e19",
+          "e2",
+          "e20",
+          "e3",
+          "e4",
+          "e5",
+          "e6",
+          "e7",
+          "e8",
+          "e9"
+        ]
+      },
+      {
+        "donors": [
+          {
+            "subject": "s1",
+            "target_events": [
+              "e7"
+            ],
+            "weight": 0.3333333333333333
+          },
+          {
+            "subject": "s2",
+            "target_events": [
+              "e11"
+            ],
+            "weight": 1.0
+          },
+          {
+            "subject": "s3",
+            "target_events": [
+              "e15"
+            ],
+            "weight": 0.6666666666666666
+          }
+        ],
+        "id": "q3",
+        "mass": {
+          "m": 0.16666666666666669,
+          "n": 0.8333333333333334
+        },
+        "selected": "n",
+        "source": "transfer",
+        "tie": false,
+        "witnesses": [
+          "e10",
+          "e11",
+          "e12",
+          "e13",
+          "e14",
+          "e15",
+          "e21",
+          "e22",
+          "e23",
+          "e4",
+          "e5",
+          "e6",
+          "e7",
+          "e8",
+          "e9"
+        ]
+      },
+      {
+        "donors": [
+          {
+            "subject": "s0",
+            "target_events": [
+              "e3"
+            ],
+            "weight": 0.3333333333333333
+          },
+          {
+            "subject": "s3",
+            "target_events": [
+              "e15"
+            ],
+            "weight": 0.3333333333333333
+          }
+        ],
+        "id": "q4",
+        "mass": {
+          "m": 0.5,
+          "n": 0.5
+        },
+        "selected": null,
+        "source": "transfer",
+        "tie": true,
+        "witnesses": [
+          "e0",
+          "e1",
+          "e12",
+          "e13",
+          "e14",
+          "e15",
+          "e2",
+          "e24",
+          "e25",
+          "e26",
+          "e3"
+        ]
+      },
+      {
+        "donors": [],
+        "id": "q5",
+        "mass": {},
+        "selected": null,
+        "source": "none",
+        "tie": false,
+        "witnesses": []
+      }
+    ],
+    "withhold": [
+      "e16"
+    ]
+  },
+  {
+    "contract": "relate-v1",
+    "ok": true,
+    "producer_pin": "dev-v1",
+    "rows": [
+      {
+        "donors": [],
+        "id": "q0",
+        "mass": {
+          "m": 1.0
+        },
+        "selected": "m",
+        "source": "direct",
+        "tie": false,
+        "witnesses": [
+          "e3"
+        ]
+      },
+      {
+        "donors": [],
+        "id": "q1",
+        "mass": {},
+        "selected": null,
+        "source": "none",
+        "tie": false,
+        "witnesses": []
+      },
+      {
+        "donors": [
+          {
+            "subject": "s0",
+            "target_events": [
+              "e3"
+            ],
+            "weight": 0.3333333333333333
+          },
+          {
+            "subject": "s1",
+            "target_events": [
+              "e7"
+            ],
+            "weight": 0.3333333333333333
+          },
+          {
+            "subject": "s2",
+            "target_events": [
+              "e11"
+            ],
+            "weight": 0.3333333333333333
+          },
+          {
+            "subject": "s3",
+            "target_events": [
+              "e15"
+            ],
+            "weight": 0.3333333333333333
+          }
+        ],
+        "id": "q2",
+        "mass": {
+          "m": 0.5,
+          "n": 0.5
+        },
+        "selected": null,
+        "source": "transfer",
+        "tie": true,
+        "witnesses": [
+          "e0",
+          "e1",
+          "e10",
+          "e11",
+          "e12",
+          "e13",
+          "e14",
+          "e15",
+          "e19",
+          "e2",
+          "e20",
+          "e3",
+          "e4",
+          "e5",
+          "e6",
+          "e7",
+          "e8",
+          "e9"
+        ]
+      },
+      {
+        "donors": [
+          {
+            "subject": "s1",
+            "target_events": [
+              "e7"
+            ],
+            "weight": 0.3333333333333333
+          },
+          {
+            "subject": "s2",
+            "target_events": [
+              "e11"
+            ],
+            "weight": 1.0
+          },
+          {
+            "subject": "s3",
+            "target_events": [
+              "e15"
+            ],
+            "weight": 0.6666666666666666
+          }
+        ],
+        "id": "q3",
+        "mass": {
+          "m": 0.16666666666666669,
+          "n": 0.8333333333333334
+        },
+        "selected": "n",
+        "source": "transfer",
+        "tie": false,
+        "witnesses": [
+          "e10",
+          "e11",
+          "e12",
+          "e13",
+          "e14",
+          "e15",
+          "e21",
+          "e22",
+          "e23",
+          "e4",
+          "e5",
+          "e6",
+          "e7",
+          "e8",
+          "e9"
+        ]
+      },
+      {
+        "donors": [
+          {
+            "subject": "s0",
+            "target_events": [
+              "e3"
+            ],
+            "weight": 0.3333333333333333
+          },
+          {
+            "subject": "s3",
+            "target_events": [
+              "e15"
+            ],
+            "weight": 0.3333333333333333
+          }
+        ],
+        "id": "q4",
+        "mass": {
+          "m": 0.5,
+          "n": 0.5
+        },
+        "selected": null,
+        "source": "transfer",
+        "tie": true,
+        "witnesses": [
+          "e0",
+          "e1",
+          "e12",
+          "e13",
+          "e14",
+          "e15",
+          "e2",
+          "e24",
+          "e25",
+          "e26",
+          "e3"
+        ]
+      },
+      {
+        "donors": [],
+        "id": "q5",
+        "mass": {},
+        "selected": null,
+        "source": "none",
+        "tie": false,
+        "witnesses": []
+      }
+    ],
+    "withhold": [
+      "e16",
+      "e17",
+      "e18"
+    ]
+  },
+  {
+    "contract": "relate-v1",
+    "ok": true,
+    "producer_pin": "dev-v1",
+    "rows": [
+      {
+        "donors": [],
+        "id": "q0",
+        "mass": {
+          "m": 1.0
+        },
+        "selected": "m",
+        "source": "direct",
+        "tie": false,
+        "witnesses": [
+          "e3"
+        ]
+      },
+      {
+        "donors": [
+          {
+            "subject": "s0",
+            "target_events": [
+              "e3"
+            ],
+            "weight": 1.0
+          },
+          {
+            "subject": "s1",
+            "target_events": [
+              "e7"
+            ],
+            "weight": 0.6666666666666666
+          },
+          {
+            "subject": "s3",
+            "target_events": [
+              "e15"
+            ],
+            "weight": 0.3333333333333333
+          }
+        ],
+        "id": "q1",
+        "mass": {
+          "m": 0.8333333333333334,
+          "n": 0.16666666666666669
+        },
+        "selected": "m",
+        "source": "transfer",
+        "tie": false,
+        "witnesses": [
+          "e0",
+          "e1",
+          "e12",
+          "e13",
+          "e14",
+          "e15",
+          "e16",
+          "e17",
+          "e18",
+          "e2",
+          "e3",
+          "e4",
+          "e5",
+          "e6",
+          "e7"
+        ]
+      },
+      {
+        "donors": [
+          {
+            "subject": "s0",
+            "target_events": [
+              "e3"
+            ],
+            "weight": 0.3333333333333333
+          },
+          {
+            "subject": "s1",
+            "target_events": [
+              "e7"
+            ],
+            "weight": 0.3333333333333333
+          },
+          {
+            "subject": "s2",
+            "target_events": [
+              "e11"
+            ],
+            "weight": 0.3333333333333333
+          },
+          {
+            "subject": "s3",
+            "target_events": [
+              "e15"
+            ],
+            "weight": 0.3333333333333333
+          }
+        ],
+        "id": "q2",
+        "mass": {
+          "m": 0.5,
+          "n": 0.5
+        },
+        "selected": null,
+        "source": "transfer",
+        "tie": true,
+        "witnesses": [
+          "e0",
+          "e1",
+          "e10",
+          "e11",
+          "e12",
+          "e13",
+          "e14",
+          "e15",
+          "e19",
+          "e2",
+          "e20",
+          "e3",
+          "e4",
+          "e5",
+          "e6",
+          "e7",
+          "e8",
+          "e9"
+        ]
+      },
+      {
+        "donors": [
+          {
+            "subject": "s1",
+            "target_events": [
+              "e7"
+            ],
+            "weight": 0.3333333333333333
+          },
+          {
+            "subject": "s2",
+            "target_events": [
+              "e11"
+            ],
+            "weight": 1.0
+          },
+          {
+            "subject": "s3",
+            "target_events": [
+              "e15"
+            ],
+            "weight": 0.6666666666666666
+          }
+        ],
+        "id": "q3",
+        "mass": {
+          "m": 0.16666666666666669,
+          "n": 0.8333333333333334
+        },
+        "selected": "n",
+        "source": "transfer",
+        "tie": false,
+        "witnesses": [
+          "e10",
+          "e11",
+          "e12",
+          "e13",
+          "e14",
+          "e15",
+          "e21",
+          "e22",
+          "e23",
+          "e4",
+          "e5",
+          "e6",
+          "e7",
+          "e8",
+          "e9"
+        ]
+      },
+      {
+        "donors": [
+          {
+            "subject": "s0",
+            "target_events": [
+              "e3"
+            ],
+            "weight": 0.3333333333333333
+          },
+          {
+            "subject": "s3",
+            "target_events": [
+              "e15"
+            ],
+            "weight": 0.3333333333333333
+          }
+        ],
+        "id": "q4",
+        "mass": {
+          "m": 0.5,
+          "n": 0.5
+        },
+        "selected": null,
+        "source": "transfer",
+        "tie": true,
+        "witnesses": [
+          "e0",
+          "e1",
+          "e12",
+          "e13",
+          "e14",
+          "e15",
+          "e2",
+          "e24",
+          "e25",
+          "e26",
+          "e3"
+        ]
+      },
+      {
+        "donors": [],
+        "id": "q5",
+        "mass": {},
+        "selected": null,
+        "source": "none",
+        "tie": false,
+        "witnesses": []
+      }
+    ],
+    "withhold": []
+  }
+]

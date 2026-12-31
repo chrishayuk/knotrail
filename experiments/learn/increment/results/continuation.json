@@ -1,0 +1,56 @@
+{
+  "A0": [
+    {
+      "net": 655,
+      "gains": 64,
+      "losses": 30,
+      "ties": 2,
+      "hits": -25,
+      "excess": -905
+    },
+    {
+      "net": 891,
+      "gains": 67,
+      "losses": 29,
+      "ties": 0,
+      "hits": 3,
+      "excess": -861
+    }
+  ],
+  "B0": [
+    {
+      "net": 995,
+      "gains": 72,
+      "losses": 22,
+      "ties": 2,
+      "hits": 69,
+      "excess": -305
+    },
+    {
+      "net": 1318,
+      "gains": 74,
+      "losses": 17,
+      "ties": 5,
+      "hits": 86,
+      "excess": -458
+    }
+  ],
+  "B1": [
+    {
+      "net": 61,
+      "gains": 6,
+      "losses": 6,
+      "ties": 84,
+      "hits": -2,
+      "excess": -81
+    },
+    {
+      "net": 278,
+      "gains": 13,
+      "losses": 4,
+      "ties": 79,
+      "hits": 13,
+      "excess": -148
+    }
+  ]
+}

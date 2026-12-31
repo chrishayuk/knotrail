@@ -1,0 +1,182 @@
+{
+  "foundation": {
+    "rank": {
+      "pin": "9ff1b4ce181c6b765a67a6a385fe5c09e1c5afb52ee613697bcc144be15c3742",
+      "opportunities": 1044,
+      "keys": [
+        1,
+        4
+      ],
+      "original": {
+        "issued": 234,
+        "predicted": 31.237409,
+        "cells_by_group_count": {
+          "15": 84,
+          "17": 69,
+          "28": 19,
+          "4": 20,
+          "20": 36,
+          "3": 6
+        },
+        "realized": -19,
+        "estimated_minus_realized": 50.237409255898385
+      },
+      "guard": {
+        "screen": {
+          "issued": 0,
+          "predicted": 0,
+          "cells_by_group_count": {}
+        },
+        "highest": {
+          "issued": 0,
+          "predicted": 0,
+          "cells_by_group_count": {}
+        }
+      },
+      "stable": {
+        "screen": {
+          "issued": 110,
+          "predicted": 19.094737,
+          "cells_by_group_count": {
+            "15": 41,
+            "17": 69
+          }
+        },
+        "highest": {
+          "issued": 110,
+          "predicted": 21.989474,
+          "cells_by_group_count": {
+            "15": 41,
+            "17": 43,
+            "4": 20,
+            "3": 6
+          }
+        }
+      }
+    },
+    "stage": {
+      "pin": "103582b2244c874d8770b768684a7b149c7c7990cb2e3880707ed52437af83a8",
+      "opportunities": 1044,
+      "keys": [
+        4
+      ],
+      "original": {
+        "issued": 575,
+        "predicted": 14.935065,
+        "cells_by_group_count": {
+          "83": 575
+        },
+        "realized": -1,
+        "estimated_minus_realized": 15.935064935065016
+      },
+      "guard": {
+        "screen": {
+          "issued": 0,
+          "predicted": 0,
+          "cells_by_group_count": {}
+        },
+        "highest": {
+          "issued": 0,
+          "predicted": 0,
+          "cells_by_group_count": {}
+        }
+      },
+      "stable": {
+        "screen": {
+          "issued": 575,
+          "predicted": 14.935065,
+          "cells_by_group_count": {
+            "83": 575
+          }
+        },
+        "highest": {
+          "issued": 575,
+          "predicted": 14.935065,
+          "cells_by_group_count": {
+            "83": 575
+          }
+        }
+      }
+    }
+  },
+  "lexical": {
+    "pin": "1011d7b06bce445b7c9762cba9fd616404bbf191d8bdf390050a800957bbaaac",
+    "opportunities": 160,
+    "keys": [],
+    "original": {
+      "issued": 149,
+      "predicted": 1.48505,
+      "cells_by_group_count": {
+        "8": 149
+      },
+      "realized": -2,
+      "lost": 5,
+      "gained": 3
+    },
+    "guard": {
+      "screen": {
+        "issued": 0,
+        "predicted": 0,
+        "cells_by_group_count": {},
+        "realized": 0,
+        "lost": 0,
+        "gained": 0
+      },
+      "highest": {
+        "issued": 0,
+        "predicted": 0,
+        "cells_by_group_count": {},
+        "realized": 0,
+        "lost": 0,
+        "gained": 0
+      },
+      "random_mean": -0.0,
+      "random_sd": 0.0
+    },
+    "stable": {
+      "screen": {
+        "issued": 149,
+        "predicted": 1.48505,
+        "cells_by_group_count": {
+          "8": 149
+        },
+        "realized": -2,
+        "lost": 5,
+        "gained": 3
+      },
+      "highest": {
+        "issued": 149,
+        "predicted": 1.48505,
+        "cells_by_group_count": {
+          "8": 149
+        },
+        "realized": -2,
+        "lost": 5,
+        "gained": 3
+      },
+      "random_mean": -2.0,
+      "random_sd": 0.0
+    }
+  },
+  "zero": {
+    "n": 29,
+    "once": {
+      "net": -2.5,
+      "improved": 2,
+      "worse": 5,
+      "ties": 22
+    },
+    "repeat": {
+      "net": -2.5,
+      "improved": 3,
+      "worse": 6,
+      "ties": 20
+    },
+    "repeat_vs_once": {
+      "net": 0.0,
+      "improved": 1,
+      "worse": 1,
+      "ties": 27
+    }
+  }
+}
