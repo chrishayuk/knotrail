@@ -5,6 +5,9 @@ use std::sync::{
     Arc, OnceLock,
 };
 
+/// What [`Source::read`] gives for an object.
+pub(crate) type Found = Result<Option<Vec<u8>>, Error>;
+
 /// Where a store reads what it does not hold.
 pub(crate) trait Source: Send + Sync {
     /// The length of an object, or None if it is not found. A damaged directory can hide it.
@@ -22,6 +25,11 @@ pub(crate) trait Source: Send + Sync {
     }
     /// The bytes of an object, compared with its digest, or None if it is not there.
     fn read(&self, id: &Pin) -> Result<Option<Vec<u8>>, Error>;
+    /// The same for several, each with its own outcome. An error of the whole says nothing
+    /// about any of them.
+    fn read_each(&self, ids: &[Pin]) -> Result<Vec<Found>, Error> {
+        Ok(ids.iter().map(|id| self.read(id)).collect())
+    }
     /// Number of objects and total bytes of all segments.
     fn size(&self) -> (usize, usize);
     /// Keep about so many bytes of directories in memory from now on, or all that is read of
@@ -133,9 +141,13 @@ impl Outside {
         self.known_bytes.fetch_add(body.len(), Relaxed);
         Ok(Some(self.known.keep(id, body)))
     }
-    /// Read something and keep nothing.
-    pub fn once(&self, id: &Pin) -> Result<Option<Vec<u8>>, Error> {
-        self.source.read(id)
+    /// Read some objects and keep nothing.
+    pub fn once(&self, ids: &[Pin]) -> Vec<Found> {
+        match self.source.read_each(ids) {
+            Ok(found) => found,
+            // One at a time, so that each has the error that is its own.
+            Err(_) => ids.iter().map(|id| self.source.read(id)).collect(),
+        }
     }
     pub fn length(&self, id: &Pin) -> Result<Option<usize>, Error> {
         match self.known.get(id) {

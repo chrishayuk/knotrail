@@ -393,6 +393,21 @@ The synthetic walks are the middle of three runs with version 0.5.3, the last of
 
 Walk times are for repeated reads through `Graph::rows`. The first pass is slower because it checks and remembers each chunk it meets.
 
+**Everything once.** `Graph::visit` goes through a range of identities in ascending order, each occurrence with its uses. It reads every chunk once, some leaves in one transaction, and keeps no object. The [example](../examples/visit.rs) compares it with `get` and `Rows::row` for each occurrence, on one million nodes and two million uses, a pack of 180 MB:
+
+```sh
+cargo run --release --locked --all-features --example visit -- 1000000
+```
+
+| Loaded with | Milliseconds, single and visit | Million instructions | Peak MB of the allocator |
+|---|---:|---:|---:|
+| `Verify::Now` | 835 and 255 | 8,375 and 2,475 | 261 and 261 |
+| `load_mapped` | 1,040 and 204 | 9,975 and 2,267 | 13.7 and 0.1 |
+| `Verify::OnRead` | 1,336 and 344 | 15,235 and 3,879 | 162 and 11.4 |
+| `Verify::OnRead`, `hold_at_most` 32 MiB | 1,531 and 512 | 16,341 and 5,032 | 155 and 4.4 |
+
+Medians of three runs, with loading, on a machine that was busy. What is mapped is not in the last column. Of the 11.4 MB nearly all are directories, which grow with the number of objects unless there is a limit.
+
 Against the targets:
 
 | Target | Result |

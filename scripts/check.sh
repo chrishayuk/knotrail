@@ -41,6 +41,7 @@ cargo run --locked -p knotrail --example rates --all-features -- 1000 100
 cargo run --locked -p knotrail --example saving --all-features -- 100 10
 cargo run --locked -p knotrail --example scale --all-features -- synthetic 1000
 cargo run --locked -p knotrail --example trials --all-features -- 1000
+cargo run --locked -p knotrail --example visit --all-features -- 2000
 outgrown=$(mktemp -d)
 cargo run --locked -p knotrail --example outgrown --all-features -- build "$outgrown/graph" 2000
 cargo run --locked -p knotrail --example outgrown --all-features -- edit "$outgrown/graph" 20 >"$outgrown/published"

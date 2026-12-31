@@ -20,6 +20,10 @@ use std::{
     vec,
 };
 
+/// How many leaves are read at a time. To begin a transaction of the repository costs more
+/// than to read one.
+const AHEAD: usize = 32;
+
 /// Something met by [`Graph::visit`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Visited<'a> {
@@ -34,27 +38,33 @@ struct Leaves<'s> {
     store: &'s Store<'s>,
     shape: Shape,
     from: Key,
+    to: Key,
     /// What is left of the chunk of each level, from the root down.
     path: Vec<(u8, vec::IntoIter<Link>)>,
     /// The last key of all that was read or passed over.
     after: Option<Key>,
     bytes: Cow<'s, [u8]>,
+    /// The next leaves below the last chunk of the path, or why they cannot be read.
+    ahead: vec::IntoIter<Result<Cow<'s, [u8]>, Error>>,
     /// The entries of the leaf that are left.
     entries: vec::IntoIter<(Key, Range<usize>)>,
 }
 impl<'s> Leaves<'s> {
-    fn new(g: &Graph<'s>, map: Map, from: Key) -> Result<Self, Error> {
+    fn new(g: &Graph<'s>, map: Map, (from, to): (Key, Key)) -> Result<Self, Error> {
         let mut leaves = Self {
             store: g.store(),
             shape: map.shape(),
             from,
+            to,
             path: vec![],
             after: None,
             bytes: Cow::Borrowed(&[]),
+            ahead: vec![].into_iter(),
             entries: vec![].into_iter(),
         };
-        let root = leaves.store.once(&g.roots()[map])?;
-        leaves.enter(root, None)?;
+        for root in leaves.store.once(&[g.roots()[map]]) {
+            leaves.enter(root?, None)?;
+        }
         Ok(leaves)
     }
     /// Take a chunk. As [`Chunk::below`], this makes sure that no forged map can lead to
@@ -96,11 +106,19 @@ impl<'s> Leaves<'s> {
                 return Ok(None);
             };
             let below = *level - 1;
-            match links.next() {
-                Some(link) => {
-                    let bytes = self.store.once(&link.pin)?;
-                    self.enter(bytes, Some((below, link.last)))?;
-                }
+            if self.ahead.len() == 0 {
+                let left = links.as_slice();
+                // A leaf is wanted unless the one before it goes to the end.
+                let is_wanted = |i: &usize| *i == 0 || left[i - 1].last < self.to;
+                let most = if below == 0 { AHEAD } else { 1 }.min(left.len());
+                let ids: Vec<_> = (0..most)
+                    .take_while(is_wanted)
+                    .map(|i| left[i].pin)
+                    .collect();
+                self.ahead = self.store.once(&ids).into_iter();
+            }
+            match links.next().zip(self.ahead.next()) {
+                Some((link, bytes)) => self.enter(bytes?, Some((below, link.last)))?,
                 None => _ = self.path.pop(),
             }
         }
@@ -113,13 +131,16 @@ impl Graph<'_> {
     /// Visit every occurrence whose identity is in a range, in ascending order, and after
     /// each its uses in slot order. An error of the callback ends it.
     ///
-    /// **This keeps nothing of what it reads,** so it needs little memory however large the
-    /// graph is, if the store reads from a repository ([`Repository::load`] with
-    /// [`Verify::OnRead`]). It reads each chunk once, where a [`Graph::get`] for every
-    /// identity searches from the root each time. Ranges that do not overlap can be visited
-    /// on several threads.
+    /// **This keeps no object that it reads,** if the store reads from a repository
+    /// ([`Repository::load`] with [`Verify::OnRead`]). What stays are the directories of the
+    /// segments, 48 bytes for each object. [`Store::hold_at_most`] limits these too, and then
+    /// the memory does not grow with the graph, but more is read. It reads each chunk once,
+    /// where a [`Graph::get`] for every identity searches from the root each time. Ranges that
+    /// do not overlap can be visited on several threads, but reads from a repository take turns.
     ///
-    /// Every object is compared with its digest according to the policy of its segment. A
+    /// Every object is compared with its digest according to the policy of its segment. If
+    /// one is damaged or cannot be read, the visit ends there with the error that a single
+    /// read has. **What was met before is right and not complete,** so use it only after `Ok`. A
     /// use whose owner does not exist is refused as [`Error::Invalid`]. That it names an
     /// existing target is a question for [`audit`](super::audit).
     ///
@@ -133,9 +154,14 @@ impl Graph<'_> {
         if ids.is_empty() {
             return Ok(());
         }
-        let is_wanted = |entry: &(Key, _)| entry.0[0] <= *ids.end();
-        let mut nodes = Leaves::new(self, Map::Nodes, node_key(*ids.start()))?;
-        let mut uses = Leaves::new(self, Map::Forward, slot_key(*ids.start(), 0))?;
+        let (from, to) = ids.into_inner();
+        let is_wanted = |entry: &(Key, _)| entry.0[0] <= to;
+        let mut nodes = Leaves::new(self, Map::Nodes, (node_key(from), node_key(to)))?;
+        let mut uses = Leaves::new(
+            self,
+            Map::Forward,
+            (slot_key(from, 0), slot_key(to, usize::MAX)),
+        )?;
         let mut next = uses.next()?.filter(is_wanted);
         while let Some((key, at)) = nodes.next()?.filter(is_wanted) {
             each(Visited::Node(Occurrence::decode(key, nodes.value(at))?))?;
