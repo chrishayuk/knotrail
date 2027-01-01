@@ -92,13 +92,21 @@ pub(crate) fn encode(edits: &[Edit]) -> Result<Vec<u8>, Error> {
     Ok(w.finish())
 }
 pub(crate) fn decode(bytes: &[u8]) -> Result<Vec<Edit>, Error> {
-    let mut r = Reader::object(bytes, Kind::Edits)?;
-    let len = r.size()?;
-    let edits = (0..len)
-        .map(|_| Edit::decode(&mut r))
-        .collect::<Result<_, _>>()?;
-    r.finish()?;
+    let mut edits = vec![];
+    each(bytes, |edit| edits.push(edit))?;
     Ok(edits)
+}
+/// Refuse what [`decode`] refuses, without keeping the edits.
+#[cfg(feature = "dense")]
+pub(crate) fn check(bytes: &[u8]) -> Result<(), Error> {
+    each(bytes, drop)
+}
+fn each(bytes: &[u8], mut take: impl FnMut(Edit)) -> Result<(), Error> {
+    let mut r = Reader::object(bytes, Kind::Edits)?;
+    for _ in 0..r.size()? {
+        take(Edit::decode(&mut r)?);
+    }
+    r.finish()
 }
 
 #[cfg(test)]

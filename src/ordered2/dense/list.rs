@@ -81,9 +81,58 @@ impl Wanted {
 pub(crate) trait Fetch<E>: FnMut(&Pin) -> Result<Vec<u8>, E> {}
 impl<E, F: FnMut(&Pin) -> Result<Vec<u8>, E>> Fetch<E> for F {}
 
-/// The records that were asked for, each behind its length as in a list of edits.
+/// What becomes of the records that were asked for, which come in the order of the graph.
+trait Take {
+    /// The next record for this edit.
+    fn record(&mut self, edit: usize, record: &[u8]);
+    /// That was the last one for it.
+    fn end(&mut self, edit: usize);
+    /// The graph does not have all that this edit asks for.
+    fn cancel(&mut self);
+}
+/// Compares them with those of a list, and keeps none.
+struct Same<'a> {
+    /// The records of each edit of the list, each behind its length.
+    records: Vec<&'a [u8]>,
+    /// The edits for which the graph has the same.
+    is_same: Vec<bool>,
+    /// How many bytes of the present edit were compared.
+    at: usize,
+    is_other: bool,
+}
+impl<'a> Same<'a> {
+    fn new(records: Vec<&'a [u8]>) -> Self {
+        Self {
+            is_same: vec![false; records.len()],
+            records,
+            at: 0,
+            is_other: false,
+        }
+    }
+}
+impl Take for Same<'_> {
+    fn record(&mut self, edit: usize, record: &[u8]) {
+        let rest = self.records[edit].get(self.at..).unwrap_or_default();
+        let is_same = rest.split_first_chunk().is_some_and(|(len, rest)| {
+            *len == (record.len() as u64).to_le_bytes() && rest.starts_with(record)
+        });
+        self.is_other |= !is_same;
+        self.at += WORD + record.len();
+    }
+    fn end(&mut self, edit: usize) {
+        self.is_same[edit] = !self.is_other && self.at == self.records[edit].len();
+        self.cancel();
+    }
+    fn cancel(&mut self) {
+        (self.at, self.is_other) = (0, false);
+    }
+}
+/// Keeps them, each behind its length as in a list of edits.
+#[derive(Default)]
 struct Found {
     bytes: Vec<u8>,
+    /// Where those of the present edit begin.
+    start: usize,
     /// Edit and place, in ascending order of the edits. Not all are there.
     places: Vec<(usize, Range<usize>)>,
 }
@@ -93,23 +142,36 @@ impl Found {
         Some(&self.bytes[self.places[i].1.clone()])
     }
 }
+impl Take for Found {
+    fn record(&mut self, _: usize, record: &[u8]) {
+        self.bytes.extend((record.len() as u64).to_le_bytes());
+        self.bytes.extend(record);
+    }
+    fn end(&mut self, edit: usize) {
+        self.places.push((edit, self.start..self.bytes.len()));
+        self.start = self.bytes.len();
+    }
+    fn cancel(&mut self) {
+        self.bytes.truncate(self.start);
+    }
+}
 /// A walk through one map for what is wanted of it, which is in order.
-struct Walk<'w, F> {
+struct Walk<'w, F, T> {
     fetch: F,
     map: Map,
     wanted: &'w [Wanted],
-    /// How many records of the first one are there, and where they begin.
-    have: (u64, usize),
-    found: &'w mut Found,
+    /// How many records of the first one are there.
+    have: u64,
+    take: &'w mut T,
 }
-impl<F> Walk<'_, F> {
+impl<F, T: Take> Walk<'_, F, T> {
     fn key(&self) -> Result<Option<Key>, Error> {
         let first = self.wanted.first();
-        first.map(|wanted| wanted.key(self.have.0)).transpose()
+        first.map(|wanted| wanted.key(self.have)).transpose()
     }
     fn next(&mut self) {
         self.wanted = &self.wanted[1..];
-        self.have = (0, self.found.bytes.len());
+        self.have = 0;
     }
     fn down<E: From<Error>>(
         &mut self,
@@ -152,18 +214,16 @@ impl<F> Walk<'_, F> {
             }
             if c.key(i)? != key {
                 // The graph has no such record.
-                self.found.bytes.truncate(self.have.1);
+                self.take.cancel();
                 self.next();
                 continue;
             }
-            let value = c.value(i)?;
-            self.found.bytes.extend((value.len() as u64).to_le_bytes());
-            self.found.bytes.extend(value);
-            self.have.0 += 1;
+            let Wanted { edit, len, .. } = self.wanted[0];
+            self.take.record(edit, c.value(i)?);
+            self.have += 1;
             i += 1;
-            if self.have.0 == self.wanted[0].len {
-                let place = self.have.1..self.found.bytes.len();
-                self.found.places.push((self.wanted[0].edit, place));
+            if self.have == len {
+                self.take.end(edit);
                 self.next();
             }
         }
@@ -175,11 +235,8 @@ fn find<E: From<Error>>(
     wanted: &[Wanted],
     [nodes, uses]: [Pin; 2],
     mut fetch: impl Fetch<E>,
-) -> Result<Found, E> {
-    let mut found = Found {
-        bytes: vec![],
-        places: Vec::with_capacity(wanted.len()),
-    };
+    take: &mut impl Take,
+) -> Result<(), E> {
     let (of_nodes, of_uses) = wanted.split_at(wanted.partition_point(|w| !w.is_use));
     for (map, root, wanted) in [(Map::Nodes, nodes, of_nodes), (Map::Forward, uses, of_uses)] {
         if wanted.is_empty() {
@@ -189,16 +246,14 @@ fn find<E: From<Error>>(
             fetch: &mut fetch,
             map,
             wanted,
-            have: (0, found.bytes.len()),
-            found: &mut found,
+            have: 0,
+            take: &mut *take,
         };
         walk.down(&root, None, None)?;
         // Part of a row can be left over at the end of the map.
-        let end = walk.have.1;
-        found.bytes.truncate(end);
+        take.cancel();
     }
-    found.places.sort_unstable_by_key(|place| place.0);
-    Ok(found)
+    Ok(())
 }
 
 /// One edit of a list as it is written there.
@@ -323,10 +378,11 @@ pub(crate) fn write<E: From<Error>>(
     fetch: impl Fetch<E>,
 ) -> Result<Vec<u8>, E> {
     let (count, all) = begin(list)?;
-    let mut wanted = vec![];
+    let (mut wanted, mut records) = (vec![], vec![]);
     let mut r = all;
     for edit in 0..count {
         let item = Item::read(&mut r)?;
+        records.push(item.records);
         let place = || slots.get(&item.used()?).copied();
         wanted.extend(match item.op {
             op::PUT_NODE => Some(Wanted::node(item.id, edit)),
@@ -349,12 +405,13 @@ pub(crate) fn write<E: From<Error>>(
         }
         is_same
     });
-    let found = find(&wanted, roots, fetch)?;
+    let mut same = Same::new(records);
+    find(&wanted, roots, fetch, &mut same)?;
     drop(wanted);
     let (mut steps, mut last, mut r) = (Steps::default(), Last::default(), all);
     for edit in 0..count {
         let item = Item::read(&mut r)?;
-        let is_there = item.len > 0 && found.of(edit) == Some(item.records);
+        let is_there = same.is_same[edit];
         let place = || item.used().and_then(|id| slots.get(&id)).copied();
         match (item.op, is_there.then(place)) {
             (op::PUT_NODE, Some(_)) => last.put(item.op, item.id, steps.add(step::PUT_NODE)),
@@ -410,6 +467,19 @@ struct Short<'a> {
     wanted: Option<Wanted>,
     /// Otherwise these records, each behind its length as a var.
     records: &'a [u8],
+}
+impl Short<'_> {
+    /// Whether the records that are written out are these, each behind its length.
+    fn has(&self, records: &[u8]) -> Result<bool, Error> {
+        let (mut short, mut long) = (In::new(self.records), Reader::new(records));
+        while !short.is_empty() && !long.is_empty() {
+            let len = short.limited(usize::MAX)?;
+            if short.raw(len)? != long.blob()? {
+                return Ok(false);
+            }
+        }
+        Ok(short.is_empty() && long.is_empty())
+    }
 }
 /// Goes through the short form.
 #[derive(Clone, Copy)]
@@ -497,6 +567,47 @@ impl<'a> Shorts<'a> {
         }))
     }
 }
+/// What a short form wants of the graph, in order. Refuses one that names a record twice.
+fn wanted_by(mut edits: Shorts<'_>) -> Result<Vec<Wanted>, Error> {
+    let mut wanted = vec![];
+    while let Some(edit) = edits.next()? {
+        wanted.extend(edit.wanted);
+    }
+    wanted.sort_unstable();
+    let is_twice = wanted.windows(2).any(|w| w[1].overlaps(&w[0]));
+    (!is_twice && wanted.iter().all(|w| w.len > 0))
+        .then_some(wanted)
+        .ok_or(Error::Invalid)
+}
+/// Whether [`make`] gives this list, without a second one in memory.
+pub(crate) fn makes<E: From<Error>>(
+    short: &[u8],
+    roots: [Pin; 2],
+    list: &[u8],
+    fetch: impl Fetch<E>,
+) -> Result<bool, E> {
+    let (count, mut r) = begin(list)?;
+    let all = Shorts::new(short)?;
+    if all.count != count as u64 {
+        return Ok(false);
+    }
+    let (mut edits, mut records) = (all, vec![]);
+    while let Some(edit) = edits.next()? {
+        let item = Item::read(&mut r)?;
+        // A use that is replaced is only named in its record.
+        let is_named = item.op == op::REPLACE_EDGE || edit.id == item.id;
+        let is_same = (edit.op, edit.slot, edit.len) == (item.op, item.slot, item.len) && is_named;
+        if !is_same || (edit.wanted.is_none() && !edit.has(item.records)?) {
+            return Ok(false);
+        }
+        records.push(item.records);
+    }
+    r.finish()?;
+    let wanted = wanted_by(all)?;
+    let mut same = Same::new(records);
+    find(&wanted, roots, fetch, &mut same)?;
+    Ok(wanted.iter().all(|wanted| same.is_same[wanted.edit]))
+}
 /// Make a list again. Nothing says yet that it is right.
 pub(crate) fn make<E: From<Error>>(
     short: &[u8],
@@ -504,21 +615,15 @@ pub(crate) fn make<E: From<Error>>(
     fetch: impl Fetch<E>,
 ) -> Result<Vec<u8>, E> {
     let all = Shorts::new(short)?;
-    let (mut wanted, mut edits) = (vec![], all);
-    while let Some(edit) = edits.next()? {
-        wanted.extend(edit.wanted);
-    }
+    let wanted = wanted_by(all)?;
     let asked = wanted.len();
-    wanted.sort_unstable();
-    let is_twice = wanted.windows(2).any(|w| w[1].overlaps(&w[0]));
-    (!is_twice && wanted.iter().all(|w| w.len > 0))
-        .then_some(())
-        .ok_or(Error::Invalid)?;
-    let found = find(&wanted, roots, fetch)?;
+    let mut found = Found::default();
+    find(&wanted, roots, fetch, &mut found)?;
     drop(wanted);
     if found.places.len() != asked {
         return Err(Error::Invalid.into());
     }
+    found.places.sort_unstable_by_key(|place| place.0);
     let mut out = Writer::object(Kind::Edits);
     out.u64(all.count);
     let mut edits = all;
@@ -606,8 +711,12 @@ mod tests {
         fn short(&self) -> Vec<u8> {
             write(&self.list, self.roots, &self.slots, self.fetch()).unwrap()
         }
+        /// Whoever only compares says the same of every short form.
         fn make(&self, short: &[u8]) -> Result<Vec<u8>, Error> {
-            make(short, self.roots, self.fetch())
+            let list = make(short, self.roots, self.fetch());
+            let is_this = makes(short, self.roots, &self.list, self.fetch());
+            assert_eq!(is_this == Ok(true), list.as_ref() == Ok(&self.list));
+            list
         }
     }
     fn every_kind() -> Vec<Edit> {

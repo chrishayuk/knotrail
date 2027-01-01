@@ -169,7 +169,7 @@ impl Listing {
         let (Some(edits), Some(state)) = (here(&header.changes), here(&header.state)) else {
             return Ok(None);
         };
-        if edit::decode(edits).is_err() {
+        if edit::check(edits).is_err() {
             return Ok(None);
         }
         let slots = list::slots(objects.iter().map(|o| o.1))?;
@@ -203,16 +203,14 @@ impl Listing {
         })?;
         Ok(base.ok_or(Error::Incomplete)?)
     }
-    /// The change to write for a chunk, and its depth. None if the chunk has to be whole.
+    /// The change to write for a chunk whose base is there, and its depth. None if the chunk
+    /// has to be whole.
     fn change<'c>(
         &mut self,
         db: &Connection,
-        change: &'c Change,
+        (change, mut found): (&'c Change, (usize, Place)),
         (body, pins): (&[u8], &[Pin]),
     ) -> Result<Option<(Cow<'c, Change>, u8)>, Failure> {
-        let Some(mut found) = self.find(db, &change.base)? else {
-            return Ok(None);
-        };
         let mut change = Cow::Borrowed(change);
         let mut depth = changed::depth(found.1.kind).ok_or(Error::Damaged)?;
         let is_full = depth == DEEPEST;
@@ -277,8 +275,8 @@ fn short_body(
     if !changed::is_below(body.len(), WORTH, edits) {
         return Ok(None);
     }
-    let again = list::make(&short, roots, &mut fetch)?;
-    Ok((again == edits).then_some(body))
+    let is_right = list::makes(&short, roots, edits, &mut fetch)?;
+    Ok(is_right.then_some(body))
 }
 /// Bytes of all directories that stay in memory while a commit is written. Its chunks are
 /// looked for one by one, in any order.
@@ -303,7 +301,7 @@ pub(super) fn short_lists(
     for (edits, state, uses) in all {
         let list = once(edits)?;
         // An import has none. Two commits can have the same.
-        if made.contains_key(edits) || edit::decode(&list).is_err() {
+        if made.contains_key(edits) || edit::check(&list).is_err() {
             continue;
         }
         let mut slots = list::Slots::new();
@@ -359,8 +357,13 @@ pub(super) fn add_commit(
         let Some(change) = commit.changes().get(id) else {
             continue;
         };
-        match listing.change(tx, change, (body, &pins)) {
-            Ok(Some(found)) => _ = changes.insert(*id, found),
+        let made = match listing.find(tx, &change.base) {
+            Ok(Some(found)) => listing.change(tx, (change, found), (body, &pins)),
+            Ok(None) => Ok(None),
+            Err(failure) => Err(failure),
+        };
+        match made {
+            Ok(Some(made)) => _ = changes.insert(*id, made),
             Ok(None) | Err(Failure::Graph(_)) => {}
             Err(unread) => return Err(unread),
         }
@@ -400,17 +403,17 @@ pub(super) fn add_large_commit(
         let change = commit.changes().get(id);
         if let Some(change) = change.filter(|change| change.is_below(WORTH_LARGE, body)) {
             match listing.find(tx, &change.base) {
-                Ok(Some((i, place))) => wanted.push(((i, place.entry.offset), *id, *body, change)),
+                Ok(Some((i, place))) => wanted.push(((i, place), *id, *body, change)),
                 Ok(None) | Err(Failure::Graph(_)) => {}
                 Err(unread) => return Err(unread),
             }
         }
     }
-    wanted.sort_unstable_by_key(|(at, id, ..)| (*at, *id));
+    wanted.sort_unstable_by_key(|((i, place), id, ..)| (*i, place.entry.offset, *id));
     let mut changes: ByPin<(Cow<'_, Change>, u8)> = ByPin::default();
-    for (_, id, body, change) in wanted {
-        match listing.change(tx, change, (body, &pins)) {
-            Ok(Some(found)) => _ = changes.insert(id, found),
+    for (found, id, body, change) in wanted {
+        match listing.change(tx, (change, found), (body, &pins)) {
+            Ok(Some(made)) => _ = changes.insert(id, made),
             Ok(None) | Err(Failure::Graph(_)) => {}
             Err(unread) => return Err(unread),
         }
