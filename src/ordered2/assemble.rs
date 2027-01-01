@@ -6,7 +6,7 @@ use super::{
     record::Record,
     schema::{edge_key, node_key, slot_key, use_key, Map, Roots, START},
     store::Sink,
-    tree::{Key, MapBuilder},
+    tree::{Key, MapBuilder, Shape},
 };
 use crate::{Error, Id, Pin};
 use std::marker::PhantomData;
@@ -14,19 +14,25 @@ use std::marker::PhantomData;
 /// Target, owner and edge of a use.
 pub(crate) type Use = (Id, Id, Id);
 
-/// Build the index of who uses an occurrence.
-pub(crate) fn incoming(uses: &mut [Use], sink: &mut impl Sink) -> Result<Pin, Error> {
+/// Build the index of who uses an occurrence, with an empty builder for that map.
+pub(crate) fn incoming(
+    uses: &mut [Use],
+    mut reverse: MapBuilder,
+    sink: &mut impl Sink,
+) -> Result<Pin, Error> {
     uses.sort_unstable();
-    let mut reverse = MapBuilder::new(Map::Reverse.shape());
     for (target, owner, edge) in uses {
         reverse.push(sink, use_key(*target, *owner, *edge), &[])?;
     }
     reverse.finish(sink)
 }
-/// Build the index of which occurrence has a use.
-pub(crate) fn owners(uses: &mut [Use], sink: &mut impl Sink) -> Result<Pin, Error> {
+/// Build the index of which occurrence has a use, with an empty builder for that map.
+pub(crate) fn owners(
+    uses: &mut [Use],
+    mut edges: MapBuilder,
+    sink: &mut impl Sink,
+) -> Result<Pin, Error> {
     uses.sort_unstable_by_key(|u| u.2);
-    let mut edges = MapBuilder::new(Map::Edges.shape());
     for (_, owner, edge) in uses {
         // Keys must ascend strictly, so a repeated edge ID fails here.
         edges.push(sink, edge_key(*edge), &owner.to_le_bytes())?;
@@ -61,23 +67,24 @@ pub(crate) struct Assembler<'s, 'm> {
 }
 impl<'s, 'm> Assembler<'s, 'm> {
     pub fn new() -> Self {
-        Self::holding(Held::Memory {
+        let held = Held::Memory {
             ids: vec![],
             owners: vec![],
             uses: vec![],
             none: PhantomData,
-        })
+        };
+        Self::holding(held, MapBuilder::new)
     }
     /// One that sorts in a file what is too much for memory. Each row has to come right after
     /// its occurrence.
     #[cfg(feature = "dense")]
     pub fn within(spill: &'s mut Spill<'m>) -> Self {
-        Self::holding(Held::File(Sorted::new(spill)))
+        Self::holding(Held::File(Sorted::new(spill)), MapBuilder::rising)
     }
-    fn holding(held: Held<'s, 'm>) -> Self {
+    fn holding(held: Held<'s, 'm>, map: fn(Shape) -> MapBuilder) -> Self {
         Self {
-            nodes: MapBuilder::new(Map::Nodes.shape()),
-            forward: MapBuilder::new(Map::Forward.shape()),
+            nodes: map(Map::Nodes.shape()),
+            forward: map(Map::Forward.shape()),
             held,
             last: None,
             next: START,
@@ -136,7 +143,9 @@ impl<'s, 'm> Assembler<'s, 'm> {
                 if !covers(&ids, rows.iter().copied()) || !covers(&ids, targets) {
                     return Err(Error::Invalid);
                 }
-                (incoming(&mut uses, sink)?, owners(&mut uses, sink)?)
+                let map = |map: Map| MapBuilder::new(map.shape());
+                let reverse = incoming(&mut uses, map(Map::Reverse), sink)?;
+                (reverse, owners(&mut uses, map(Map::Edges), sink)?)
             }
             #[cfg(feature = "dense")]
             Held::File(mut sorted) => {

@@ -93,8 +93,9 @@ impl Repository {
     ///
     /// No chunk stays in memory for longer than its block needs, and the uses are sorted
     /// within [a limit](Self::sort_within). What does stay is a row while it is written, which
-    /// [`Self::import_dense_pieces`] avoids, and up to 80 bytes for each object of the pack, which are about a sixteenth of the
-    /// declarations and uses together. So the memory still grows with the graph, slowly.
+    /// [`Self::import_dense_pieces`] avoids, and about 40 bytes for each object of the pack.
+    /// There are about a sixteenth as many of those as declarations and uses together. So the
+    /// memory still grows with the graph, slowly.
     ///
     /// **Both indexes are left out,** see [`Derived`]. That goes for every graph of this
     /// repository from then on, until [`Self::build_index`] builds them. A repository that
