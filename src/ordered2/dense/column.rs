@@ -184,6 +184,10 @@ impl<'a> In<'a> {
         }
         Err(Error::Invalid)
     }
+    #[cfg(feature = "dense")]
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
     /// A number that is at most this.
     pub fn limited(&mut self, most: usize) -> Result<usize, Error> {
         let value = usize::try_from(self.var()?).map_err(|_| Error::Invalid)?;

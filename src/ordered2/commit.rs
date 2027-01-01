@@ -1,4 +1,6 @@
 //! Publications: parents, recorded changes and a graph state.
+#[cfg(feature = "dense")]
+use super::store::ByPin;
 use super::{
     apply::apply,
     assemble::Assembler,
@@ -21,6 +23,9 @@ pub struct Commit {
     /// Objects it needs that are in no parent for certain and not in the segment.
     #[cfg_attr(not(feature = "sqlite"), allow(dead_code))]
     shared: Vec<Shared>,
+    /// New chunks, each with an old one that it can be written against.
+    #[cfg(feature = "dense")]
+    bases: ByPin<Pin>,
 }
 impl Commit {
     /// Record a finished state and everything staged for it.
@@ -31,8 +36,12 @@ impl Commit {
         changes: Vec<u8>,
     ) -> Self {
         let pin = finish(&mut stage, parents, roots, changes);
+        #[cfg(feature = "dense")]
+        let bases = stage.take_bases();
         let (segment, shared) = stage.seal();
         Self {
+            #[cfg(feature = "dense")]
+            bases,
             pin,
             parents: parents.to_vec(),
             segment,
@@ -51,6 +60,10 @@ impl Commit {
     /// keeps segments without a repository has to keep all that this store held.
     pub fn segment(&self) -> &Segment {
         &self.segment
+    }
+    #[cfg(feature = "dense")]
+    pub(crate) fn bases(&self) -> &ByPin<Pin> {
+        &self.bases
     }
     /// Whether the store that prepared this commit had all of it already. That its
     /// root can be read does not say so: a store that reads on use keeps what it

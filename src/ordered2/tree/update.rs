@@ -75,10 +75,16 @@ fn rechunk<const W: usize>(
             at.advance()?;
         }
     }
-    Ok(Replaced {
-        old,
-        new: b.finish(stage),
-    })
+    let new = b.finish(stage);
+    #[cfg(feature = "dense")]
+    for link in &new {
+        // The first that ends where this one does or later. Both lists are in order.
+        let at = old.partition_point(|old: &Link<W>| old.last < link.last);
+        if let Some(old) = old.get(at).or(old.last()) {
+            stage.replaces(link.pin, old.pin);
+        }
+    }
+    Ok(Replaced { old, new })
 }
 /// Apply changes. The result equals a fresh build of the final map.
 pub(crate) fn update<const W: usize>(
@@ -101,8 +107,11 @@ pub(crate) fn update<const W: usize>(
     }
     let at = Cursor::new(store, shape, root, height)?;
     let top = rechunk(stage, at, shape, height, changes)?.new;
-    let root = raise(stage, shape, top, height)?;
-    shrink(stage, shape, root)
+    let made = raise(stage, shape, top, height)?;
+    // No link leads to the top, so it was not noted with the others.
+    #[cfg(feature = "dense")]
+    stage.replaces(made, *root);
+    shrink(stage, shape, made)
 }
 /// Removals can leave a chain of single children above the real root.
 fn shrink<const W: usize>(stage: &mut Stage, shape: Shape<W>, mut root: Pin) -> Result<Pin, Error> {

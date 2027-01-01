@@ -30,6 +30,8 @@
 mod block;
 mod column;
 #[cfg(feature = "dense")]
+mod delta;
+#[cfg(feature = "dense")]
 pub mod lab;
 mod reader;
 mod record;

@@ -493,6 +493,9 @@ pub(crate) struct Stage<'s> {
     /// Made again although the store has them. Whoever publishes them has to know
     /// whether they are published already.
     shared: ByPin<Vec<u8>>,
+    /// New chunks, each with one that it replaces.
+    #[cfg(feature = "dense")]
+    bases: ByPin<Pin>,
 }
 impl<'s> Stage<'s> {
     pub fn new(store: &'s Store<'s>) -> Self {
@@ -501,7 +504,20 @@ impl<'s> Stage<'s> {
             new: vec![],
             positions: ByPin::default(),
             shared: ByPin::default(),
+            #[cfg(feature = "dense")]
+            bases: ByPin::default(),
         }
+    }
+    /// Note that a new chunk stands where an old one stood. It says nothing of the content.
+    #[cfg(feature = "dense")]
+    pub fn replaces(&mut self, new: Pin, old: Pin) {
+        if new != old {
+            self.bases.insert(new, old);
+        }
+    }
+    #[cfg(feature = "dense")]
+    pub fn take_bases(&mut self) -> ByPin<Pin> {
+        std::mem::take(&mut self.bases)
     }
     /// Take back an object that nothing refers to after all. A segment holds
     /// only what its commit needs, so compaction never drops part of one.
