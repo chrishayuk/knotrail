@@ -39,7 +39,7 @@ pub(crate) const DEEPEST: u8 = 8;
 /// Bytes of a digest that name a base. Nobody can find two objects that agree in them.
 pub(crate) const NAME: usize = 12;
 /// A change of more than three quarters saves too little for the reading of a base.
-const WORTH: (usize, usize) = (3, 4);
+pub(crate) const WORTH: (usize, usize) = (3, 4);
 /// At the end of a chain, the first chunk of it is the base of a new one until the change has
 /// more than a quarter of the chunk. Each time it is longer, so a whole chunk is less then.
 pub(crate) const WORTH_AGAIN: (usize, usize) = (1, 4);
@@ -79,8 +79,11 @@ impl Change {
     }
     /// Whether it has less than this part of the bytes of its chunk.
     pub fn is_below(&self, (part, whole): (usize, usize), chunk: &[u8]) -> bool {
-        (NAME + self.steps.len()) * whole < chunk.len() * part
+        is_below(NAME + self.steps.len(), (part, whole), chunk)
     }
+}
+pub(crate) fn is_below(len: usize, (part, whole): (usize, usize), chunk: &[u8]) -> bool {
+    len * whole < chunk.len() * part
 }
 /// The changes that save a good part of their chunks. `bases` has for a new chunk the one
 /// that it replaces, and `read` gives the bytes of that.

@@ -759,7 +759,10 @@ impl Repository {
         }
         let mut walk = Walk::default();
         #[cfg(feature = "dense")]
-        walk.without.clone_from(&without);
+        {
+            walk.without.clone_from(&without);
+            walk.is_dense = is_dense;
+        }
         let order = walk.add(store, &tips, limit)?;
         let mut made = vec![];
         let mut packed = vec![];
@@ -770,8 +773,9 @@ impl Repository {
                 if part.is_some_and(|derived| without.contains(&derived)) {
                     continue;
                 }
-                let order = order.of(part);
-                let pack = (self.files).install(&mut made, |out| store.pack_dense(&order, out));
+                let ids = order.of(part);
+                let pack = (self.files)
+                    .install(&mut made, |out| store.pack_dense(&ids, &order.bases, out));
                 match pack {
                     Ok(pack) => packed.push(pack),
                     Err(e) => {

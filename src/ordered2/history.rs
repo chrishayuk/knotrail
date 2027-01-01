@@ -1,6 +1,4 @@
 //! The commit graph: ancestry, merge bases and compaction.
-#[cfg(feature = "dense")]
-use super::schema::Derived;
 use super::{
     failure::Failure,
     header::Header,
@@ -9,6 +7,8 @@ use super::{
     store::Store,
     tree,
 };
+#[cfg(feature = "dense")]
+use super::{schema::Derived, store::ByPin};
 use crate::{Error, Pin};
 use std::{
     collections::{BTreeMap, BTreeSet, HashSet, VecDeque},
@@ -47,6 +47,25 @@ fn beyond(
         out.insert(pin, header);
     }
     Ok(out)
+}
+/// These commits, each after its parents.
+#[cfg(feature = "dense")]
+pub(crate) fn in_order(commits: &BTreeMap<Pin, Header>) -> Vec<Pin> {
+    let (mut out, mut done) = (vec![], HashSet::new());
+    for tip in commits.keys() {
+        let mut todo = vec![*tip];
+        while let Some(pin) = todo.last() {
+            let parents = commits[pin].parents.iter();
+            let is_open = |p: &&Pin| !done.contains(*p) && commits.contains_key(*p);
+            let before: Vec<_> = parents.filter(is_open).copied().collect();
+            if before.is_empty() {
+                out.extend(done.insert(*pin).then_some(*pin));
+                todo.pop();
+            }
+            todo.extend(before);
+        }
+    }
+    out
 }
 /// Whether a commit is in the history of another one, nearest first.
 pub(crate) fn find_ancestor(
@@ -110,6 +129,9 @@ pub(crate) struct Order {
     pub pins: Vec<Pin>,
     /// The map that each was met in first, if it is a part of one.
     maps: Vec<Option<Map>>,
+    /// For a chunk of a later commit, the one of its first parent at the same place.
+    #[cfg(feature = "dense")]
+    pub bases: ByPin<Pin>,
 }
 #[cfg(feature = "dense")]
 impl Order {
@@ -131,6 +153,9 @@ pub(crate) struct Walk {
     /// Indexes that are passed over, whether they are there or not.
     #[cfg(feature = "dense")]
     pub without: Vec<Derived>,
+    /// Give every commit after its parents, and what its chunks replace.
+    #[cfg(feature = "dense")]
+    pub is_dense: bool,
     commits: HashSet<Pin>,
     named: HashSet<Pin>,
     /// Apart from what is only named. A forged commit can name the chunks of
@@ -153,11 +178,29 @@ impl Walk {
                 order.maps.push(map);
             }
         };
-        for (pin, header) in beyond(store, &self.commits, tips, limit)? {
+        let mut found = beyond(store, &self.commits, tips, limit)?;
+        #[cfg_attr(not(feature = "dense"), allow(unused_mut))]
+        let mut pins: Vec<Pin> = found.keys().copied().collect();
+        #[cfg(feature = "dense")]
+        let mut bases = ByPin::default();
+        #[cfg(feature = "dense")]
+        if self.is_dense {
+            pins = in_order(&found);
+        }
+        for pin in pins {
+            let header = found.remove(&pin).ok_or(Error::Missing)?;
             for object in [pin, header.state, header.changes] {
                 name(object, None);
             }
             let roots = Roots::load(store, &header.state)?;
+            #[cfg(feature = "dense")]
+            let before = match header.parents.first().filter(|_| self.is_dense) {
+                Some(parent) => {
+                    let state = Header::load(store, parent)?.state;
+                    Some(Roots::load(store, &state)?)
+                }
+                None => None,
+            };
             for map in Map::ALL {
                 #[cfg(feature = "dense")]
                 if self.without.iter().any(|derived| derived.map() == map) {
@@ -166,8 +209,19 @@ impl Walk {
                 let name = |pin| name(pin, Some(map));
                 let done = tree::reach(store, map.shape(), &roots[map], &mut self.walked, name);
                 store.explain(map, done)?;
+                #[cfg(feature = "dense")]
+                if let Some(before) = &before {
+                    // Nobody needs these to read anything, so what is not as expected is
+                    // passed over.
+                    let note = |new, old| _ = bases.entry(new).or_insert(old);
+                    _ = tree::replaced(store, map.shape(), (before[map], roots[map]), note);
+                }
             }
             self.commits.insert(pin);
+        }
+        #[cfg(feature = "dense")]
+        {
+            order.bases = bases;
         }
         Ok(order)
     }

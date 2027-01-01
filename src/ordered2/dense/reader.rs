@@ -1,6 +1,8 @@
 //! Reading objects out of a segment, one block at a time.
 use super::{block, ENTRY, FOOT, MAGIC, NUMBER, PLACE};
 #[cfg(feature = "dense")]
+use super::{block::Later, changed::DEEPEST, delta};
+#[cfg(feature = "dense")]
 use crate::ordered2::schema::Map;
 use crate::{
     ordered2::{
@@ -189,15 +191,13 @@ impl<B: Bytes> Dense<B> {
         let ids = self.ids(first, next)?;
         let (ids, len) = (ids.as_chunks::<PIN>().0, end.checked_sub(start));
         let bytes = self.bytes.read(start, len.ok_or(Error::Invalid)?)?;
+        #[cfg(feature = "dense")]
+        if bytes.first() == Some(&block::form::LATER) {
+            return self.read_changes((first, &bytes), ids, each);
+        }
         let unread = Cell::new(None);
         // What a chunk refers to was mostly written in the same order.
-        let named = |n: usize| match self.ids(n, n.saturating_add(1)) {
-            Ok(id) => id.first_chunk().copied(),
-            Err(failure) => {
-                unread.set(Some(failure));
-                None
-            }
-        };
+        let named = self.named(&unread);
         let (mut left, mut ended) = (ids.iter(), Ok(()));
         let read = block::read(&bytes, &named, |bytes| {
             let id = left.next().ok_or(Error::Damaged)?;
@@ -246,13 +246,116 @@ impl<B: Bytes> Dense<B> {
         let number = self.ordered(from.0)?;
         Ok(Some((self.id(number)?, number)))
     }
+    /// As [`Dense::read_block`], for a block of changes. One that cannot be made does not
+    /// touch the others.
+    #[cfg(feature = "dense")]
+    fn read_changes(
+        &self,
+        (first, bytes): (usize, &[u8]),
+        ids: &[Pin],
+        mut each: impl FnMut(Pin, Read) -> Result<(), Error>,
+    ) -> Result<(), Failure> {
+        let all = block::read_later(bytes).ok().flatten();
+        let all = all.filter(|all| all.len() == ids.len()).unwrap_or_default();
+        // Many of them rest on one before them.
+        let mut made: Vec<Option<Vec<u8>>> = vec![];
+        for (i, id) in ids.iter().enumerate() {
+            let make = || -> Result<Vec<u8>, Failure> {
+                let change = all.get(i).ok_or(Error::Damaged)?;
+                let base = (first + i).checked_sub(change.back).ok_or(Error::Damaged)?;
+                let old = match base.checked_sub(first).filter(|_| change.back > 0) {
+                    Some(near) => made.get(near).cloned().flatten().ok_or(Error::Damaged)?,
+                    None => self.object(base, DEEPEST)?,
+                };
+                self.apply(id, change, &old)
+            };
+            let found = match make() {
+                Err(Failure::Graph(e)) if e != Error::Unread => None,
+                found => Some(found?),
+            };
+            each(*id, found.clone().ok_or(Error::Damaged))?;
+            made.push(found);
+        }
+        Ok(())
+    }
+    /// Make a chunk from its base and compare it with its digest.
+    #[cfg(feature = "dense")]
+    pub fn apply(&self, id: &Pin, change: &Later<'_>, old: &[u8]) -> Result<Vec<u8>, Failure> {
+        let unread = Cell::new(None);
+        let made = delta::apply(old, change.steps, &self.named(&unread));
+        if let Some(failure @ (Failure::Io(_) | Failure::Graph(Error::Unread))) = unread.take() {
+            return Err(failure);
+        }
+        let made = made.ok().filter(|made| pin(made) == *id);
+        Ok(made.ok_or(Error::Damaged)?)
+    }
+    /// One of the changes of a block.
+    #[cfg(feature = "dense")]
+    pub fn change(block: &[u8], i: usize) -> Result<Later<'_>, Error> {
+        let all = block::read_later(block).ok().flatten().unwrap_or_default();
+        all.into_iter().nth(i).ok_or(Error::Damaged)
+    }
+    /// An object by its number, which needs at most so many others.
+    #[cfg(feature = "dense")]
+    fn object(&self, number: usize, left: u8) -> Result<Vec<u8>, Failure> {
+        let (block, first) = self.block_of(number)?;
+        let id = self.id_at(number)?;
+        if let Some(bytes) = self.changes(block)? {
+            let change = Self::change(&bytes, number - first)?;
+            let left = left.checked_sub(1).ok_or(Error::Damaged)?;
+            let base = number
+                .checked_sub(change.back)
+                .filter(|base| *base < number);
+            let old = self.object(base.ok_or(Error::Damaged)?, left)?;
+            return self.apply(&id, &change, &old);
+        }
+        let mut found = None;
+        self.read_block(block, |is, bytes| {
+            if is == id {
+                found = bytes.ok();
+            }
+            Ok(())
+        })?;
+        Ok(found.ok_or(Error::Damaged)?)
+    }
+    /// The digest of an object by its number, for whoever goes through them in order.
+    #[cfg(feature = "dense")]
+    pub fn id_at(&self, number: usize) -> Result<Pin, Failure> {
+        let id = self.ids(number, number.saturating_add(1))?;
+        Ok(*id.first_chunk().ok_or(Error::Invalid)?)
+    }
+    /// The bytes of a block, if it is one of changes.
+    #[cfg(feature = "dense")]
+    pub fn changes(&self, block: usize) -> Result<Option<Cow<'_, [u8]>>, Failure> {
+        let ((_, start), (_, end)) = (self.block(block)?, self.block(block + 1)?);
+        let len = end.checked_sub(start).filter(|len| *len > 0);
+        let len = len.ok_or(Error::Invalid)?;
+        if *self.bytes.read(start, 1)? != [block::form::LATER] {
+            return Ok(None);
+        }
+        self.bytes.read(start, len).map(Some)
+    }
+    /// The digests of objects by their numbers, and why one could not be read.
+    fn named<'n>(
+        &'n self,
+        unread: &'n Cell<Option<Failure>>,
+    ) -> impl Fn(usize) -> Option<Pin> + 'n {
+        |n| match self.ids(n, n.saturating_add(1)) {
+            Ok(id) => id.first_chunk().copied(),
+            Err(failure) => {
+                unread.set(Some(failure));
+                None
+            }
+        }
+    }
     /// Whether every object is a chunk of this map.
     #[cfg(feature = "dense")]
     pub fn holds_only(&self, map: Map) -> Result<bool, Failure> {
         for block in 0..self.blocks {
             let at = self.block(block)?.1;
             // A block of chunks says which map it is of.
-            if *self.bytes.read(at, 2)? == [block::form::CHUNKS, map.shape().tag] {
+            let (form, tag) = (self.bytes.read(at, 2)?, map.shape().tag);
+            if *form == [block::form::CHUNKS, tag] || *form == [block::form::LATER, tag] {
                 continue;
             }
             let mut is_only = true;
@@ -284,6 +387,10 @@ impl<B: Bytes> Dense<B> {
         let Some(number) = self.find(id)? else {
             return Ok(None);
         };
+        #[cfg(feature = "dense")]
+        if self.changes(self.block_of(number)?.0)?.is_some() {
+            return self.object(number, DEEPEST).map(Some);
+        }
         let mut found = None;
         self.read_block(self.block_of(number)?.0, |is, bytes| {
             if is == *id {

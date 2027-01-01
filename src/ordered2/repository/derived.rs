@@ -17,8 +17,7 @@ use crate::{
         dense::DenseWriter,
         diff::changed,
         edge::Outgoing,
-        header::Header,
-        history::ancestry,
+        history::{ancestry, in_order},
         schema::{edge_key, use_key, Derived, Map},
         store::{ByPin, Stage},
         tree::{self, Changes, Key},
@@ -67,23 +66,6 @@ pub(super) fn say(tx: &Transaction<'_>, without: &[Derived]) -> Result<(), Failu
 fn named(db: &Connection) -> Result<Vec<Pin>, Failure> {
     let tips = heads::all(db)?.into_iter().map(|(_, tip, _)| tip);
     Ok(tips.chain(saved(db)?).collect())
-}
-/// These commits, each after its parents.
-fn in_order(commits: &BTreeMap<Pin, Header>) -> Vec<Pin> {
-    let (mut out, mut done) = (vec![], HashSet::new());
-    for tip in commits.keys() {
-        let mut todo = vec![*tip];
-        while let Some(pin) = todo.last() {
-            let parents = commits[pin].parents.iter();
-            let before: Vec<_> = parents.filter(|p| !done.contains(*p)).copied().collect();
-            if before.is_empty() {
-                out.extend(done.insert(*pin).then_some(*pin));
-                todo.pop();
-            }
-            todo.extend(before);
-        }
-    }
-    out
 }
 fn is_whole(store: &Store<'_>, map: Map, root: &Pin) -> Result<bool, Error> {
     let mut lost = Ok(false);

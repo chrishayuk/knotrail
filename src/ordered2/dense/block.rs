@@ -19,6 +19,9 @@ pub(super) mod form {
     /// Objects as they are.
     pub const PLAIN: u8 = 0;
     pub const CHUNKS: u8 = 1;
+    /// Chunks as what differs from others in the same segment, see [`super::later`].
+    #[cfg(feature = "dense")]
+    pub const LATER: u8 = 2;
 }
 /// What the chunks of one block can take when they are made again. A record has at most
 /// 64 KiB, so no honest block has more.
@@ -26,6 +29,50 @@ const LARGEST: usize = (MOST + 1) * (72 << 10);
 /// Objects of a block that keeps them as they are.
 const PLAIN: usize = 4096;
 
+/// Changes of one block. To read one of them, the others are only passed over.
+#[cfg(feature = "dense")]
+pub(super) const CHANGES: usize = 64;
+/// A chunk as what differs from one that was written before it.
+#[cfg(feature = "dense")]
+pub(crate) struct Later<'a> {
+    /// How many objects before this one its base is.
+    pub back: usize,
+    /// As [`super::delta`] says.
+    pub steps: &'a [u8],
+}
+/// A block of changes. The tag is that of their map, or 0 if they are of several.
+#[cfg(feature = "dense")]
+pub(super) fn later(all: &[Later<'_>], tag: u8) -> Vec<u8> {
+    let mut out = Out::default();
+    out.byte(form::LATER);
+    out.byte(tag);
+    out.var(all.len() as u64);
+    for one in all {
+        out.var(one.back as u64);
+        out.var(one.steps.len() as u64);
+    }
+    all.iter().for_each(|one| out.raw(one.steps));
+    out.0
+}
+/// The changes of a block. None if it is of another form.
+#[cfg(feature = "dense")]
+pub(super) fn read_later(bytes: &[u8]) -> Result<Option<Vec<Later<'_>>>, Error> {
+    let mut r = In::new(bytes);
+    if r.byte()? != form::LATER {
+        return Ok(None);
+    }
+    r.byte()?;
+    let count = r.limited(CHANGES)?;
+    let sizes = (0..count).map(|_| Ok((r.limited(u32::MAX as usize)?, r.limited(bytes.len())?)));
+    let sizes = sizes.collect::<Result<Vec<_>, Error>>()?;
+    let mut all = vec![];
+    for (back, len) in sizes {
+        let steps = r.raw(len)?;
+        all.push(Later { back, steps });
+    }
+    r.finish()?;
+    Ok(Some(all))
+}
 /// Numbers of the objects in a segment, and back.
 pub(super) trait Numbers {
     fn number(&self, id: &Pin) -> Option<usize>;

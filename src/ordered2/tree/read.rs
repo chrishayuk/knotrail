@@ -136,6 +136,66 @@ pub(crate) fn scan<'a, S: Objects, const W: usize>(
     }
     Ok(())
 }
+/// Name every chunk of one tree that another one does not have, with the chunk that was at
+/// its place there. This reads only what differs, in both.
+#[cfg(feature = "dense")]
+pub(crate) fn replaced<const W: usize>(
+    store: &impl Objects,
+    shape: Shape<W>,
+    (old, new): (Pin, Pin),
+    mut name: impl FnMut(Pin, Pin),
+) -> Result<(), Error> {
+    if old == new {
+        return Ok(());
+    }
+    let height = |root| Ok::<_, Error>(Chunk::open(store.get(root)?, shape)?.level);
+    let (mut at, mut level) = ([vec![old], vec![new]], height(&new)?);
+    name(new, old);
+    // Chunks of a level, each with its last key.
+    let below = |above: &[Pin], level| -> Result<Vec<Link<W>>, Error> {
+        let mut out = vec![];
+        for id in above {
+            let c = Chunk::open(store.get(id)?, shape)?;
+            if c.level != level {
+                return Err(Error::Invalid);
+            }
+            for i in 0..c.len {
+                out.push(c.link(i)?);
+            }
+        }
+        Ok(out)
+    };
+    // The tops of a tree that is higher have nothing at their place.
+    let mut old_level = height(&old)?;
+    while old_level > level {
+        at[0] = below(&at[0], old_level)?.iter().map(|l| l.pin).collect();
+        old_level -= 1;
+    }
+    while level > old_level {
+        at[1] = below(&at[1], level)?.iter().map(|l| l.pin).collect();
+        level -= 1;
+    }
+    while level > 0 {
+        let (old, new) = (below(&at[0], level)?, below(&at[1], level)?);
+        let is_in = |all: &[Link<W>]| all.iter().map(|l| l.pin).collect::<HashSet<_>>();
+        let (olds, news) = (is_in(&old), is_in(&new));
+        let new: Vec<_> = new.into_iter().filter(|l| !olds.contains(&l.pin)).collect();
+        for link in &new {
+            // The first that ends where this one does or later. Both lists are in order.
+            let place = old.partition_point(|old| old.last < link.last);
+            if let Some(old) = old.get(place).or(old.last()) {
+                name(link.pin, old.pin);
+            }
+        }
+        let gone = old.iter().filter(|l| !news.contains(&l.pin));
+        at = [
+            gone.map(|l| l.pin).collect(),
+            new.iter().map(|l| l.pin).collect(),
+        ];
+        level -= 1;
+    }
+    Ok(())
+}
 /// Name every chunk below a root, upper levels first and each level in key
 /// order. Leaves are named without being read, so what is named as a leaf may
 /// be anything. Only chunks above the leaves count as walked, and whatever is

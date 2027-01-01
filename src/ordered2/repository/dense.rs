@@ -3,7 +3,7 @@
 use super::{files::unread, segments::PART, sql, Pack, Repository};
 use crate::{
     ordered2::{
-        dense::{self, changed, Bytes, Dense, FOOT},
+        dense::{self, changed, Bytes, Dense, DEEPEST, FOOT},
         schema::Map,
         segment::Segment,
         store::Store,
@@ -308,6 +308,10 @@ impl DensePack {
     }
     /// An object by its number, compared with its digest.
     pub fn body(&mut self, id: &Pin, number: usize) -> Result<Vec<u8>, Failure> {
+        self.make(id, number, DEEPEST)
+    }
+    /// The same if it needs at most so many others.
+    fn make(&mut self, id: &Pin, number: usize, left: u8) -> Result<Vec<u8>, Failure> {
         if let Some((.., bytes)) = self.at_hand(id) {
             return Ok(bytes.clone());
         }
@@ -317,6 +321,18 @@ impl DensePack {
             Some(before) => (before.number + 1, number),
             None => self.dense.block_of(number)?,
         };
+        if let Some(bytes) = self.dense.changes(block)? {
+            // Only this one is made. Its base is mostly in a block that is read already.
+            let bytes = bytes.into_owned();
+            let change = Dense::<InFile>::change(&bytes, number - first)?;
+            let left = left.checked_sub(1).ok_or(Error::Damaged)?;
+            let base = number
+                .checked_sub(change.back)
+                .filter(|base| *base < number);
+            let base = base.ok_or(Error::Damaged)?;
+            let old = self.make(&self.dense.id_at(base)?, base, left)?;
+            return self.dense.apply(id, &change, &old);
+        }
         let mut next = first;
         self.dense.read_block(block, |is, bytes| {
             // The others of a damaged block are as good as ever.

@@ -348,9 +348,15 @@ impl<'b> Store<'b> {
         }
     }
     /// The same in the dense form, leaves first. Nothing that has to be read from a
-    /// repository stays in memory.
+    /// repository stays in memory. `bases` has for some of the chunks another one that they
+    /// differ little from.
     #[cfg(feature = "dense")]
-    pub(crate) fn pack_dense(&self, ids: &[Pin], out: &mut impl Write) -> Result<Pin, Failure> {
+    pub(crate) fn pack_dense(
+        &self,
+        ids: &[Pin],
+        bases: &ByPin<Pin>,
+        out: &mut impl Write,
+    ) -> Result<Pin, Failure> {
         let mut writer = super::dense::DenseWriter::new(out)?;
         let mut above: Vec<Vec<Pin>> = vec![];
         let mut put = |id: &Pin, level: u8| -> Result<Option<u8>, Failure> {
@@ -360,7 +366,15 @@ impl<'b> Store<'b> {
             }
             let is = super::dense::level(&body);
             if is == level {
-                writer.put(*id, &body)?;
+                let mut is_written = false;
+                if let Some(near) = bases.get(id) {
+                    let base = writer.base(near);
+                    let old = self.once(&[base]).remove(0)?;
+                    is_written = writer.put_change((*id, &body), (near, &base, &old))?;
+                }
+                if !is_written {
+                    writer.put(*id, &body)?;
+                }
             }
             Ok((is > level).then_some(is))
         };

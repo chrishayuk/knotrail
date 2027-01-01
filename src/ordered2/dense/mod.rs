@@ -41,6 +41,8 @@ mod record;
 mod tests;
 mod writer;
 
+#[cfg(feature = "dense")]
+pub(crate) use changed::DEEPEST;
 pub(crate) use reader::Dense;
 #[cfg(feature = "dense")]
 pub(crate) use reader::{measure, Bytes};

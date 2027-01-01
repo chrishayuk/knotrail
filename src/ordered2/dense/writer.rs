@@ -4,6 +4,11 @@ use super::{
     record::{ENOUGH, MOST},
     LONG, MAGIC,
 };
+#[cfg(feature = "dense")]
+use super::{
+    changed::{is_below, DEEPEST, WORTH, WORTH_AGAIN},
+    delta,
+};
 use crate::{
     ordered2::{schema::Map, store::ByPin, wire::Writer},
     pin, Error, Pin,
@@ -30,6 +35,19 @@ pub(crate) struct DenseWriter<W> {
     blocks: Vec<(u64, u64)>,
     waiting: BTreeMap<(u8, u8), Waiting>,
     rest: Waiting,
+    /// Chunks that are written as changes. They have their numbers already.
+    #[cfg(feature = "dense")]
+    later: Changes,
+}
+/// See [`DenseWriter::put_change`].
+#[cfg(feature = "dense")]
+#[derive(Default)]
+struct Changes {
+    /// How far back the base is, the steps, and the tag of the map.
+    waiting: Vec<(usize, Vec<u8>, u8)>,
+    bytes: usize,
+    /// For every change, the whole chunk that its chain begins with, and its depth.
+    chains: ByPin<(Pin, u8)>,
 }
 impl Numbers for ByPin<u32> {
     fn number(&self, id: &Pin) -> Option<usize> {
@@ -47,7 +65,86 @@ impl<W: Write> DenseWriter<W> {
             blocks: vec![],
             waiting: BTreeMap::new(),
             rest: Waiting::default(),
+            #[cfg(feature = "dense")]
+            later: Changes::default(),
         })
+    }
+    /// The chunk to write a change against, if this one is its nearest relative: itself, or
+    /// the beginning of its chain if that is full.
+    #[cfg(feature = "dense")]
+    pub fn base(&self, near: &Pin) -> Pin {
+        match self.later.chains.get(near) {
+            Some((first, DEEPEST)) => *first,
+            _ => *near,
+        }
+    }
+    /// Add a chunk as what differs from one that was given before, as [`DenseWriter::base`]
+    /// says. Whether that was done. If not, it has to be given to [`DenseWriter::put`].
+    #[cfg(feature = "dense")]
+    pub fn put_change(
+        &mut self,
+        (id, bytes): (Pin, &[u8]),
+        (near, base, old): (&Pin, &Pin, &[u8]),
+    ) -> io::Result<bool> {
+        let Some((map, level)) = block::place(bytes) else {
+            return Ok(false);
+        };
+        if let Some(below) = level.checked_sub(1) {
+            // Whatever it names has a number then.
+            self.flush(map, below)?;
+        }
+        if self.number(base).is_none() {
+            self.flush(map, level)?;
+        }
+        let Some(before) = self.number(base) else {
+            return Ok(false);
+        };
+        let worth = match near == base {
+            true => WORTH,
+            false => WORTH_AGAIN,
+        };
+        let steps = delta::between(old, bytes, &self.numbers);
+        let is_short = |steps: &Vec<u8>| is_below(steps.len(), worth, bytes);
+        let Some(steps) = steps.filter(is_short) else {
+            return Ok(false);
+        };
+        // **Only what was made again is written in this form.**
+        let named = |n: usize| self.pins.get(n).copied();
+        if delta::apply(old, &steps, &named).as_deref() != Ok(bytes) {
+            return Ok(false);
+        }
+        let (first, depth) = match self.later.chains.get(base) {
+            Some((first, depth)) => (*first, depth + 1),
+            None => (*base, 1),
+        };
+        self.later.chains.insert(id, (first, depth));
+        let back = self.pins.len() - before;
+        self.later.bytes += steps.len();
+        self.later.waiting.push((back, steps, map.shape().tag));
+        self.name(id)?;
+        if self.later.waiting.len() == block::CHANGES || self.later.bytes >= LONG {
+            self.flush_changes()?;
+        }
+        Ok(true)
+    }
+    #[cfg(feature = "dense")]
+    fn number(&self, id: &Pin) -> Option<usize> {
+        self.numbers.number(id)
+    }
+    /// They have the last numbers, so nothing else is written before them.
+    #[cfg(feature = "dense")]
+    fn flush_changes(&mut self) -> io::Result<()> {
+        let waiting = std::mem::take(&mut self.later.waiting);
+        self.later.bytes = 0;
+        let Some((.., tag)) = waiting.first() else {
+            return Ok(());
+        };
+        let is_one = waiting.iter().all(|(.., is)| is == tag);
+        let all = waiting
+            .iter()
+            .map(|(back, steps, _)| block::Later { back: *back, steps });
+        let block = block::later(&all.collect::<Vec<_>>(), if is_one { *tag } else { 0 });
+        self.write(&block, self.pins.len() - waiting.len())
     }
     /// Add an object under its digest. Give each once, and children before what names them,
     /// since a child that is not known yet costs its whole digest.
@@ -94,6 +191,8 @@ impl<W: Write> DenseWriter<W> {
             // What these chunks name can still wait itself.
             self.flush(map, below)?;
         }
+        #[cfg(feature = "dense")]
+        self.flush_changes()?;
         let bodies: Vec<_> = waiting.objects.iter().map(|o| &o.1[..]).collect();
         let made = block::chunks(&bodies, (map, level), &self.numbers);
         // **Only what was read back is written in this form.** Anything unusual, such as a
@@ -112,6 +211,8 @@ impl<W: Write> DenseWriter<W> {
         read.is_ok() && left.next().is_none()
     }
     fn flush_rest(&mut self) -> io::Result<()> {
+        #[cfg(feature = "dense")]
+        self.flush_changes()?;
         let rest = std::mem::take(&mut self.rest).objects;
         for part in rest.chunks(ENOUGH) {
             let bodies: Vec<_> = part.iter().map(|o| &o.1[..]).collect();
@@ -120,14 +221,21 @@ impl<W: Write> DenseWriter<W> {
         Ok(())
     }
     fn add(&mut self, block: &[u8], ids: impl Iterator<Item = Pin>) -> io::Result<()> {
-        self.blocks.push((self.pins.len() as u64, self.at));
-        for id in ids {
-            let number = u32::try_from(self.pins.len()).map_err(io::Error::other)?;
-            if self.numbers.insert(id, number).is_some() {
-                return Err(io::Error::other("an object was given twice"));
-            }
-            self.pins.push(id);
+        let first = self.pins.len();
+        ids.into_iter().try_for_each(|id| self.name(id))?;
+        self.write(block, first)
+    }
+    /// Give an object the next number.
+    fn name(&mut self, id: Pin) -> io::Result<()> {
+        let number = u32::try_from(self.pins.len()).map_err(io::Error::other)?;
+        if self.numbers.insert(id, number).is_some() {
+            return Err(io::Error::other("an object was given twice"));
         }
+        self.pins.push(id);
+        Ok(())
+    }
+    fn write(&mut self, block: &[u8], first: usize) -> io::Result<()> {
+        self.blocks.push((first as u64, self.at));
         self.at += block.len() as u64;
         self.out.write_all(block)
     }
