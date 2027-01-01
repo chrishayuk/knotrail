@@ -399,7 +399,7 @@ fn a_compaction_that_can_be_undone_is_noticed() {
 #[cfg(feature = "dense")]
 #[test]
 fn an_index_that_was_dropped_is_not_named_again() {
-    let steps = [Step::CompactDense, Step::DropIndex, Step::Sweep];
+    let steps = [Step::Uses, Step::CompactDense, Step::DropIndex, Step::Sweep];
     keeps_all(&on_device(&steps), SOME);
     for (device, promise) in [
         (Device::KeepsSynced, Promise::KeepsAll),
@@ -413,10 +413,14 @@ fn an_index_that_was_dropped_is_not_named_again() {
 fn an_index_that_is_dropped_and_built_again_survives() {
     // With changes of that index in segments, which are written again without it.
     let steps = [
+        Step::Uses,
         Step::CompactDense,
-        Step::Later,
+        Step::Uses,
         Step::DropIndex,
         Step::Sweep,
+        // No use changes, so it can be written without the index. Otherwise building it
+        // would lead back to what was there before.
+        Step::Later,
         Step::BuildIndex,
     ];
     keeps_all(&on_device(&steps), SOME);

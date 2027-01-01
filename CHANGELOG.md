@@ -8,7 +8,7 @@
 
 - **The feature `dense` keeps a stored graph in a compact form.** Every occurrence, use, commit and state keeps its identity and can be read and changed by itself. A graph with 40 million occurrences and 121 million uses took 5.36 GB and not 15.4, and 1.92 GB without its two indexes. Graphs of large byte values gain little. [What it saves, what it costs and how to go back](docs/compact-storage.md).
   - `Repository::compact_dense` writes it and `Repository::compact` writes the usual form again. Later commits are kept as what differs from older chunks: 199 to 633 bytes for each of 1,000 scattered changes, where it was 6,700 to 15,000.
-  - `Repository::import_dense` writes a new graph while its rows arrive. `Repository::sort_within` limits the memory in which its uses are sorted.
+  - `Repository::import_dense` writes a new graph while its rows arrive. `Repository::sort_within` says in how much memory its uses are sorted, 64 MiB unless it is called.
   - `Repository::drop_index` and `build_index` leave out an index and build it again, `without` says which ones are, and `Error::Unindexed` refuses what needs them.
   - `Repository::damaged_blocks` names what is lost if such a pack is damaged.
 - **A program without the feature refuses a compact repository** by the name of the feature, and so do v0.10 and before. Nothing is changed by that. Keep a backup: the form is an experiment and can change.

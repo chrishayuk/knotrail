@@ -81,7 +81,9 @@ impl Repository {
     /// occurrence. The result is the same with every limit.
     ///
     /// **This is not a limit on all that they take.** The merge holds 256 KiB for each part
-    /// that was sorted by itself, and the directory of the new pack stays in memory.
+    /// that was sorted by itself, and the directory of the new pack stays in memory. So a very
+    /// small limit makes many parts and can take more memory than a larger one. Below a few
+    /// MiB it does.
     pub fn sort_within(&mut self, bytes: usize) {
         self.sorts_within = bytes;
     }
