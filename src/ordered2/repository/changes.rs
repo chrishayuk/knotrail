@@ -5,7 +5,7 @@ use super::{
     files::Files,
     levels::{add, add_pack, drop_segment, raise, LARGEST},
     seal,
-    segments::{packs, Exact, Listing, Place},
+    segments::{packs, Exact, Listing, Look, Place},
     sql, Pack,
 };
 use crate::{
@@ -144,13 +144,22 @@ impl Listing {
             return Err(Failure::Damaged(Damage::Repository));
         }
         let (name, short) = changed::split(body)?;
-        let state = self.search_surely(db, &|held| held.find_name(db, name))?;
-        let state = self.body(db, state.ok_or(Error::Incomplete)?)?;
+        let state = self.beneath(db, &|held| held.find_name(db, name))?;
+        let state = self.body(db, state)?;
         let roots = Roots::decode(&state)?;
         list::make(short, [roots[Map::Nodes], roots[Map::Forward]], |id| {
-            let found = self.read_object(db, id)?;
-            Ok::<_, Failure>(found.ok_or(Error::Incomplete)?)
+            let found = self.beneath(db, &|held| held.find(db, id))?;
+            self.body(db, found)
         })
+    }
+    /// Where something is that another object rests on. **That is never a list,** whatever a
+    /// directory says. Otherwise a forged list could rest on itself, and to make it would
+    /// never end. One that is passed over does not hide another entry.
+    fn beneath(&mut self, db: &Connection, look: Look<'_>) -> Result<(usize, Place), Failure> {
+        let found = self.search_surely(db, &|held| {
+            Ok(look(held)?.filter(|found| found.kind != changed::LIST))
+        })?;
+        Ok(found.ok_or(Error::Incomplete)?)
     }
     /// The edits of a commit in the short form, if that saves something. What the
     /// repository does not have is in `objects`, in ascending order.
@@ -196,40 +205,42 @@ impl Listing {
     }
     /// Where the base of something of this depth is.
     fn base(&mut self, db: &Connection, name: &Name, depth: u8) -> Result<(usize, Place), Failure> {
-        let base = self.search_surely(db, &|held| {
+        self.beneath(db, &|held| {
             let found = held.find_name(db, name)?;
             // It can be there more than once.
             Ok(found.filter(|found| changed::depth(found.kind).is_some_and(|is| is < depth)))
-        })?;
-        Ok(base.ok_or(Error::Incomplete)?)
+        })
     }
-    /// The change to write for a chunk whose base is there, and its depth. None if the chunk
-    /// has to be whole.
-    fn change<'c>(
+    /// The change to write for a chunk whose base is there. None if the chunk has to be whole.
+    /// Nothing says yet that it is right.
+    fn choose<'c>(
         &mut self,
         db: &Connection,
-        (change, mut found): (&'c Change, (usize, Place)),
+        (change, mut base): (&'c Change, (usize, Place)),
         (body, pins): (&[u8], &[Pin]),
-    ) -> Result<Option<(Cow<'c, Change>, u8)>, Failure> {
+    ) -> Result<Option<Chosen<'c>>, Failure> {
         let mut change = Cow::Borrowed(change);
-        let mut depth = changed::depth(found.1.kind).ok_or(Error::Damaged)?;
+        let mut depth = changed::depth(base.1.kind).ok_or(Error::Damaged)?;
         let is_full = depth == DEEPEST;
         while is_full && depth > 0 {
-            let entry = found.1.entry;
-            let bytes = self.0[found.0].range(db, entry.offset, entry.len)?;
-            found = self.base(db, changed::split(&bytes)?.0, depth)?;
-            depth = changed::depth(found.1.kind).ok_or(Error::Damaged)?;
+            let entry = base.1.entry;
+            let bytes = self.0[base.0].range(db, entry.offset, entry.len)?;
+            base = self.base(db, changed::split(&bytes)?.0, depth)?;
+            depth = changed::depth(base.1.kind).ok_or(Error::Damaged)?;
         }
-        let base = self.body(db, found)?;
         if is_full {
-            let again = Change::of((found.1.entry.pin, &base), body, pins);
+            let old = self.body(db, base)?;
+            let again = Change::of((base.1.entry.pin, &old), body, pins);
             match again.filter(|again| again.is_below(WORTH_AGAIN, body)) {
                 Some(again) => change = Cow::Owned(again),
                 None => return Ok(None),
             }
         }
-        let is_right = change.apply(&base, pins).as_deref() == Ok(body);
-        Ok(is_right.then_some((change, depth + 1)))
+        Ok(Some(Chosen {
+            change,
+            depth: depth + 1,
+            base,
+        }))
     }
     /// Do something that asks for objects of a segment by their numbers.
     fn with_names<T>(
@@ -259,6 +270,13 @@ impl Listing {
         held.compare(db)?;
         (0..held.objects).map(|n| held.entry(db, n)).collect()
     }
+}
+/// The change that is written for a chunk.
+struct Chosen<'c> {
+    change: Cow<'c, Change>,
+    /// Its own one, with that of the base below it.
+    depth: u8,
+    base: (usize, Place),
 }
 /// The body of a list in the short form, for the graph with this state. None if that saves
 /// too little or does not give the same again.
@@ -334,6 +352,14 @@ pub(super) fn install(files: &Files, bytes: &[u8], made: &mut Vec<Pack>) -> Resu
         Ok(id)
     })
 }
+/// What was made for a chunk, or None if it has to be written whole because of something in
+/// the graph. What cannot be read at all is no reason for that.
+fn or_whole<T>(made: Result<Option<T>, Failure>) -> Result<Option<T>, Failure> {
+    match made {
+        Err(Failure::Graph(_)) => Ok(None),
+        made => made,
+    }
+}
 /// Add a commit with its chunks as changes, if this repository has the dense form and that
 /// saves something. Whether it did.
 ///
@@ -352,20 +378,24 @@ pub(super) fn add_commit(
     let objects: Vec<_> = commit.segment().objects()?.collect();
     let mut pins: Vec<Pin> = objects.iter().map(|(id, _)| *id).collect();
     pins.sort_unstable();
-    let mut changes: ByPin<(Cow<'_, Change>, u8)> = ByPin::default();
+    let mut changes: ByPin<Chosen<'_>> = ByPin::default();
     for (id, body) in &objects {
         let Some(change) = commit.changes().get(id) else {
             continue;
         };
-        let made = match listing.find(tx, &change.base) {
-            Ok(Some(found)) => listing.change(tx, (change, found), (body, &pins)),
-            Ok(None) => Ok(None),
-            Err(failure) => Err(failure),
+        let mut make = || {
+            let Some(found) = listing.find(tx, &change.base)? else {
+                return Ok(None);
+            };
+            let Some(chosen) = listing.choose(tx, (change, found), (body, &pins))? else {
+                return Ok(None);
+            };
+            let base = listing.body(tx, chosen.base)?;
+            let is_right = chosen.change.apply(&base, &pins).as_deref() == Ok(*body);
+            Ok::<_, Failure>(is_right.then_some(chosen))
         };
-        match made {
-            Ok(Some(made)) => _ = changes.insert(*id, made),
-            Ok(None) | Err(Failure::Graph(_)) => {}
-            Err(unread) => return Err(unread),
+        if let Some(chosen) = or_whole(make())? {
+            changes.insert(*id, chosen);
         }
     }
     let list = listing.short_list(tx, commit, &objects)?;
@@ -373,7 +403,7 @@ pub(super) fn add_commit(
         return Ok(false);
     }
     let body = |(id, body)| match (changes.get(&id), &list) {
-        (Some((change, depth)), _) => (id, Body::Change(change, *depth)),
+        (Some(chosen), _) => (id, Body::Change(&chosen.change, chosen.depth)),
         (_, Some((edits, short))) if *edits == id => (id, Body::List(short)),
         _ => (id, Body::Whole(Cow::Borrowed(body))),
     };
@@ -397,44 +427,58 @@ pub(super) fn add_large_commit(
     let objects: Vec<_> = commit.segment().objects()?.collect();
     let mut pins: Vec<Pin> = objects.iter().map(|(id, _)| *id).collect();
     pins.sort_unstable();
-    // In the order in which their bases lie, so that each block is read once.
     let mut wanted = vec![];
     for (id, body) in &objects {
         let change = commit.changes().get(id);
-        if let Some(change) = change.filter(|change| change.is_below(WORTH_LARGE, body)) {
-            match listing.find(tx, &change.base) {
-                Ok(Some((i, place))) => wanted.push(((i, place), *id, *body, change)),
-                Ok(None) | Err(Failure::Graph(_)) => {}
-                Err(unread) => return Err(unread),
+        let Some(change) = change.filter(|change| change.is_below(WORTH_LARGE, body)) else {
+            continue;
+        };
+        let mut make = || match listing.find(tx, &change.base)? {
+            Some(found) => listing.choose(tx, (change, found), (body, &pins)),
+            None => Ok(None),
+        };
+        if let Some(chosen) = or_whole(make())? {
+            wanted.push((*id, *body, chosen));
+        }
+    }
+    // In the order in which their bases lie, so that each block is read once.
+    wanted.sort_unstable_by_key(|(id, _, Chosen { base: (i, at), .. })| (*i, at.entry.offset, *id));
+    let list = listing.short_list(tx, commit, &objects)?;
+    let named = |n: usize| pins.get(n).copied();
+    // The numbers of children follow from what is in the pack. So each is made again with the
+    // numbers that are written, and if one is not right, all are numbered anew without it.
+    let changes = loop {
+        let mut kept: Vec<Pin> = wanted.iter().map(|(id, ..)| *id).collect();
+        kept.extend(list.iter().map(|(edits, _)| *edits));
+        kept.sort_unstable();
+        let mut changes: ByPin<(u8, Vec<u8>)> = ByPin::default();
+        for (id, body, chosen) in &wanted {
+            let mut make = || {
+                let change = Body::Change(&chosen.change, chosen.depth);
+                let (kind, bytes) = (change.kind(), change.bytes());
+                let moved = changed::moved((kind, &bytes), &named, &kept)?;
+                let base = listing.body(tx, chosen.base)?;
+                let steps = changed::split(&moved)?.1;
+                let again = changed::apply(&base, steps, &|n| kept.get(n).copied())?;
+                Ok::<_, Failure>((again == *body).then_some((kind, moved)))
+            };
+            if let Some(made) = or_whole(make())? {
+                changes.insert(*id, made);
             }
         }
-    }
-    wanted.sort_unstable_by_key(|((i, place), id, ..)| (*i, place.entry.offset, *id));
-    let mut changes: ByPin<(Cow<'_, Change>, u8)> = ByPin::default();
-    for (found, id, body, change) in wanted {
-        match listing.change(tx, (change, found), (body, &pins)) {
-            Ok(Some(made)) => _ = changes.insert(id, made),
-            Ok(None) | Err(Failure::Graph(_)) => {}
-            Err(unread) => return Err(unread),
+        if changes.len() == wanted.len() {
+            break changes;
         }
-    }
-    let list = listing.short_list(tx, commit, &objects)?;
+        wanted.retain(|(id, ..)| changes.contains_key(id));
+    };
     if changes.is_empty() && list.is_none() {
         return Ok(false);
     }
     let is_list = |id: &Pin| list.as_ref().is_some_and(|(edits, _)| edits == id);
-    let mut kept: Vec<Pin> = changes.keys().copied().collect();
-    kept.extend(list.iter().map(|(edits, _)| *edits));
-    kept.sort_unstable();
-    let named = |n: usize| pins.get(n).copied();
-    let bodies = changes.iter().map(|(id, (change, depth))| {
-        let body = Body::Change(change, *depth);
-        let moved = changed::moved((body.kind(), &body.bytes()), &named, &kept)?;
-        Ok((*id, Body::Moved(body.kind(), moved)))
-    });
-    let edits = list.iter().map(|(id, short)| Ok((*id, Body::List(short))));
-    let bodies = bodies.chain(edits);
-    let bytes = match changed::seal(bodies.collect::<Result<_, Error>>()?) {
+    let bodies =
+        (changes.iter()).map(|(id, (kind, moved))| (*id, Body::Moved(*kind, moved.clone())));
+    let edits = list.iter().map(|(id, short)| (*id, Body::List(short)));
+    let bytes = match changed::seal(bodies.chain(edits).collect()) {
         // Its positions have 32 bits, and those of a dense pack do not.
         Err(Error::Limit) => return Ok(false),
         sealed => sealed?,
@@ -452,7 +496,9 @@ pub(super) fn add_large_commit(
 }
 /// One segment of these, without the chunks of a map. Of an object that several have, the
 /// least deep stays, since another one can rest on it. Every object is made once, so damage
-/// is refused and never spreads.
+/// is refused and never spreads. **Only without a map a list is taken as it is:** it is no chunk
+/// of one, and of a single segment nothing else goes. So damage to the graph behind a list does
+/// not keep an index from being dropped.
 fn joined(
     db: &Connection,
     listing: &mut Listing,
@@ -471,6 +517,10 @@ fn joined(
     }
     let mut kept = vec![];
     for (id, (i, place)) in found {
+        if without.is_some() && place.kind == changed::LIST {
+            kept.push((id, i, place, vec![]));
+            continue;
+        }
         let bytes = listing.body(db, (i, place))?;
         if without.is_none() || map_of(&bytes) != without {
             kept.push((id, i, place, if place.kind == 0 { bytes } else { vec![] }));
@@ -484,7 +534,7 @@ fn joined(
     for (id, i, Place { entry, kind }, bytes) in kept {
         let body = match kind {
             0 => Body::Whole(Cow::Owned(bytes)),
-            // It was made above. What it names stays in the repository.
+            // What it names stays in the repository.
             changed::LIST => Body::Moved(kind, listing.0[i].range(db, entry.offset, entry.len)?),
             _ => {
                 let body = listing.0[i].range(db, entry.offset, entry.len)?;
@@ -666,6 +716,80 @@ mod tests {
         let row = params![number, id, len, objects as i64, number * ROOM];
         db.execute(add, row).unwrap();
     }
+    /// What a repository with these segments, the newest last, says an object is.
+    fn read_of(segments: &[&[u8]], id: &Pin) -> Result<Option<Vec<u8>>, Failure> {
+        let db = Connection::open_in_memory().unwrap();
+        let tables = "CREATE TABLE knotrail_segment(sequence INTEGER PRIMARY KEY,
+                level INTEGER, pin BLOB, length INTEGER, objects INTEGER, part INTEGER);
+            CREATE TABLE knotrail_part(part INTEGER PRIMARY KEY, data BLOB);
+            CREATE TABLE knotrail_pack(pin BLOB PRIMARY KEY, length INTEGER, objects INTEGER);
+            CREATE TABLE knotrail_feature(name TEXT PRIMARY KEY, version INTEGER, need TEXT);
+            INSERT INTO knotrail_feature VALUES('changes', 1, 'read'), ('lists', 1, 'read');";
+        db.execute_batch(tables).unwrap();
+        for (number, bytes) in (1..).zip(segments) {
+            put(&db, number, bytes);
+        }
+        let files = Files {
+            file: "/nowhere/graph".into(),
+            copy: [0; 32],
+        };
+        let mut all = Listing::read(&db, &files, Listing::default(), |_| true)?;
+        all.read_object(&db, id)
+    }
+    /// A list with this digest that asks the graph of this state for the occurrence 7.
+    fn forged(id: Pin, state: &Pin) -> (Pin, Body<'static>) {
+        let asks = [1, 16, 14];
+        let body = [&state[..changed::NAME], &asks].concat();
+        (id, Body::Moved(changed::LIST, body))
+    }
+    /// To make a list never needs another one. So whatever a directory says, it ends.
+    #[test]
+    fn a_list_that_rests_on_itself_is_refused() {
+        const LIST: Pin = [9; 32];
+        let is_refused = |objects: Vec<(Pin, Body<'_>)>| {
+            let bytes = seal(objects).unwrap();
+            let read = read_of(&[&bytes], &LIST);
+            assert!(
+                matches!(read, Err(Failure::Graph(Error::Incomplete))),
+                "{read:?}"
+            );
+        };
+        // It is its own state.
+        is_refused(vec![forged(LIST, &LIST)]);
+        // It is the root of the graph that it asks.
+        let of = |root: Pin| Roots::try_from_fn(|_| Ok(root)).unwrap().encode();
+        let state = of(LIST);
+        let whole = Body::Whole(Cow::Borrowed(&state[..]));
+        is_refused(vec![forged(LIST, &pin(&state)), (pin(&state), whole)]);
+        // That root is a change, and the list is the base of it.
+        let root = [8; 32];
+        let state = of(root);
+        let whole = Body::Whole(Cow::Borrowed(&state[..]));
+        let change = Body::Moved(1, [&LIST[..changed::NAME], &[5]].concat());
+        is_refused(vec![
+            forged(LIST, &pin(&state)),
+            (pin(&state), whole),
+            (root, change),
+        ]);
+    }
+    /// The chunk that a list needs is found, although a newer segment says that it is a list.
+    #[test]
+    fn a_forged_list_hides_nothing() {
+        let put = |n| edit::Edit::PutNode(7, crate::ordered2::Body::new("Op", n, &[]).unwrap());
+        let made = crate::ordered2::commit(&Store::new(), &[], &[put(1)]).unwrap();
+        let all: Vec<_> = made.segment().objects().unwrap().collect();
+        let of = |id: &Pin| all.iter().find(|o| o.0 == *id).unwrap().1;
+        let header = Header::decode(of(&made.pin())).unwrap();
+        let root = Roots::decode(of(&header.state)).unwrap()[Map::Nodes];
+        let rest = all.iter().filter(|o| o.0 != header.changes);
+        let rest = Segment::seal(rest.map(|o| (o.0, o.1.to_vec())).collect());
+        let list = seal(vec![forged(header.changes, &header.state)]).unwrap();
+        let other = seal(vec![forged(root, &header.state)]).unwrap();
+        for all in [&[rest.bytes(), &list][..], &[rest.bytes(), &list, &other]] {
+            let read = read_of(all, &header.changes).unwrap();
+            assert_eq!(read.as_deref(), Some(of(&header.changes)));
+        }
+    }
     /// The map that a kind says decides how its steps are numbered again when segments are
     /// joined. So a wrong one is refused before, although the object could be made.
     #[test]
@@ -692,26 +816,8 @@ mod tests {
         for map in 0..=4 {
             let mut bytes = good.clone();
             bytes[kind] = map << 4 | 1;
-            let db = Connection::open_in_memory().unwrap();
-            let tables = "CREATE TABLE knotrail_segment(sequence INTEGER PRIMARY KEY,
-                    level INTEGER, pin BLOB, length INTEGER, objects INTEGER, part INTEGER);
-                CREATE TABLE knotrail_part(part INTEGER PRIMARY KEY, data BLOB);
-                CREATE TABLE knotrail_pack(pin BLOB PRIMARY KEY, length INTEGER, objects INTEGER);
-                CREATE TABLE knotrail_feature(name TEXT PRIMARY KEY, version INTEGER, need TEXT);
-                INSERT INTO knotrail_feature VALUES('changes', 1, 'read');";
-            db.execute_batch(tables).unwrap();
-            put(
-                &db,
-                1,
-                Segment::seal(vec![(pin(&old), old.clone())]).bytes(),
-            );
-            put(&db, 2, &bytes);
-            let files = Files {
-                file: "/nowhere/graph".into(),
-                copy: [0; 32],
-            };
-            let all = Listing::read(&db, &files, Listing::default(), |_| true);
-            let read = all.and_then(|mut all| all.read_object(&db, &pin(&new)));
+            let first = Segment::seal(vec![(pin(&old), old.clone())]);
+            let read = read_of(&[first.bytes(), &bytes], &pin(&new));
             match map {
                 1 => assert_eq!(read.unwrap(), Some(new.clone())),
                 _ => assert!(read.is_err()),

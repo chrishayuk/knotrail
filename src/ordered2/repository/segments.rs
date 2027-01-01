@@ -300,7 +300,7 @@ impl Held {
         }
         Ok(self.begins(&head)?)
     }
-    fn find(&mut self, db: &Connection, id: &Pin) -> Result<Option<Place>, Failure> {
+    pub fn find(&mut self, db: &Connection, id: &Pin) -> Result<Option<Place>, Failure> {
         #[cfg(feature = "dense")]
         if let Some(pack) = self.dense() {
             // Only its block says how long it is, see [`Listing::length`].

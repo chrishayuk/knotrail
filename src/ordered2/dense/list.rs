@@ -680,6 +680,9 @@ mod tests {
     }
     impl Made {
         fn of(edits: &[Edit]) -> Self {
+            Self::if_it_fits(edits).unwrap()
+        }
+        fn if_it_fits(edits: &[Edit]) -> Option<Self> {
             let mut store = Store::new();
             let first: Vec<_> = (1..=900)
                 .map(|id| Edit::PutNode(id, body(id)))
@@ -690,7 +693,7 @@ mod tests {
                 .collect();
             let first = commit(&store, &[], &first).unwrap();
             let first = first.admit(&mut store).unwrap();
-            let next = commit(&store, &[first], edits).unwrap();
+            let next = commit(&store, &[first], edits).ok()?;
             let bodies: Vec<_> = next.segment().objects().unwrap().collect();
             let slots = slots(bodies.iter().map(|o| o.1)).unwrap();
             let tip = next.admit(&mut store).unwrap();
@@ -698,12 +701,12 @@ mod tests {
             let roots = Roots::load(&store, &header.state).unwrap();
             let list = store.get(&header.changes).unwrap().to_vec();
             assert_eq!(edit::decode(&list).unwrap(), edits);
-            Self {
+            Some(Self {
                 roots: [roots[Map::Nodes], roots[Map::Forward]],
                 store,
                 list,
                 slots,
-            }
+            })
         }
         fn fetch(&self) -> impl Fetch<Error> + '_ {
             |id: &Pin| Ok(self.store.get(id)?.to_vec())
@@ -771,6 +774,62 @@ mod tests {
         let long = write(&made.list, made.roots, &unknown, made.fetch()).unwrap();
         assert!(long.len() > short.len());
         assert_eq!(made.make(&long).as_deref(), Ok(&made.list[..]));
+    }
+    /// Many edits of the same few things, and then the short form with something wrong.
+    #[test]
+    fn random_lists_come_back() {
+        const ROUNDS: u64 = 300;
+        let mut random = 77_u64;
+        let mut below = |n: u64| {
+            random ^= random << 13;
+            random ^= random >> 7;
+            random ^= random << 17;
+            (random.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 11) % n
+        };
+        let mut lists = 0;
+        for round in 0..ROUNDS {
+            let mut fresh = 10_000 + round * 100;
+            let mut edits = vec![];
+            for _ in 0..1 + below(12) {
+                let owner = 20 + below(4);
+                let used = [owner * 10 + below(3), fresh][below(2) as usize];
+                fresh += 1;
+                edits.push(match below(7) {
+                    0 | 1 => Edit::PutNode([owner, 901][below(2) as usize], body(below(3))),
+                    2 => Edit::RemoveNode(901),
+                    3 => Edit::InsertEdge(owner, below(4) as usize, edge(fresh, 1 + below(2))),
+                    4 => Edit::ReplaceEdge(edge(used, 1 + below(3))),
+                    5 => Edit::RemoveEdge(used),
+                    _ => {
+                        let uses = (0..below(4)).map(|n| edge(fresh + 50 + n, 1 + below(2)));
+                        Edit::SetRow(owner, uses.collect())
+                    }
+                });
+            }
+            // Not every row of edits fits the graph.
+            let Some(made) = Made::if_it_fits(&edits) else {
+                continue;
+            };
+            lists += 1;
+            let short = made.short();
+            assert_eq!(
+                made.make(&short).as_deref(),
+                Ok(&made.list[..]),
+                "{edits:?}"
+            );
+            for _ in 0..20 {
+                let mut harmed = short.clone();
+                let at = below(harmed.len() as u64) as usize;
+                match below(3) {
+                    0 => harmed[at] = below(256) as u8,
+                    1 => drop(harmed.remove(at)),
+                    _ => harmed.insert(at, below(256) as u8),
+                }
+                // Both ways to read it have to agree, see `Made::make`.
+                _ = made.make(&harmed);
+            }
+        }
+        assert!(lists > ROUNDS / 10, "{lists}");
     }
     /// The graph of another commit gives a refusal or another list, which the digest tells.
     #[test]

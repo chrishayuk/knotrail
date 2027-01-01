@@ -517,3 +517,55 @@ fn two_branches_can_share_a_list_of_edits() {
         compact(&mut repo);
     }
 }
+
+/// A compaction leaves a pack of lists, which rest on the graph. Damage to the graph is no
+/// reason to keep an index.
+#[test]
+fn an_index_can_be_dropped_beside_a_damaged_graph() {
+    let dir = Dir::new("beside");
+    let mut repo = begin(&dir);
+    for n in 1..=20 {
+        let edits: Vec<_> = (1..=100).map(|i| node(i * 4 - n % 4, n)).collect();
+        let store = repo.load(Verify::OnRead).unwrap();
+        let tip = repo.head(MAIN).unwrap().unwrap();
+        let next = commit(&store, &[tip], &edits).unwrap();
+        repo.publish(MAIN, &next, &[]).unwrap();
+    }
+    let store = repo.load(Verify::OnRead).unwrap();
+    let packs = repo.compact_dense(&store, &[], LIMIT).unwrap();
+    assert!(fs::read(&packs.last().unwrap().path)
+        .unwrap()
+        .starts_with(CHANGED));
+    drop((store, repo));
+    // The blocks of the graph come first in its pack.
+    let mut bytes = fs::read(&packs[0].path).unwrap();
+    bytes[1_000] ^= 16;
+    fs::write(&packs[0].path, bytes).unwrap();
+    let mut repo = Repository::open(&dir.file(), Durability::System).unwrap();
+    let lost = repo.damaged_blocks().unwrap();
+    let in_lists = |found: &DamagedBlock| found.pack == packs.last().unwrap().pin;
+    assert!(lost.len() > 1 && lost.iter().any(in_lists), "{lost:?}");
+    assert_eq!(repo.drop_index(Derived::Incoming).unwrap().len(), 1);
+    // It is as lost as before, and that is still said.
+    assert_eq!(repo.damaged_blocks().unwrap(), lost);
+}
+/// A large commit to a branch that has moved on is refused, and leaves nothing.
+#[test]
+fn a_large_commit_that_is_too_late_writes_nothing() {
+    let dir = Dir::new("late");
+    let mut repo = begin(&dir);
+    let store = repo.load(Verify::OnRead).unwrap();
+    let tip = repo.head(MAIN).unwrap().unwrap();
+    let large: Vec<_> = (1..=200).map(|id| node(id, 7)).collect();
+    let large = commit(&store, &[tip], &large).unwrap();
+    let other = commit(&store, &[tip], &[node(1, 8)]).unwrap();
+    repo.publish(MAIN, &other, &[]).unwrap();
+    let before = fs::read_dir(&dir.0).unwrap().count();
+    let late = repo.publish_packed(MAIN, &large, &[]);
+    assert!(
+        matches!(late, Err(Failure::Graph(Error::Stale))),
+        "{late:?}"
+    );
+    assert_eq!(fs::read_dir(&dir.0).unwrap().count(), before);
+    assert_eq!(repo.head(MAIN).unwrap(), Some(other.pin()));
+}

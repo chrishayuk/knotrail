@@ -607,6 +607,13 @@ impl Repository {
             if let Some(lacking) = lacking(tx, &files, commit)? {
                 add_segment(tx, &lacking)?;
             }
+            // Said before the work of a large commit, for which others have to wait.
+            #[cfg(feature = "dense")]
+            if let Some(parent) = commit.parents().first().filter(|_| is_changed) {
+                let now = heads::tip(tx, branch)?;
+                let is_there = now.is_some_and(|(tip, _)| tip == *parent);
+                is_there.then_some(()).ok_or(Error::Stale)?;
+            }
             #[cfg(feature = "dense")]
             if is_dense {
                 // A compaction can have ended it meanwhile.
