@@ -59,8 +59,15 @@ impl<W: Write> Sink for Straight<W> {
 /// The objects of a segment, in the order in which they lie there. That is the order in
 /// which they were made, so children come first.
 pub(super) fn write_segment(segment: &Segment, out: &mut impl Write) -> Result<Pin, Failure> {
+    write_objects(segment.objects()?, out)
+}
+/// The same for some of them.
+pub(super) fn write_objects<'a>(
+    objects: impl Iterator<Item = (Pin, &'a [u8])>,
+    out: &mut impl Write,
+) -> Result<Pin, Failure> {
     let mut writer = DenseWriter::new(out)?;
-    for (id, body) in segment.objects()? {
+    for (id, body) in objects {
         writer.put(id, body)?;
     }
     Ok(writer.finish()?.0)

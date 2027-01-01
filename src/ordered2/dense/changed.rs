@@ -44,6 +44,9 @@ pub(crate) const WORTH: (usize, usize) = (3, 4);
 /// At the end of a chain, the first chunk of it is the base of a new one until the change has
 /// more than a quarter of the chunk. Each time it is longer, so a whole chunk is less then.
 pub(crate) const WORTH_AGAIN: (usize, usize) = (1, 4);
+/// A whole chunk of a large commit goes to a dense block, where it takes much less than its
+/// length. So a change has to be smaller there.
+pub(crate) const WORTH_LARGE: (usize, usize) = (1, 4);
 const DEPTH: u8 = 15;
 const MAP: u32 = 4;
 
@@ -118,7 +121,10 @@ pub(crate) enum Body<'a> {
     Moved(u8, Vec<u8>),
 }
 impl Body<'_> {
-    fn kind(&self) -> u8 {
+    pub fn bytes(&self) -> Vec<u8> {
+        self.parts().concat()
+    }
+    pub fn kind(&self) -> u8 {
         match self {
             Self::Whole(_) => 0,
             Self::Change(change, depth) => depth | (number(change.map) << MAP),

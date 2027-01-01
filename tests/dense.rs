@@ -442,10 +442,10 @@ fn a_large_commit_is_dense_where_others_are() {
     let next = commit(&store, &[tip], &edits).unwrap();
     repo.publish_packed(MAIN, &next, &[]).unwrap();
     let packs = repo.packs().unwrap();
-    assert_eq!(packs.len(), 4);
-    for pack in &packs {
-        assert!(fs::read(&pack.path).unwrap().starts_with(DENSE));
-    }
+    // What changed is in a pack of its own, if that takes less.
+    assert!([4, 5].contains(&packs.len()));
+    let is_dense = |pack: &&Pack| fs::read(&pack.path).unwrap().starts_with(DENSE);
+    assert_eq!(packs.iter().filter(is_dense).count(), 4);
     let mut whole = repo.load(Verify::Now).unwrap();
     let expected = read(&whole, next.pin());
     whole.hold_at_most(1);

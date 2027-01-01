@@ -588,7 +588,12 @@ impl Repository {
         let is_dense = is_packed && super::dense::is_allowed(&self.db)?;
         #[cfg(not(feature = "dense"))]
         let is_dense = false;
-        let pack = is_packed
+        // Without changes the pack can be written before others have to wait.
+        #[cfg(feature = "dense")]
+        let is_changed = is_dense && !commit.changes().is_empty();
+        #[cfg(not(feature = "dense"))]
+        let is_changed = false;
+        let pack = (is_packed && !is_changed)
             .then(|| match is_dense {
                 #[cfg(feature = "dense")]
                 true => (self.files)
@@ -609,6 +614,13 @@ impl Repository {
             }
             match &pack {
                 Some(pack) => add_pack(tx, pack)?,
+                #[cfg(feature = "dense")]
+                None if is_changed => {
+                    if !super::changes::add_large_commit(tx, &files, commit, &mut made)? {
+                        let write = |out: &mut _| super::import::write_segment(segment, out);
+                        add_pack(tx, &files.install(&mut made, write)?)?;
+                    }
+                }
                 None => add_commit(tx, &files, commit)?,
             }
             notes::add(tx, notes)?;

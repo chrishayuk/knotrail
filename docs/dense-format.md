@@ -163,7 +163,7 @@ Folded is `2*d`, or `-2*d - 1` if `d` is negative. An entry that was passed over
 
 ## Segments with changes
 
-While such a segment is there, `knotrail_feature` has the row `changes`, version 1, need `read`. Without the row it is refused. Commits to a repository with the row `dense` can write them. They lie in the database like other segments, and are a pack file if they have more than 16 MiB.
+While such a segment is there, `knotrail_feature` has the row `changes`, version 1, need `read`. Without the row it is refused. Commits to a repository with the row `dense` can write them. They lie in the database like other segments, and are a pack file if they have more than 16 MiB. A commit that is that large from the beginning becomes two packs: a pack of this form with the chunks for which a change takes less than a quarter of their bytes, and a dense pack with everything else.
 
 | Bytes | Content |
 |---|---|

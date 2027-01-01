@@ -11,7 +11,7 @@ use super::{
 use crate::{
     ordered2::{
         dense::{
-            changed::{self, Body, Change, Name, DEEPEST, WORTH_AGAIN},
+            changed::{self, Body, Change, Name, DEEPEST, WORTH_AGAIN, WORTH_LARGE},
             map_of,
         },
         schema::Map,
@@ -226,6 +226,66 @@ pub(super) fn add_commit(
     let bytes = changed::seal(objects.into_iter().map(body).collect())?;
     begin(tx)?;
     add(tx, 0, &bytes, bytes.len(), |_| Ok(()))?;
+    Ok(true)
+}
+/// The same for a commit that is too large for the database: a pack of changes, and a dense
+/// pack of everything else. Whether it was written.
+///
+/// A dense pack makes most chunks much smaller too, so a change has to be smaller than that.
+pub(super) fn add_large_commit(
+    tx: &Transaction<'_>,
+    files: &Files,
+    commit: &Commit,
+    made: &mut Vec<Pack>,
+) -> Result<bool, Failure> {
+    let mut listing = Listing::read(tx, files, Listing::default(), |_| true)?;
+    let objects: Vec<_> = commit.segment().objects()?.collect();
+    let mut pins: Vec<Pin> = objects.iter().map(|(id, _)| *id).collect();
+    pins.sort_unstable();
+    // In the order in which their bases lie, so that each block is read once.
+    let mut wanted = vec![];
+    for (id, body) in &objects {
+        let change = commit.changes().get(id);
+        if let Some(change) = change.filter(|change| change.is_below(WORTH_LARGE, body)) {
+            match listing.find(tx, &change.base) {
+                Ok(Some((i, place))) => wanted.push(((i, place.entry.offset), *id, *body, change)),
+                Ok(None) | Err(Failure::Graph(_)) => {}
+                Err(unread) => return Err(unread),
+            }
+        }
+    }
+    wanted.sort_unstable_by_key(|(at, id, ..)| (*at, *id));
+    let mut changes: ByPin<(Cow<'_, Change>, u8)> = ByPin::default();
+    for (_, id, body, change) in wanted {
+        match listing.change(tx, change, (body, &pins)) {
+            Ok(Some(found)) => _ = changes.insert(id, found),
+            Ok(None) | Err(Failure::Graph(_)) => {}
+            Err(unread) => return Err(unread),
+        }
+    }
+    if changes.is_empty() {
+        return Ok(false);
+    }
+    let mut kept: Vec<Pin> = changes.keys().copied().collect();
+    kept.sort_unstable();
+    let named = |n: usize| pins.get(n).copied();
+    let bodies = changes.iter().map(|(id, (change, depth))| {
+        let body = Body::Change(change, *depth);
+        let moved = changed::moved((body.kind(), &body.bytes()), &named, &kept)?;
+        Ok((*id, Body::Moved(body.kind(), moved)))
+    });
+    let bytes = match changed::seal(bodies.collect::<Result<_, Error>>()?) {
+        // Its positions have 32 bits, and those of a dense pack do not.
+        Err(Error::Limit) => return Ok(false),
+        sealed => sealed?,
+    };
+    let rest = objects.iter().filter(|(id, _)| !changes.contains_key(id));
+    let rest = rest.map(|(id, body)| (*id, *body));
+    let rest = files.install(made, |out| super::import::write_objects(rest, out))?;
+    dense::begin(tx)?;
+    add_pack(tx, &rest)?;
+    begin(tx)?;
+    put(tx, files, (None, &bytes), made)?;
     Ok(true)
 }
 /// One segment of these, without the chunks of a map. Of an object that several have, the

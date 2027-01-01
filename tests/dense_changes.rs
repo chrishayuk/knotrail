@@ -92,16 +92,29 @@ fn compact(repo: &mut Repository) {
 /// So many more commits. Gives every one with all that it declares, as a store that has
 /// everything in memory and no repository says it.
 fn go_on(repo: &mut Repository, r: &mut Random, count: usize) -> Vec<(Pin, String)> {
+    go_on_as(repo, r, count, |_| false)
+}
+/// Some of them as if they were too large for the database.
+fn go_on_as(
+    repo: &mut Repository,
+    r: &mut Random,
+    count: usize,
+    is_large: impl Fn(usize) -> bool,
+) -> Vec<(Pin, String)> {
     let mut tip = repo.head(MAIN).unwrap().unwrap();
     let mut store = repo.load(Verify::OnRead).unwrap();
     let mut alone = repo.load(Verify::Now).unwrap();
     let mut out = vec![];
-    for _ in 0..count {
+    for n in 0..count {
         let edits = edits(r);
         let next = commit(&store, &[tip], &edits).unwrap();
         let same = commit(&alone, &[tip], &edits).unwrap();
         assert_eq!(next.pin(), same.pin());
-        repo.publish(MAIN, &next, &[]).unwrap();
+        if is_large(n) {
+            repo.publish_packed(MAIN, &next, &[]).unwrap();
+        } else {
+            repo.publish(MAIN, &next, &[]).unwrap();
+        }
         tip = next.admit(&mut store).unwrap();
         same.admit(&mut alone).unwrap();
         out.push((tip, read(&alone, tip)));
@@ -379,5 +392,89 @@ fn what_rests_on_something_that_is_gone_is_refused() {
         let whole = survives(&copy, &all, true);
         assert!(whole < 10, "{sequence}: {whole}");
     }
+    is_right(&repo, &all);
+}
+/// Packs that hold changes.
+fn changed_packs(repo: &Repository) -> Vec<Pack> {
+    let mut packs = repo.packs().unwrap();
+    packs.retain(|pack| fs::read(&pack.path).unwrap().starts_with(CHANGED));
+    packs
+}
+/// Large commits are changes in packs. They rest on small ones and small ones on them, and
+/// all of it goes through everything that others go through.
+#[test]
+fn large_commits_are_changes_too() {
+    let dir = Dir::new("large");
+    let (mut repo, r) = (begin(&dir), &mut Random(77));
+    let mut all = go_on_as(&mut repo, r, 60, |n| n % 3 == 0 || n > 45);
+    assert!(changed_packs(&repo).len() > 25);
+    assert_eq!(repo.damaged_blocks().unwrap(), []);
+    is_right(&repo, &all);
+    for derived in [Derived::Incoming, Derived::Owners] {
+        for pack in repo.drop_index(derived).unwrap() {
+            fs::remove_file(pack.path).unwrap();
+        }
+        is_right_bare(&repo, &all);
+        repo.build_index(derived, LIMIT).unwrap();
+        is_right(&repo, &all);
+    }
+    all.extend(go_on_as(&mut repo, r, 10, |n| n % 2 == 0));
+    let copy = repo.backup(&dir.0.join("copy")).unwrap();
+    is_right(&copy, &all);
+    assert!(repo.unreferenced().unwrap().is_empty());
+    compact(&mut repo);
+    assert!(changed_packs(&repo).is_empty());
+    is_right(&repo, &all);
+}
+fn is_right_bare(repo: &Repository, all: &[(Pin, String)]) {
+    let store = repo.load(Verify::Now).unwrap();
+    assert!(all.iter().all(|(tip, text)| read(&store, *tip) == *text));
+}
+/// A large commit takes fewer bytes as changes than as whole chunks.
+#[test]
+fn changes_make_a_large_commit_smaller() {
+    let dir = Dir::new("smaller");
+    let mut repo = begin(&dir);
+    let tip = repo.head(MAIN).unwrap().unwrap();
+    let store = repo.load(Verify::OnRead).unwrap();
+    let edits: Vec<_> = (1..=NODES).step_by(40).map(|id| node(id, 1)).collect();
+    let next = commit(&store, &[tip], &edits).unwrap();
+    let before: Vec<_> = repo.packs().unwrap().iter().map(|p| p.pin).collect();
+    repo.publish_packed(MAIN, &next, &[]).unwrap();
+    let mut new = repo.packs().unwrap();
+    new.retain(|pack| !before.contains(&pack.pin));
+    assert_eq!(new.len(), 2);
+    let sum: u64 = new.iter().map(|pack| pack.length).sum();
+    assert!(sum * 3 < next.segment().bytes().len() as u64, "{sum}");
+    // A commit that is refused leaves no file.
+    assert!(repo.publish_packed(MAIN, &next, &[]).is_err());
+    assert!(repo.unreferenced().unwrap().is_empty());
+    assert_eq!(repo.packs().unwrap().len(), before.len() + 2);
+}
+/// A byte that changed in a pack of changes is noticed and named, and no wrong thing is read.
+#[test]
+fn damage_to_a_large_commit_is_noticed() {
+    let dir = Dir::new("large-damage");
+    let (mut repo, r) = (begin(&dir), &mut Random(31));
+    let all = go_on_as(&mut repo, r, 12, |n| n % 2 == 0);
+    let (packs, mut kept) = (changed_packs(&repo), 0);
+    for round in 0..40 {
+        let pack = &packs[round % packs.len()];
+        let whole = fs::read(&pack.path).unwrap();
+        let mut harmed = whole.clone();
+        harmed[(8 + r.below(whole.len() as u64 - 8)) as usize] ^= 1 << r.below(8);
+        fs::write(&pack.path, &harmed).unwrap();
+        assert!(repo.load(Verify::Now).is_err());
+        match repo.damaged_blocks() {
+            Ok(found) => assert!(found.iter().any(|block| block.pack == pack.pin)),
+            Err(Failure::Graph(Error::Damaged | Error::Invalid)) => {}
+            Err(e) => panic!("{e:?}"),
+        }
+        if let Ok(store) = repo.load(Verify::OnRead) {
+            kept += survives_in(&store, &all, false);
+        }
+        fs::write(&pack.path, &whole).unwrap();
+    }
+    assert!(kept > 40, "{kept}");
     is_right(&repo, &all);
 }
