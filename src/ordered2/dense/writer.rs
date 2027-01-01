@@ -81,6 +81,7 @@ impl<W: Write> DenseWriter<W> {
         Ok(())
     }
     /// Whether it was given this object.
+    #[cfg(feature = "dense")]
     pub fn has(&self, id: &Pin) -> bool {
         let mut waiting = self.waiting.values().chain([&self.rest]);
         self.numbers.contains_key(id) || waiting.any(|w| w.objects.iter().any(|o| o.0 == *id))

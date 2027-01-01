@@ -1,8 +1,9 @@
 //! Reading objects out of a segment, one block at a time.
 use super::{block, ENTRY, FOOT, MAGIC, NUMBER, PLACE};
+#[cfg(feature = "dense")]
+use crate::ordered2::schema::Map;
 use crate::{
     ordered2::{
-        schema::Map,
         segment::{self, Segment},
         wire::{Reader, PIN},
         Failure,
