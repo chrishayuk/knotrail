@@ -1,5 +1,14 @@
 # Changelog
 
+## [v0.10.3](https://github.com/chrishayuk/knotrail/releases/tag/v0.10.3) — 2027-01-01
+
+**A way to read all or much of a stored graph once, in order, without keeping it.** Nothing else in the engine has changed. Files and identities stay as they are, and files of v0.10.2 open without a step.
+
+### Added
+
+- **`Graph::visit` goes through a range of identities in ascending order** and gives each occurrence with its uses, as the new enum `Visited`. One `get` and one `row` for each identity search from the root every time, and with `Verify::OnRead` what they read stays in the store. A visit reads each chunk once and keeps no object. The directories of the segments stay in memory, unless `Store::hold_at_most` limits them. On one million nodes with two million uses it took between a quarter and a third of the instructions. [Measurements](docs/ordered2.md).
+- **What a visit met is complete only after `Ok`.** If something is damaged or cannot be read, it ends there with the error that a single read has. Damage just behind the range can end it too, since it can read the chunk after the range to see that it has ended. The language bindings do not have it yet.
+
 ## [v0.10.2](https://github.com/chrishayuk/knotrail/releases/tag/v0.10.2) — 2026-12-30
 
 **A repair for repositories in which a result was found to be wrong, and long runs that take less.** It concerns you if v0.10.0 or v0.10.1 wrote into such a repository. If another evolution with a broken operation was then saved for the first time, without `Sessions::begin_evolution` after the finding, one with the right operations could learn wrong graphs without a word. **If nothing was found to be wrong in your repository, this fault cannot have hit you, and no save is refused for suspect results.**

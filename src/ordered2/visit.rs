@@ -144,6 +144,9 @@ impl Graph<'_> {
     /// use whose owner does not exist is refused as [`Error::Invalid`]. That it names an
     /// existing target is a question for [`audit`](super::audit).
     ///
+    /// To see that the range has ended, it can read the chunk after it. **So damage just behind
+    /// the range can end a visit too,** after everything in the range was met.
+    ///
     /// [`Repository::load`]: super::Repository::load
     /// [`Verify::OnRead`]: super::Verify::OnRead
     pub fn visit<E: From<Error>>(
