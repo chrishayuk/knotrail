@@ -360,3 +360,21 @@ private struct Diagram: View {
     context.draw(label, at: mid)
   }
 }
+
+/// A projection of the producer's two uses of one address. Local IDs keep
+/// selection independent of any repository the user may have open.
+struct ConflictCanvas: View {
+  let address: String
+  @Binding var selection: String?
+
+  var body: some View {
+    let shared = GraphNode(id: "shared", label: address, origin: "", properties: [], edges: [], readBy: [])
+    let uses = ["Gain", "Loss"].map { label in
+      let edge = GraphEdge(id: label, owner: label, target: shared.id, label: "reads",
+        weight: "1", origin: "", slot: 0, port: 0, properties: [])
+      return GraphNode(id: label, label: label, origin: "", properties: [], edges: [edge], readBy: [])
+    }
+    let nodes = uses + [shared]
+    Diagram(nodes: nodes, layout: DiagramLayout(nodes, columns: [[0, 1], [2]]), selection: $selection)
+  }
+}

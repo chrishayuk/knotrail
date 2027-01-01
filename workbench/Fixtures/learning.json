@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "title": "Sorting records",
+  "source": "Illustrative recording · Equal keys should keep their input order.",
+  "histories": [{
+    "id": "Sorter A",
+    "revisions": [
+      {"id": "Base", "evidence": "Compare a single character."},
+      {"id": "R1", "evidence": "Compare the entire key. Both examples passed."},
+      {"id": "R2", "evidence": "A faster comparison passed the distinct-key test. The training set omitted ties."},
+      {"id": "R3", "evidence": "Preserve the earlier record on equality. Both examples passed again."}
+    ],
+    "panels": [{
+      "id": "Validation",
+      "evidence": "Two fixed examples checked at every revision.",
+      "capabilities": [
+        {"id": "Preserve ties", "observation": "Input     A1 A2\nExpected  A1 A2\n\nLetters are keys.\nDigits identify records.",
+         "held": [false, true, false, true], "decisions": ["A2 A1", "A1 A2", "A2 A1", "A1 A2"]},
+        {"id": "Order distinct keys", "observation": "Input     B1 A2\nExpected  A2 B1",
+         "held": [true, true, true, true]}
+      ]
+    }],
+    "conflicts": [{
+      "id": "Reverse preference",
+      "address": "compare",
+      "evidence": "Separate trial on two inputs. One comparison rule controls both decisions.",
+      "gain": {"observation": "B1 A2", "before": "Keep left", "after": "Keep right"},
+      "loss": {"observation": "A1 A2", "before": "Keep left", "after": "Keep right"}
+    }]
+  }]
+}
