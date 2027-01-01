@@ -202,6 +202,8 @@ A block of chunks has at most 256 entries. The writer here ends one with the chu
 
 **In segments with changes there is no such limit until the next compaction.** All versions of a chunk that were written since the last one can rest on one chunk. A compaction makes every object again and writes a whole chunk after at most 64 changes.
 
+**Damage in a pack can stop later commits.** Every sixteenth segment of a level is joined with the others, which makes their objects again and so reads the chunks that they rest on. If one of those is damaged, the commit that began the join is refused, and so are those after it. Nothing that was committed before is touched. Go back to a backup, or call `compact_dense` with a store that still has everything in memory.
+
 Objects whose digest still fits are read all the same, and so is everything that rests on nothing damaged.
 
-`Repository::damaged_blocks` names the pack, the block and every object that is lost. For a segment with changes it names the segment and these objects. Nothing repairs a pack. The way back is a backup, whose objects have the same identities. Only for a pack that holds nothing but an index there is another way: `drop_index` and `build_index`. The foot and the feature row leave room for a later version with parity blocks.
+`Repository::damaged_blocks` names the pack, the block and every object that is lost. For a segment with changes it names the segment and these objects. Nothing repairs a pack. The way back is a backup, whose objects have the same identities. Only for a pack that holds nothing but an index there is another way: `drop_index` and `build_index`. That works if the damage is inside a block or in the directory. With a damaged foot it is refused, and with damaged first bytes of the pack or a block it can drop nothing, which the empty list says. The foot and the feature row leave room for a later version with parity blocks.

@@ -5,7 +5,7 @@ use crate::{
     ordered2::{
         dense::{self, changed, Bytes, Dense, DEEPEST, FOOT},
         schema::Map,
-        segment::{self, Segment},
+        segment::Segment,
         store::Store,
         Damage, Failure,
     },
@@ -403,10 +403,8 @@ impl Repository {
         for pack in self.packs()? {
             let bytes = fs::read(&pack.path).map_err(|e| unread(&e, &pack.path))?;
             if !bytes.starts_with(dense::MAGIC) {
-                let others = [segment::MAGIC, changed::MAGIC];
-                if !others.iter().any(|magic| bytes.starts_with(*magic)) {
-                    return Err(Error::Damaged.into());
-                }
+                // The first bytes of a dense one can be what is damaged.
+                super::changes::expect_pin(&bytes, &pack.pin)?;
                 continue;
             }
             let found = Dense::open(&bytes[..], pack.pin)?.damaged()?;

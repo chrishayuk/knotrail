@@ -346,7 +346,8 @@ fn damage_takes_what_rests_on_it_and_no_more() {
         harmed[at] ^= 1;
         fs::write(&pack.path, &harmed).unwrap();
         assert!(repo.damaged_blocks().is_err());
-        assert!(repo.load(Verify::Now).is_err());
+        // Its end says it too, so the objects can still be read, and then they are right.
+        assert!(repo.load(Verify::Now).is_err() || survives(&repo, &all, false) == all.len());
     }
     fs::write(&pack.path, &whole).unwrap();
     // A block has a few chunks, and at most 64 rest on each.

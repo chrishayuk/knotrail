@@ -393,3 +393,37 @@ fn a_compaction_that_can_be_undone_is_noticed() {
     println!("{unread} states without the old packs and without the compaction");
     assert!(unread > 0);
 }
+
+/// The caller may delete the packs of an index that was dropped. So that must not be undone,
+/// also where the durability promises less.
+#[cfg(feature = "dense")]
+#[test]
+fn an_index_that_was_dropped_is_not_named_again() {
+    let steps = [Step::CompactDense, Step::DropIndex, Step::Sweep];
+    keeps_all(&on_device(&steps), SOME);
+    for (device, promise) in [
+        (Device::KeepsSynced, Promise::KeepsAll),
+        (Device::HasCache, Promise::MayGoBack),
+    ] {
+        try_all(&on_system(&steps), device, promise, SOME);
+    }
+}
+#[cfg(feature = "dense")]
+#[test]
+fn an_index_that_is_dropped_and_built_again_survives() {
+    // With changes of that index in segments, which are written again without it.
+    let steps = [
+        Step::CompactDense,
+        Step::Later,
+        Step::DropIndex,
+        Step::Sweep,
+        Step::BuildIndex,
+    ];
+    keeps_all(&on_device(&steps), SOME);
+    try_all(
+        &on_system(&steps),
+        Device::HasCache,
+        Promise::MayGoBack,
+        SOME,
+    );
+}

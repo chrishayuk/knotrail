@@ -283,6 +283,14 @@ impl Repository {
         }
         done
     }
+    /// Make sure of a transaction that stopped naming packs. Whatever the durability, since
+    /// the caller may delete them now.
+    pub(super) fn sync_log(&self) -> Result<(), Failure> {
+        self.committed(|| {
+            File::open(sibling(&self.files.file, LOG_FILE))?.sync_all()?;
+            self.place.check()
+        })
+    }
     /// Do what is left after a transaction was committed. The caller has to be able to
     /// tell a failure from one that left everything as it was.
     fn committed(&self, rest: impl FnOnce() -> io::Result<()>) -> Result<(), Failure> {
@@ -865,11 +873,7 @@ impl Repository {
             return Err(self.refuse(found));
         }
         done.inspect_err(|_| self.discard(&made))?;
-        // Whatever the durability, since the caller may delete the old packs now.
-        self.committed(|| {
-            File::open(sibling(&self.files.file, LOG_FILE))?.sync_all()?;
-            self.place.check()
-        })?;
+        self.sync_log()?;
         Ok(packed)
     }
 }

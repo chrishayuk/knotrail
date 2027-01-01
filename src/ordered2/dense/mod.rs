@@ -8,7 +8,7 @@
 //! The form of a block follows from no rule that a reader has to repeat. A later writer can
 //! choose better columns without changing an identity.
 //!
-//! **This is an experiment.** Only `Repository::compact_dense` writes it.
+//! **This is an experiment,** and only the calls of the feature `dense` begin to write it.
 //!
 //! | Bytes | Content |
 //! |---|---|

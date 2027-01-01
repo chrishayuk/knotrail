@@ -10,6 +10,7 @@ knotrail = { version = "0.11", features = ["dense"] }
 
 ## Before you begin
 
+- **Close other programs that have the repository open.** One without the feature that goes on reading says `Damaged` instead of the name of the feature. Nothing is damaged then.
 - **Make a backup first, and keep it** until the form is no experiment any more.
 - **A program without the feature cannot open the repository afterwards.** That goes for v0.10 and before, for the Workbench and for the command line tool as it is installed by default. Each refuses it by the name of the feature and changes nothing. `cargo install --locked knotrail-cli --features dense` gives a tool that can.
 - **The way back is `Repository::compact`.** It writes the usual form with the same identities, as long as nothing is damaged. With an index left out, build that first.
@@ -69,7 +70,7 @@ These are the bytes of segments and packs. The pages of SQLite add 2 to 7 percen
 ## What it costs
 
 - **Reading takes more work** than in the usual form, because chunks are put together again. Every object is compared with its digest then, whatever the setting of `Verify`.
-- **Damage takes more with it.** One damaged byte can take a block, which is about five chunks in such a graph, and up to 64 later versions of each. Between two compactions there is no such limit. Damage is always noticed before anything of it is used, and `damaged_blocks` names what is lost. [The format](dense-format.md#damage) has the details. Nothing repairs a pack, so keep backups.
+- **Damage takes more with it.** One damaged byte can take a block, which is about five chunks in such a graph, and up to 64 later versions of each. Between two compactions there is no such limit. Damage is always noticed before anything of it is used, and `damaged_blocks` names what is lost. [The format](dense-format.md#damage) has the details. A damaged pack can also stop later commits, which are refused then. Nothing repairs a pack, so keep backups.
 - **An index that was left out takes time to build,** since every use has to be read and sorted.
 - **Compacting still loads what it compacts.** Only an import is written while it arrives.
 - **Windows is [not supported](ordered2.md#on-windows),** as for every repository.

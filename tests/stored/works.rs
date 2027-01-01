@@ -76,6 +76,12 @@ pub enum Step {
     /// changes of older chunks, and only in a dense repository.
     #[cfg(feature = "dense")]
     Later,
+    /// Leave out an index, whose packs can be deleted then.
+    #[cfg(feature = "dense")]
+    DropIndex,
+    /// Build it again.
+    #[cfg(feature = "dense")]
+    BuildIndex,
     Backup,
     /// Delete the packs that a compaction replaced, as its caller may.
     Sweep,
@@ -232,6 +238,10 @@ impl History {
                 let next = commit(&store, &[tip], &[put(1, value), put(NODES, value)])?;
                 repo.publish(MAIN, &next, &[])?;
             }
+            #[cfg(feature = "dense")]
+            Step::DropIndex => _ = repo.drop_index(Derived::Incoming)?,
+            #[cfg(feature = "dense")]
+            Step::BuildIndex => _ = repo.build_index(Derived::Incoming, 1_000)?,
             Step::Backup => _ = repo.backup(&backup_in(dir))?,
             Step::Sweep => {
                 for path in repo.unreferenced()? {

@@ -152,7 +152,11 @@ impl Repository {
             }
             Ok(dropped)
         });
-        done.inspect_err(|_| self.discard(&made))
+        let dropped = done.inspect_err(|_| self.discard(&made))?;
+        if !dropped.is_empty() {
+            self.sync_log()?;
+        }
+        Ok(dropped)
     }
     /// The indexes that this repository leaves out.
     pub fn without(&self) -> Result<Vec<Derived>, Failure> {
@@ -170,8 +174,8 @@ impl Repository {
     /// If the process stops, or if this is refused, the index still counts as left out, and
     /// what was built is used the next time.
     ///
-    /// Refused as [`Error::Stale`] if somebody published or compacted meanwhile. Then try
-    /// again. `limit` is the highest number of commits.
+    /// Refused as [`Error::Stale`] or [`Error::Incomplete`] if somebody published, compacted
+    /// or dropped an index meanwhile. Then try again. `limit` is the highest number of commits.
     pub fn build_index(&mut self, derived: Derived, limit: usize) -> Result<Vec<Pack>, Failure> {
         self.is_writable()?;
         if !self.without()?.contains(&derived) {

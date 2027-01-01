@@ -70,6 +70,14 @@ pub(super) fn measure(head: &[u8], length: usize) -> Result<(usize, usize), Erro
         false => segment::measure(head, length),
     }
 }
+/// Refuse a whole segment of either form if its beginning does not have this pin.
+pub(super) fn expect_pin(bytes: &[u8], expected: &Pin) -> Result<(), Error> {
+    let start = measure(bytes, bytes.len()).map_err(|_| Error::Damaged)?.1;
+    let found = bytes.get(..start).map(pin);
+    (found.as_ref() == Some(expected))
+        .then_some(())
+        .ok_or(Error::Damaged)
+}
 /// How many objects a file of this length has.
 pub(super) fn count(file: &mut File, length: usize) -> Result<usize, Failure> {
     let mut head = [0; changed::HEADER];
@@ -369,8 +377,8 @@ pub(super) fn damaged(db: &Connection, files: &Files) -> Result<Vec<DamagedBlock
         let held = &mut listing.0[i];
         if !held.is_changed {
             // One whose first bytes are damaged looks like this, and is not passed over.
-            if held.row.is_some() && held.range(db, 0, segment::MAGIC.len())? != segment::MAGIC {
-                return Err(Error::Damaged.into());
+            if held.row.is_some() {
+                expect_pin(&held.range(db, 0, held.length)?, &held.pin)?;
             }
             continue;
         }
