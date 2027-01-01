@@ -4,7 +4,7 @@
 
 ### Added
 
-- **`Repository::import_dense_pieces` takes a new graph use by use** (feature `dense`). `import_dense` needs every row as a whole, so one row with millions of uses sets how much memory the import takes. The commit is the same, and both calls write the same pack.
+- **`Repository::import_dense_pieces` takes a new graph use by use** (feature `dense`). `import_dense` needs every row as a whole, so one row with millions of uses sets how much memory the import takes. The commit is the same, and both calls write the same pack of the graph. It can also write the indexes at once, each to the pack that `build_index` would write.
 
 ### Changed
 

@@ -1,12 +1,15 @@
 //! Complete construction of a graph from its authoritative records.
-#[cfg(feature = "dense")]
-use super::spill::{Sorted, Spill};
 use super::{
     edge::Outgoing,
     record::Record,
     schema::{edge_key, node_key, slot_key, use_key, Map, Roots, START},
     store::Sink,
     tree::{Key, MapBuilder, Shape},
+};
+#[cfg(feature = "dense")]
+use super::{
+    schema::Derived,
+    spill::{Sorted, Spill},
 };
 use crate::{Error, Id, Pin};
 use std::marker::PhantomData;
@@ -150,20 +153,50 @@ impl<'s, 'm> Assembler<'s, 'm> {
             #[cfg(feature = "dense")]
             Held::File(mut sorted) => {
                 sorted.check()?;
-                (sorted.incoming(sink)?, sorted.owners(sink)?)
+                (
+                    sorted.build(Derived::Incoming, sink)?,
+                    sorted.build(Derived::Owners, sink)?,
+                )
             }
         };
-        let nodes = self.nodes.finish(sink)?;
-        let forward = self.forward.finish(sink)?;
-        Roots::try_from_fn(|map| {
-            Ok(match map {
-                Map::Nodes => nodes,
-                Map::Forward => forward,
-                Map::Reverse => reverse,
-                Map::Edges => edges,
-            })
-        })
+        roots(self.nodes, self.forward, [reverse, edges], sink)
     }
+    /// As [`Self::finish`], if this sorts in a file, with each index built by `index`. That
+    /// returns its root, and can put its chunks elsewhere.
+    #[cfg(feature = "dense")]
+    pub fn finish_apart(
+        self,
+        sink: &mut impl Sink,
+        mut index: impl FnMut(Derived, &mut Sorted<'s, 'm>) -> Result<Pin, Error>,
+    ) -> Result<Roots, Error> {
+        let Held::File(mut sorted) = self.held else {
+            return Err(Error::Invalid);
+        };
+        sorted.check()?;
+        let indexes = [
+            index(Derived::Incoming, &mut sorted)?,
+            index(Derived::Owners, &mut sorted)?,
+        ];
+        roots(self.nodes, self.forward, indexes, sink)
+    }
+}
+/// Finish the maps of what is declared. Those of the indexes are done.
+fn roots(
+    nodes: MapBuilder,
+    forward: MapBuilder,
+    [reverse, edges]: [Pin; 2],
+    sink: &mut impl Sink,
+) -> Result<Roots, Error> {
+    let nodes = nodes.finish(sink)?;
+    let forward = forward.finish(sink)?;
+    Roots::try_from_fn(|map| {
+        Ok(match map {
+            Map::Nodes => nodes,
+            Map::Forward => forward,
+            Map::Reverse => reverse,
+            Map::Edges => edges,
+        })
+    })
 }
 /// Whether every ascending reference names a declared occurrence.
 pub(super) fn covers(ids: &[Id], references: impl Iterator<Item = Id>) -> bool {

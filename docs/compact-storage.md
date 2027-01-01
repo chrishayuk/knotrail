@@ -25,8 +25,8 @@ repository.compact_dense(&store, &[], 1_000_000)?;
 // A new graph, written in this form while its rows arrive.
 repository.sort_within(64 << 20);
 repository.import_dense("main", source, rows, &[])?;
-// Or use by use, if a row can be too long to hold.
-repository.import_dense_pieces("main", source, pieces, &[])?;
+// Or use by use, if a row can be too long to hold, and with both indexes at once.
+repository.import_dense_pieces("main", source, pieces, &Derived::ALL, &[])?;
 
 // Leave an index out, and have it again.
 repository.drop_index(Derived::Incoming)?;
@@ -73,7 +73,7 @@ These are the bytes of segments and packs. The pages of SQLite add 2 to 6 percen
 
 - **Reading takes more work** than in the usual form, because chunks are put together again. Every object is compared with its digest then, whatever the setting of `Verify`.
 - **Damage takes more with it.** One damaged byte can take a block, which is about five chunks in such a graph, and up to 64 later versions of each. Between two compactions there is no such limit. Damage is always noticed before anything of it is used, and `damaged_blocks` names what is lost. [The format](dense-format.md#damage) has the details. A damaged pack can also stop later commits, which are refused then. Nothing repairs a pack, so keep backups.
-- **An index that was left out takes time to build,** since every use has to be read and sorted.
+- **An index that was left out takes time to build,** since every use has to be read and sorted. An import has sorted them already: with 15 million uses both indexes took 2.5 seconds more there, and 15 afterwards. So name them in `import_dense_pieces` if the graph is to be edited.
 - **Changing a graph can take more memory** than in the usual form, and so can `Verify::Now`, because chunks that were put together again stay in memory. In one program that added to a graph of about 5 million occurrences it was 7.8 GB and not 6.4.
 - **Compacting still loads what it compacts.** Only an import is written while it arrives.
 - **Windows is [not supported](ordered2.md#on-windows),** as for every repository.
