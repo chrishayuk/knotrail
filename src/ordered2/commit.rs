@@ -9,6 +9,8 @@ use super::{
     store::{Objects, Shared, Sink, Stage, Store},
     view::Graph,
 };
+#[cfg(feature = "dense")]
+use super::{dense::changed::Change, store::ByPin};
 use crate::{Error, Pin};
 
 /// A new publication. Persist the segment, then retain the commit pin.
@@ -21,6 +23,9 @@ pub struct Commit {
     /// Objects it needs that are in no parent for certain and not in the segment.
     #[cfg_attr(not(feature = "sqlite"), allow(dead_code))]
     shared: Vec<Shared>,
+    /// New chunks as what differs from older ones.
+    #[cfg(feature = "dense")]
+    changes: ByPin<Change>,
 }
 impl Commit {
     /// Record a finished state and everything staged for it.
@@ -30,16 +35,15 @@ impl Commit {
         roots: &Roots,
         changes: Vec<u8>,
     ) -> Self {
-        let header = Header {
-            parents: parents.to_vec(),
-            state: stage.put(roots.encode()),
-            changes: stage.put(changes),
-        };
-        let pin = stage.put(header.encode());
+        let pin = finish(&mut stage, parents, roots, changes);
+        #[cfg(feature = "dense")]
+        let changes = stage.changes();
         let (segment, shared) = stage.seal();
         Self {
+            #[cfg(feature = "dense")]
+            changes,
             pin,
-            parents: header.parents,
+            parents: parents.to_vec(),
             segment,
             shared,
         }
@@ -56,6 +60,10 @@ impl Commit {
     /// keeps segments without a repository has to keep all that this store held.
     pub fn segment(&self) -> &Segment {
         &self.segment
+    }
+    #[cfg(feature = "dense")]
+    pub(crate) fn changes(&self) -> &ByPin<Change> {
+        &self.changes
     }
     /// Whether the store that prepared this commit had all of it already. That its
     /// root can be read does not say so: a store that reads on use keeps what it
@@ -74,6 +82,20 @@ impl Commit {
         store.admit(self.segment)?;
         Ok(self.pin)
     }
+}
+/// Give a sink what names a finished state. Returns the pin of the commit.
+pub(super) fn finish(
+    sink: &mut impl Sink,
+    parents: &[Pin],
+    roots: &Roots,
+    changes: Vec<u8>,
+) -> Pin {
+    let header = Header {
+        parents: parents.to_vec(),
+        state: sink.put(roots.encode()),
+        changes: sink.put(changes),
+    };
+    sink.put(header.encode())
 }
 /// Prepare a commit whose changes apply to the first parent. With no parents
 /// the changes apply to an empty graph. Nothing is published.

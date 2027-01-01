@@ -87,6 +87,12 @@ impl<'a> Outgoing<'a> {
     pub(crate) fn head(&self) -> [u8; HEAD] {
         head(self.id, self.target, self.weight, self.port)
     }
+    /// Whether it is stored in the same bytes as this declaration would be.
+    pub(crate) fn is(&self, edge: &EdgeDecl) -> bool {
+        head(self.id, self.target, self.weight, self.port)
+            == head(edge.id, edge.target, edge.weight, edge.port)
+            && self.record == edge.body.record()
+    }
     /// Copy into an editable declaration.
     pub fn declaration(&self) -> EdgeDecl {
         EdgeDecl {

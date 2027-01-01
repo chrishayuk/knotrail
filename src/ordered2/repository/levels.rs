@@ -27,7 +27,7 @@ pub(super) const JOINED: usize = 16;
 pub(super) const LARGEST: usize = 16 << 20;
 
 /// Bytes on their way into parts.
-struct Parts<'t> {
+pub(super) struct Parts<'t> {
     tx: &'t Transaction<'t>,
     next: i64,
     waiting: Vec<u8>,
@@ -66,13 +66,16 @@ fn has(tx: &Transaction<'_>, pin: &Pin) -> Result<bool, Failure> {
 }
 /// Add a segment of which only the first bytes are ready. The rest is written by
 /// `fill`.
-fn add(
+pub(super) fn add(
     tx: &Transaction<'_>,
     level: i64,
     head: &[u8],
     length: usize,
     fill: impl FnOnce(&mut Parts<'_>) -> Result<(), Failure>,
 ) -> Result<(), Failure> {
+    #[cfg(feature = "dense")]
+    let (objects, start) = super::changes::measure(head, length)?;
+    #[cfg(not(feature = "dense"))]
     let (objects, start) = segment::measure(head, length)?;
     let pin = pin(&head[..start]);
     if has(tx, &pin)? {
@@ -157,9 +160,35 @@ pub(super) fn settle(
         let mut members: Vec<Held> = all.0.into_iter().filter(is_member).collect();
         // Oldest first, as the objects were made.
         members.reverse();
+        #[cfg(feature = "dense")]
+        if members.iter().any(|held| held.is_changed) {
+            let pins: Vec<Pin> = members.iter().map(|held| held.pin).collect();
+            super::changes::join(tx, files, level + 1, (&pins, exact), made).map_err(as_damage)?;
+            continue;
+        }
         join(tx, files, level + 1, (&mut members, exact), made).map_err(as_damage)?;
     }
     Ok(())
+}
+/// Keep the one of these that has this pin, at another level, and drop the others. Whether
+/// there is one.
+pub(super) fn raise<'h>(
+    tx: &Transaction<'_>,
+    members: impl Iterator<Item = &'h Held> + Clone,
+    all: &Pin,
+    (level, exact): (i64, &Exact),
+) -> Result<bool, Failure> {
+    let Some(kept) = members.clone().find(|held| held.pin == *all) else {
+        return Ok(false);
+    };
+    let sequence = kept.row.map(|row| row.sequence);
+    for held in members.filter(|held| held.pin != *all) {
+        drop_segment(tx, held, exact)?;
+    }
+    // A second line: it was listed in this transaction, and not dropped above.
+    let raised = tx.execute(sql::RAISE_SEGMENT, params![sequence, all, level])?;
+    seal::one_row(raised, Damage::Segments)?;
+    Ok(true)
 }
 /// Every object of these segments goes into the new one, whoever names it. Each
 /// is compared with its digest on the way, so damage is refused and never
@@ -185,14 +214,8 @@ fn join(
         .collect();
     let (head, length) = segment::directory(&sizes);
     // One of them can have all of it already.
-    if let Some(all) = members.iter().find(|held| held.pin == pin(&head)) {
-        let (all, sequence) = (all.pin, all.row.map(|row| row.sequence));
-        for held in members.iter().filter(|held| held.pin != all) {
-            drop_segment(tx, held, exact)?;
-        }
-        // A second line: it was listed in this transaction, and not dropped above.
-        let raised = tx.execute(sql::RAISE_SEGMENT, params![sequence, all, level])?;
-        return seal::one_row(raised, Damage::Segments);
+    if raise(tx, members.iter(), &pin(&head), (level, exact))? {
+        return Ok(());
     }
     let mut padded = |i: usize, entry: &Entry| -> Result<Vec<u8>, Failure> {
         let mut bytes = vec![];

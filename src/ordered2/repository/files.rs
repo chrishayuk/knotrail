@@ -5,7 +5,7 @@ use crate::{
     database::{connect, sibling, JOURNAL},
     ordered2::{
         place::{at, directory, target, with_suffix},
-        segment, Failure,
+        segment, Failure, Store, Verify,
     },
     Error, Pin,
 };
@@ -15,7 +15,7 @@ use std::{
     io::{
         self, BufWriter,
         ErrorKind::{NotFound, PermissionDenied},
-        Read,
+        Read, Seek,
     },
     path::{Path, PathBuf},
     process,
@@ -174,9 +174,25 @@ impl Pack {
     fn measure(written: &Path, pin: Pin, path: PathBuf) -> Result<Self, Failure> {
         let mut file = File::open(written)?;
         let length = file.metadata()?.len();
-        let mut head = [0; segment::HEADER];
-        file.read_exact(&mut head)?;
         let size = usize::try_from(length).map_err(|_| Error::Limit)?;
+        #[cfg(feature = "dense")]
+        let form = super::dense::form(&mut file)?;
+        #[cfg(feature = "dense")]
+        if form != super::dense::Form::Usual {
+            let objects = match form {
+                super::dense::Form::Dense => super::dense::count(&mut file, size)?,
+                _ => super::changes::count(&mut file, size)?,
+            } as u64;
+            return Ok(Self {
+                pin,
+                path,
+                length,
+                objects,
+            });
+        }
+        let mut head = [0; segment::HEADER];
+        file.rewind()?;
+        file.read_exact(&mut head)?;
         let (objects, _) = segment::measure(&head, size)?;
         Ok(Self {
             pin,
@@ -184,6 +200,25 @@ impl Pack {
             length,
             objects: objects as u64,
         })
+    }
+    #[cfg(feature = "dense")]
+    pub(super) fn form(&self) -> Result<super::dense::Form, Failure> {
+        let form = File::open(&self.path).and_then(|mut file| super::dense::form(&mut file));
+        Ok(form.map_err(|e| unread(&e, &self.path))?)
+    }
+    /// Give a store what these bytes of the file hold.
+    pub(super) fn attach_to(
+        &self,
+        store: &mut Store<'_>,
+        bytes: Vec<u8>,
+        verify: Verify,
+    ) -> Result<(), Failure> {
+        #[cfg(feature = "dense")]
+        if bytes.starts_with(crate::ordered2::dense::MAGIC) {
+            return Ok(store.admit(super::dense::expand(&bytes, self)?)?);
+        }
+        self.agrees(&bytes)?;
+        Ok(store.attach(bytes, self.pin, verify)?)
     }
     /// Whether these bytes are as long as the row says and count as many objects.
     pub(super) fn agrees(&self, bytes: &[u8]) -> Result<(), Failure> {

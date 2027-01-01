@@ -73,7 +73,7 @@ fn a_session_that_was_saved_during_a_compaction_is_whole_after_it() {
     let mut session = Session::new(Given, &graph, Options::DEFAULT).unwrap();
     session.observe(&graph, [(1, 5), (2, 6)]).unwrap();
     let mut is_saved = false;
-    let compacted = repo.compact_with(&store, 9, |db| {
+    let compacted = repo.compact_with(&store, (9, false), |db| {
         let roots = tables::named(db)?;
         if !is_saved {
             sessions.save(&mut other, "late", &mut session).unwrap();

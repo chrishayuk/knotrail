@@ -9,10 +9,11 @@ Needs a directory that tests/storage_histories.rs filled:
 
 Each repository there has a file that says what the Rust code read, or that it
 refused. Some are damaged. This changes nothing but the logs of the databases.
-It follows docs/ordered2-format.md and nothing else.
+It follows docs/ordered2-format.md and docs/dense-format.md and nothing else.
 """
 
 import contextlib
+import functools
 import hashlib
 import sqlite3
 import struct
@@ -20,6 +21,7 @@ import sys
 from collections import Counter
 from pathlib import Path
 
+import dense_reader as dense
 import ordered2_reader as reader
 from ordered2_reader import Refused, require
 
@@ -30,7 +32,9 @@ FORMAT = 2
 COMPLETE = 1
 PART = 4032
 # Names of the features that this reader understands.
-KNOWN = {}
+KNOWN = {"dense": 1, "changes": 1, "no-incoming": 1, "no-owners": 1}
+# Those that say which map a repository leaves out.
+WITHOUT = {"no-incoming": "R", "no-owners": "E"}
 # The lists that have a sum. The last one is there with the feature of that name.
 SUMS = {
     "heads": ("knotrail_head", "branch, tip, commits"),
@@ -136,19 +140,43 @@ def in_files(database, copy, tables):
         yield database.with_name(name).read_bytes(), pin, length, objects
 
 
+def has_feature(tables, name):
+    there = tables.execute("SELECT need FROM knotrail_feature WHERE name=?", (name,)).fetchall()
+    return there == [("read",)]
+
+
+def check_pack(tables, data, pin):
+    """A pack can have the dense form, which a segment in the database never has."""
+    if not data.startswith(dense.DENSE_MAGIC):
+        return reader.check_segment(data, pin)
+    require(has_feature(tables, "dense"), "a dense pack without its feature")
+    return dense.check_pack(data, pin)
+
+
 def read_repository(database):
     """Return ({branch: tip}, {pin: (Commit, Graph)}) after a complete check."""
     with contextlib.closing(sqlite3.connect(database)) as tables:
         copy = identity(tables)
         check_parts(tables)
-        objects = {}
-        for source in in_files(database, copy, tables), in_database(tables):
+        objects, changed = {}, []
+        packs = in_files(database, copy, tables), functools.partial(check_pack, tables)
+        segments = in_database(tables), reader.check_segment
+        for source, check in packs, segments:
             for data, pin, length, count in source:
                 require(len(data) == length, "a segment of another length")
-                found = reader.check_segment(data, pin)
-                require(struct.unpack_from("<Q", data, 8) == (count,), "another number of objects")
+                if data.startswith(dense.CHANGED_MAGIC):
+                    require(has_feature(tables, "changes"), "changes without their feature")
+                    digests, bodies = dense.check_changed(data, pin)
+                    require(len(digests) == count, "another number of objects")
+                    changed.append((digests, bodies))
+                    continue
+                found = check(data, pin)
+                require(len(found) == count, "another number of objects")
                 objects.update(found)
+        dense.resolve(changed, objects)
         rows = tables.execute("SELECT branch, tip, commits FROM knotrail_head").fetchall()
+        features = tables.execute("SELECT name FROM knotrail_feature").fetchall()
+    left_out = "".join(WITHOUT.get(name, "") for name, in features)
     heads = {branch: tip for branch, tip, _ in rows}
     graphs, commits = {}, {}
     for _, tip, count in rows:
@@ -156,7 +184,7 @@ def read_repository(database):
         require(len(history) == count, "another number of commits")
         for pin, commit in history.items():
             if pin not in commits:
-                graphs[pin], _ = reader.check_commit(objects, commit, graphs)
+                graphs[pin], _ = reader.check_commit(objects, commit, graphs, left_out)
                 commits[pin] = commit, graphs[pin]
     return heads, commits
 

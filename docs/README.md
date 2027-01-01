@@ -30,6 +30,7 @@ Ordered traversal is supported. The graph engine, incremental computation, persi
 18. [See where the ten goals stand](acceptance.md). For each, its condition, the evidence, what is missing and who works on it.
 19. [See what the format of v0.9 has to achieve](format-0.9-conditions.md). Costs, damage that must be noticed and equivalence with v0.8.0, written before its design was read.
 20. [See how other programs will qualify the engine](consumer-qualification.md). Three programs, what each has to show, and where they stand.
+21. [Read the bytes of the dense form](dense-format.md). An experiment behind the feature `dense`: packs that take less room, with every identity unchanged.
 
 ## Design rules
 

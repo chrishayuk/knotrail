@@ -54,7 +54,7 @@ impl Segment {
         self.pin
     }
     /// Whether it holds no object.
-    #[cfg(feature = "compute")]
+    #[cfg(any(feature = "compute", feature = "dense"))]
     pub(crate) fn is_empty(&self) -> bool {
         self.bytes.len() == HEADER
     }
@@ -67,6 +67,13 @@ impl Segment {
     }
     pub(crate) fn into_bytes(self) -> Vec<u8> {
         self.bytes
+    }
+    /// Its objects in the order in which they lie there.
+    #[cfg(feature = "dense")]
+    pub(crate) fn objects(&self) -> Result<impl Iterator<Item = (Pin, &[u8])>, Error> {
+        let mut all = open(&self.bytes, self.pin, Verify::OnRead)?;
+        all.sort_unstable_by_key(|e| e.offset);
+        Ok(all.into_iter().map(|e| (e.pin, e.body(&self.bytes))))
     }
     /// Lay out objects in the given order.
     pub(crate) fn seal(objects: Vec<(Pin, Vec<u8>)>) -> Self {

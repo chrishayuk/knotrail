@@ -529,19 +529,21 @@ def history(objects, tip):
     return done
 
 
-def read_state(objects, pin):
+def read_state(objects, pin, left_out=""):
     roots = fetch(objects, pin, STATE)
-    # R and E could be computed, but their chunks have to be there too.
-    entries = [read_map(objects, root, letter) for letter, root in zip(MAP_LETTERS, roots)]
+    # R and E could be computed, but their chunks have to be there too, unless the
+    # repository says that it leaves them out.
+    there = [(letter, root) for letter, root in zip(MAP_LETTERS, roots) if letter not in left_out]
+    entries = [read_map(objects, root, letter) for letter, root in there]
     graph = make_graph(*entries[:2])
     check_graph(graph)
     require_roots(graph, roots, "built from N and F")
     return graph, roots
 
 
-def check_commit(objects, commit, graphs):
+def check_commit(objects, commit, graphs, left_out=""):
     """Return the graph of a commit and its edits, or None for an import."""
-    graph, roots = read_state(objects, commit.state)
+    graph, roots = read_state(objects, commit.state, left_out)
     changes = fetch(objects, commit.changes, EDITS, IMPORT)
     if decode_object(objects[commit.changes])[0] == IMPORT:
         require(not commit.parents, "import has a parent")

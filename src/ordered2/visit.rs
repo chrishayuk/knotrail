@@ -128,6 +128,20 @@ impl<'s> Leaves<'s> {
     }
 }
 impl Graph<'_> {
+    /// Every use in stored order, without the occurrences. As [`Self::visit`], this keeps
+    /// nothing.
+    #[cfg(feature = "dense")]
+    pub(crate) fn visit_uses(
+        &self,
+        mut each: impl FnMut(Outgoing<'_>) -> Result<(), Error>,
+    ) -> Result<(), Error> {
+        let all = (slot_key(0, 0), slot_key(Id::MAX, usize::MAX));
+        let mut uses = Leaves::new(self, Map::Forward, all)?;
+        while let Some((key, value)) = uses.next()? {
+            each(Outgoing::decode(key, uses.value(value))?)?;
+        }
+        Ok(())
+    }
     /// Visit every occurrence whose identity is in a range, in ascending order, and after
     /// each its uses in slot order. An error of the callback ends it.
     ///
@@ -136,7 +150,8 @@ impl Graph<'_> {
     /// segments, 48 bytes for each object. [`Store::hold_at_most`] limits these too, and then
     /// the memory does not grow with the graph, but more is read. It reads each chunk once,
     /// where a [`Graph::get`] for every identity searches from the root each time. Ranges that
-    /// do not overlap can be visited on several threads, but reads from a repository take turns.
+    /// do not overlap can be visited on several threads. A store reads
+    /// from its repository on eight of them at once at most.
     ///
     /// Every object is compared with its digest according to the policy of its segment. If
     /// one is damaged or cannot be read, the visit ends there with the error that a single

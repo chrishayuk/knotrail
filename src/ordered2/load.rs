@@ -4,8 +4,8 @@ use super::{
     commit::Commit,
     edge::EdgeDecl,
     record::Body,
-    schema::{node_key, slot_key},
-    store::{Stage, Store},
+    schema::{node_key, slot_key, Roots},
+    store::{Sink, Stage, Store},
     wire::{Kind, Reader, Writer},
 };
 use crate::{Error, Id, Pin};
@@ -23,18 +23,33 @@ pub fn load(
     source: Pin,
     rows: impl IntoIterator<Item = Result<Declared, Error>>,
 ) -> Result<Commit, Error> {
-    let (mut stage, mut graph) = (Stage::new(store), Assembler::new());
+    let mut stage = Stage::new(store);
+    let (roots, changes) = give(&mut stage, source, rows)?;
+    Ok(Commit::seal(stage, &[], &roots, changes))
+}
+/// Give every object of such a graph to a sink, children first. What is left are its roots
+/// and the import record. If the sink fails, this ends early with [`Error::Incomplete`],
+/// and the sink knows why.
+pub(super) fn give(
+    sink: &mut impl Sink,
+    source: Pin,
+    rows: impl IntoIterator<Item = Result<Declared, Error>>,
+) -> Result<(Roots, Vec<u8>), Error> {
+    let mut graph = Assembler::new();
     for row in rows {
         let (id, body, uses) = row?;
-        graph.node(&mut stage, node_key(id), body.as_bytes())?;
+        graph.node(sink, node_key(id), body.as_bytes())?;
         for (slot, edge) in uses.iter().enumerate() {
-            graph.edge(&mut stage, slot_key(id, slot), &edge.encode()?)?;
+            graph.edge(sink, slot_key(id, slot), &edge.encode()?)?;
+        }
+        if sink.has_failed() {
+            return Err(Error::Incomplete);
         }
     }
-    let roots = graph.finish(&mut stage)?;
+    let roots = graph.finish(sink)?;
     let mut changes = Writer::object(Kind::Import);
     changes.raw(&source);
-    Ok(Commit::seal(stage, &[], &roots, changes.finish()))
+    Ok((roots, changes.finish()))
 }
 /// The source named by an import record.
 pub(crate) fn source(changes: &[u8]) -> Result<Pin, Error> {

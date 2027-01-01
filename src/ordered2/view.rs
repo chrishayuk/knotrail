@@ -120,7 +120,8 @@ pub struct Graph<'a> {
 }
 impl<'a> Maps<'a> for Graph<'a> {
     fn find(&self, map: Map, key: &Key) -> Result<Option<&'a [u8]>, Error> {
-        tree::get(self.store, map.shape(), &self.roots[map], key)
+        let found = tree::get(self.store, map.shape(), &self.roots[map], key);
+        self.store.explain(map, found)
     }
     fn walk(
         &self,
@@ -128,7 +129,8 @@ impl<'a> Maps<'a> for Graph<'a> {
         from: &Key,
         each: impl FnMut(Key, &'a [u8]) -> Result<bool, Error>,
     ) -> Result<(), Error> {
-        tree::scan(self.store, map.shape(), &self.roots[map], from, each)
+        let done = tree::scan(self.store, map.shape(), &self.roots[map], from, each);
+        self.store.explain(map, done)
     }
 }
 /// Which version it is. Read the content with its methods.
@@ -316,7 +318,6 @@ impl<'a> Graph<'a> {
 /// Making this reads nothing. It keeps the chunks that reads open, so many
 /// reads near each other cost little and a single one costs what it always did.
 pub(crate) struct Lookups<'a> {
-    #[cfg(feature = "compute")]
     graph: Graph<'a>,
     maps: [Opened<'a, Store<'a>>; Map::ALL.len()],
 }
@@ -325,7 +326,6 @@ impl<'a> Lookups<'a> {
         let open = |map: Map| Opened::new(graph.store, map.shape(), graph.roots[map]);
         Self {
             maps: Map::ALL.map(open),
-            #[cfg(feature = "compute")]
             graph,
         }
     }
@@ -336,7 +336,8 @@ impl<'a> Lookups<'a> {
 }
 impl<'a> Maps<'a> for Lookups<'a> {
     fn find(&self, map: Map, key: &Key) -> Result<Option<&'a [u8]>, Error> {
-        self.maps[map as usize].get(key)
+        let found = self.maps[map as usize].get(key);
+        self.graph.store.explain(map, found)
     }
     fn walk(
         &self,
@@ -344,7 +345,8 @@ impl<'a> Maps<'a> for Lookups<'a> {
         from: &Key,
         each: impl FnMut(Key, &'a [u8]) -> Result<bool, Error>,
     ) -> Result<(), Error> {
-        self.maps[map as usize].scan(from, each)
+        let done = self.maps[map as usize].scan(from, each);
+        self.graph.store.explain(map, done)
     }
 }
 /// Repeated row access to one pinned graph. Results equal [`Graph::row`].
