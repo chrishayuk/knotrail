@@ -266,10 +266,7 @@ impl Repository {
             let mut sink = Straight::new(DenseWriter::new(out)?);
             let mut uses = Sorted::new(&mut spill);
             let walked = g.visit_uses(|u| uses.push((u.target, u.owner, u.id)));
-            let root = walked.and_then(|()| match derived {
-                Derived::Incoming => uses.incoming(&mut sink),
-                Derived::Owners => uses.owners(&mut sink),
-            });
+            let root = walked.and_then(|()| uses.build(derived, &mut sink));
             let writer = sink.finish()?;
             spill.finish()?;
             (root? == g.roots()[derived.map()])

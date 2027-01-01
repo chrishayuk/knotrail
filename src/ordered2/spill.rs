@@ -6,7 +6,7 @@
 //! that a disk that returns something else ends the work and gives no wrong index.
 use super::{
     assemble::{self, covers, Use},
-    schema::{edge_key, use_key, Map},
+    schema::{edge_key, use_key, Derived, Map},
     store::Sink,
     tree::MapBuilder,
 };
@@ -258,8 +258,15 @@ impl<'s, 'm> Sorted<'s, 'm> {
         }
         Ok(())
     }
+    /// Build one of the indexes.
+    pub fn build(&mut self, derived: Derived, sink: &mut impl Sink) -> Result<Pin, Error> {
+        match derived {
+            Derived::Incoming => self.incoming(sink),
+            Derived::Owners => self.owners(sink),
+        }
+    }
     /// Build the index of who uses an occurrence, as [`super::assemble::incoming`].
-    pub fn incoming(&mut self, sink: &mut impl Sink) -> Result<Pin, Error> {
+    fn incoming(&mut self, sink: &mut impl Sink) -> Result<Pin, Error> {
         let mut out = MapBuilder::rising(Map::Reverse.shape());
         if self.targets.is_empty() {
             return assemble::incoming(&mut self.held, out, sink);
@@ -273,7 +280,7 @@ impl<'s, 'm> Sorted<'s, 'm> {
         out.finish(sink)
     }
     /// Build the index of which occurrence has a use, as [`super::assemble::owners`].
-    pub fn owners(&mut self, sink: &mut impl Sink) -> Result<Pin, Error> {
+    fn owners(&mut self, sink: &mut impl Sink) -> Result<Pin, Error> {
         let mut out = MapBuilder::rising(Map::Edges.shape());
         if self.edges.is_empty() {
             return assemble::owners(&mut self.held, out, sink);

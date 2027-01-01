@@ -367,7 +367,7 @@ fn an_import_is_what_a_load_of_the_same_rows_gives() {
     let other = Dir::new("pieces");
     let mut pieces = Repository::create(&other.file(), Durability::System).unwrap();
     pieces.sort_within(0);
-    let made = pieces.import_dense_pieces(MAIN, source, one_by_one, &[]);
+    let made = pieces.import_dense_pieces(MAIN, source, one_by_one, &[], &[]);
     assert_eq!(made.unwrap(), tip);
     assert_eq!(dense_pack(&pieces).pin, direct.pin);
     // The smallest graph there is.
@@ -407,11 +407,11 @@ fn an_import_that_fails_leaves_nothing() {
         .find(|d| !d.2.is_empty())
         .unwrap();
     let no_owner = [Ok(Piece::Use(uses.remove(0)))];
-    let refused = repo.import_dense_pieces(MAIN, source, no_owner, &[]);
+    let refused = repo.import_dense_pieces(MAIN, source, no_owner, &[], &[]);
     assert!(matches!(refused, Err(Failure::Graph(Error::Invalid))));
     let (id, body, _) = declared(1).unwrap();
     let cut = [Ok(Piece::Node(id, body)), Err(Error::Unsupported)];
-    let refused = repo.import_dense_pieces(MAIN, source, cut, &[]);
+    let refused = repo.import_dense_pieces(MAIN, source, cut, &[], &[]);
     assert!(matches!(refused, Err(Failure::Graph(Error::Unsupported))));
     let stopped = (1..=last).map(|id| match id {
         LAST => Err(Error::Unsupported),
@@ -664,4 +664,101 @@ fn an_import_and_its_indexes_are_the_same_if_a_file_sorts_them() {
         assert!(is_tidy(&repo));
     }
     assert_eq!(packs[0], packs[1]);
+}
+
+/// Written along with the graph, an index is the pack that `build_index` would write.
+#[test]
+fn an_import_can_write_its_indexes_at_once() {
+    let source = pin(b"source");
+    let pieces = || {
+        (1..=NODES).flat_map(|id| {
+            let (id, body, uses) = declared(id).unwrap();
+            let uses = uses.into_iter().map(Piece::Use);
+            std::iter::once(Piece::Node(id, body)).chain(uses).map(Ok)
+        })
+    };
+    let pins = |repo: &Repository| {
+        let mut pins: Vec<Pin> = repo.packs().unwrap().iter().map(|p| p.pin).collect();
+        pins.sort_unstable();
+        pins
+    };
+    let [incoming, owners] = Derived::ALL;
+    for (n, with) in [vec![], vec![incoming], vec![owners], vec![owners, incoming]]
+        .into_iter()
+        .enumerate()
+    {
+        let (one, two) = (Dir::new("at-once"), Dir::new("after"));
+        let mut repo = Repository::create(&one.file(), Durability::System).unwrap();
+        // With a file and without.
+        repo.sort_within(if n % 2 == 0 { 0 } else { 64 << 20 });
+        let tip = repo.import_dense_pieces(MAIN, source, pieces(), &with, &[]);
+        let tip = tip.unwrap();
+        let mut after = Repository::create(&two.file(), Durability::System).unwrap();
+        let rows = (1..=NODES).map(declared);
+        assert_eq!(after.import_dense(MAIN, source, rows, &[]).unwrap(), tip);
+        for derived in &with {
+            after.build_index(*derived, LIMIT).unwrap();
+        }
+        assert_eq!(pins(&repo), pins(&after));
+        assert_eq!(repo.without().unwrap(), after.without().unwrap());
+        assert_eq!(repo.without().unwrap().len(), 2 - with.len());
+        assert!(is_tidy(&repo) && repo.damaged_blocks().unwrap().is_empty());
+        if with.len() < 2 {
+            continue;
+        }
+        // It can be edited at once, and an index can go and come back.
+        let store = repo.load(Verify::Now).unwrap();
+        audit(&store, tip).unwrap();
+        let next = commit(&store, &[tip], &[Edit::SetRow(9, vec![])]).unwrap();
+        repo.publish(MAIN, &next, &[]).unwrap();
+        for derived in Derived::ALL {
+            assert!(!repo.drop_index(derived).unwrap().is_empty());
+            repo.build_index(derived, LIMIT).unwrap();
+        }
+        let store = repo.load(Verify::Now).unwrap();
+        verify_history(&store, next.pin(), LIMIT).unwrap();
+    }
+}
+/// The second index can find a mistake after the first has its file.
+#[test]
+fn an_import_with_indexes_that_fails_leaves_nothing() {
+    let dir = Dir::new("indexes-refused");
+    let mut repo = Repository::create(&dir.file(), Durability::System).unwrap();
+    let source = pin(b"source");
+    let edge = |id, target| {
+        Piece::Use(EdgeDecl {
+            id,
+            target,
+            port: 0,
+            weight: 1.0,
+            body: declared(1).unwrap().1,
+        })
+    };
+    let start = |id| Piece::Node(id, declared(id).unwrap().1);
+    for within in [0, 64 << 20] {
+        repo.sort_within(within);
+        // An identity that two uses have, and a target that is not there.
+        for (second, target) in [(7, 1), (8, 3)] {
+            let wrong = [start(1), edge(7, 2), start(2), edge(second, target)];
+            let wrong = wrong.map(Ok);
+            let refused = repo.import_dense_pieces(MAIN, source, wrong, &Derived::ALL, &[]);
+            assert!(matches!(refused, Err(Failure::Graph(Error::Invalid))));
+            assert!(is_tidy(&repo) && repo.packs().unwrap().is_empty());
+            assert!(!has_feature(&dir.file()) && repo.branches().unwrap().is_empty());
+        }
+    }
+    // An index that older graphs here lack stays out.
+    let small = || [start(1), edge(7, 2), start(2)].map(Ok);
+    repo.import_dense_pieces("none", source, small(), &[Derived::Owners], &[])
+        .unwrap();
+    assert_eq!(repo.without().unwrap(), [Derived::Incoming]);
+    repo.import_dense_pieces(MAIN, pin(b"other"), small(), &Derived::ALL, &[])
+        .unwrap();
+    assert_eq!(repo.without().unwrap(), [Derived::Incoming]);
+    assert!(is_tidy(&repo));
+    repo.build_index(Derived::Incoming, LIMIT).unwrap();
+    let store = repo.load(Verify::Now).unwrap();
+    for (_, tip) in repo.branches().unwrap() {
+        audit(&store, tip).unwrap();
+    }
 }

@@ -59,6 +59,21 @@ pub(super) fn give(
     source: Pin,
     pieces: impl IntoIterator<Item = Result<Piece, Error>>,
 ) -> Result<(Roots, Vec<u8>), Error> {
+    feed(&mut graph, sink, pieces)?;
+    Ok((graph.finish(sink)?, import(source)))
+}
+/// The record of a graph that came from this source.
+pub(super) fn import(source: Pin) -> Vec<u8> {
+    let mut changes = Writer::object(Kind::Import);
+    changes.raw(&source);
+    changes.finish()
+}
+/// Add all pieces to a graph that is being built.
+pub(super) fn feed(
+    graph: &mut Assembler<'_, '_>,
+    sink: &mut impl Sink,
+    pieces: impl IntoIterator<Item = Result<Piece, Error>>,
+) -> Result<(), Error> {
     // The occurrence that came last, and how many of its uses did.
     let mut row = None;
     for piece in pieces {
@@ -77,10 +92,7 @@ pub(super) fn give(
             return Err(Error::Incomplete);
         }
     }
-    let roots = graph.finish(sink)?;
-    let mut changes = Writer::object(Kind::Import);
-    changes.raw(&source);
-    Ok((roots, changes.finish()))
+    Ok(())
 }
 /// The source named by an import record.
 pub(crate) fn source(changes: &[u8]) -> Result<Pin, Error> {
