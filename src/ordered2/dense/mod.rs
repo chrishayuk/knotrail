@@ -37,6 +37,7 @@ mod delta;
 mod forged;
 #[cfg(feature = "dense")]
 pub mod lab;
+mod names;
 mod reader;
 mod record;
 #[cfg(test)]

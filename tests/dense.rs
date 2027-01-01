@@ -358,6 +358,18 @@ fn an_import_is_what_a_load_of_the_same_rows_gives() {
     repo.publish(MAIN, &next, &[]).unwrap();
     let store = repo.load(Verify::Now).unwrap();
     verify_history(&store, next.pin(), LIMIT).unwrap();
+    // Piece by piece it is the same commit, and the same pack.
+    let one_by_one = (1..=NODES).flat_map(|id| {
+        let (id, body, uses) = declared(id).unwrap();
+        let uses = uses.into_iter().map(Piece::Use);
+        std::iter::once(Piece::Node(id, body)).chain(uses).map(Ok)
+    });
+    let other = Dir::new("pieces");
+    let mut pieces = Repository::create(&other.file(), Durability::System).unwrap();
+    pieces.sort_within(0);
+    let made = pieces.import_dense_pieces(MAIN, source, one_by_one, &[]);
+    assert_eq!(made.unwrap(), tip);
+    assert_eq!(dense_pack(&pieces).pin, direct.pin);
     // The smallest graph there is.
     let none = repo.import_dense("none", source, [], &[]).unwrap();
     assert_eq!(none, load(&empty, source, []).unwrap().pin());
@@ -390,6 +402,17 @@ fn an_import_that_fails_leaves_nothing() {
     let twice = [declared(1), declared(1)];
     let refused = repo.import_dense(MAIN, source, twice, &[]);
     assert!(matches!(refused, Err(Failure::Graph(Error::Invalid))));
+    let (_, _, mut uses) = (1..=last)
+        .map(|id| declared(id).unwrap())
+        .find(|d| !d.2.is_empty())
+        .unwrap();
+    let no_owner = [Ok(Piece::Use(uses.remove(0)))];
+    let refused = repo.import_dense_pieces(MAIN, source, no_owner, &[]);
+    assert!(matches!(refused, Err(Failure::Graph(Error::Invalid))));
+    let (id, body, _) = declared(1).unwrap();
+    let cut = [Ok(Piece::Node(id, body)), Err(Error::Unsupported)];
+    let refused = repo.import_dense_pieces(MAIN, source, cut, &[]);
+    assert!(matches!(refused, Err(Failure::Graph(Error::Unsupported))));
     let stopped = (1..=last).map(|id| match id {
         LAST => Err(Error::Unsupported),
         _ => declared(id),

@@ -270,7 +270,7 @@ pub(super) fn apply(old: &[u8], change: &[u8], named: Named<'_>) -> Result<Vec<u
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{ordered2::store::ByPin, pin};
+    use crate::{ordered2::dense::names::Names, pin};
     use std::collections::BTreeMap;
 
     struct Random(u64);
@@ -321,7 +321,8 @@ mod tests {
     fn a_chunk_is_made_again_from_any_other() {
         let r = &mut Random(11);
         let pins: Vec<Pin> = (0..200u64).map(|n| pin(&n.to_le_bytes())).collect();
-        let numbers: ByPin<u32> = (0..).zip(&pins).map(|(n, pin)| (*pin, n)).collect();
+        let mut numbers = Names::default();
+        assert!(pins.iter().all(|pin| numbers.push(*pin)));
         let named = |n: usize| pins.get(n).copied();
         for round in 0..3_000 {
             let map = Map::ALL[round % Map::ALL.len()];
@@ -362,7 +363,7 @@ mod tests {
     #[test]
     fn chunks_of_different_maps_or_levels_have_no_change_between_them() {
         let content = Content::from([(Key::default(), vec![])]);
-        let numbers = ByPin::<u32>::default();
+        let numbers = Names::default();
         let leaf = chunk(&content, Map::Nodes, 0);
         let other = chunk(&content, Map::Forward, 0);
         assert_eq!(between(&leaf, &other, &numbers), None);

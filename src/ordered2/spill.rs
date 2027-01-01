@@ -260,13 +260,13 @@ impl<'s, 'm> Sorted<'s, 'm> {
     }
     /// Build the index of who uses an occurrence, as [`super::assemble::incoming`].
     pub fn incoming(&mut self, sink: &mut impl Sink) -> Result<Pin, Error> {
+        let mut out = MapBuilder::rising(Map::Reverse.shape());
         if self.targets.is_empty() {
-            return assemble::incoming(&mut self.held, sink);
+            return assemble::incoming(&mut self.held, out, sink);
         }
         self.put_uses()?;
         self.held = vec![];
         let mut uses = Merged::<3>::new(&self.targets, self.spill)?;
-        let mut out = MapBuilder::new(Map::Reverse.shape());
         while let Some([target, owner, edge]) = uses.next(self.spill)? {
             out.push(sink, use_key(target, owner, edge), &[])?;
         }
@@ -274,13 +274,13 @@ impl<'s, 'm> Sorted<'s, 'm> {
     }
     /// Build the index of which occurrence has a use, as [`super::assemble::owners`].
     pub fn owners(&mut self, sink: &mut impl Sink) -> Result<Pin, Error> {
+        let mut out = MapBuilder::rising(Map::Edges.shape());
         if self.edges.is_empty() {
-            return assemble::owners(&mut self.held, sink);
+            return assemble::owners(&mut self.held, out, sink);
         }
         self.put_uses()?;
         self.held = vec![];
         let mut uses = Merged::<2>::new(&self.edges, self.spill)?;
-        let mut out = MapBuilder::new(Map::Edges.shape());
         while let Some([edge, owner]) = uses.next(self.spill)? {
             // As there, a repeated edge ID fails here.
             out.push(sink, edge_key(edge), &owner.to_le_bytes())?;
@@ -293,7 +293,11 @@ impl<'s, 'm> Sorted<'s, 'm> {
 mod tests {
     use super::*;
     use crate::{
-        ordered2::{assemble::Assembler, load::give, Body, Declared, EdgeDecl},
+        ordered2::{
+            assemble::Assembler,
+            load::{give, pieces},
+            Body, Declared, EdgeDecl,
+        },
         pin,
     };
     use std::{
@@ -337,27 +341,48 @@ mod tests {
     type Made = (Result<Pin, Error>, Vec<Pin>);
     fn made(graph: Assembler<'_, '_>, rows: impl Iterator<Item = Result<Declared, Error>>) -> Made {
         let mut names = Names::default();
-        let roots = give(graph, &mut names, pin(b"source"), rows);
+        let roots = give(graph, &mut names, pin(b"source"), pieces(rows));
         (roots.map(|(roots, _)| pin(&roots.encode())), names.0)
     }
     /// With every limit the same objects come in the same order.
     #[test]
     fn a_graph_is_the_same_however_little_memory_sorts_it() {
-        let whole = made(Assembler::new(), (1..=NODES).map(row));
-        assert!(whole.0.is_ok());
-        for most in [700, 9_999, 60_000, 60_001, 1 << 20] {
-            let mut spill = Spill::new(0, nameless);
-            spill.most = most;
-            let sorted = made(Assembler::within(&mut spill), (1..=NODES).map(row));
-            assert!(spill.file.is_some(), "{most}");
-            spill.finish().unwrap();
-            assert!(sorted == whole, "{most}");
-        }
-        // Few enough for memory: no file at all.
-        let few = || (1..=1000).map(|id| row(id).map(|(id, body, _)| (id, body, vec![])));
-        let mut spill = Spill::new(0, || panic!("no file is needed"));
-        let sorted = made(Assembler::within(&mut spill), few());
-        assert!(sorted == made(Assembler::new(), few()));
+        // The first rows, without the uses whose target is not among them.
+        let given = |rows: u64| {
+            (1..=rows).map(move |id| {
+                row(id).map(|(id, body, mut uses)| {
+                    uses.retain(|u| u.target <= rows);
+                    (id, body, uses)
+                })
+            })
+        };
+        // The chunks are those of a graph that is built in memory, in an order of their own.
+        let in_memory = |rows: u64| {
+            let (root, mut pins) = made(Assembler::new(), given(rows));
+            pins.sort_unstable();
+            (root, pins)
+        };
+        let same = |rows: u64, limits: &[usize], with_file: fn(usize) -> bool| {
+            let mut first: Option<Made> = None;
+            for &most in limits {
+                let mut spill = Spill::new(0, nameless);
+                spill.most = most;
+                let sorted = made(Assembler::within(&mut spill), given(rows));
+                assert_eq!(spill.file.is_some(), with_file(most), "{most}");
+                spill.finish().unwrap();
+                assert!(sorted.0.is_ok());
+                assert!(
+                    first.get_or_insert_with(|| sorted.clone()) == &sorted,
+                    "{most}"
+                );
+            }
+            let (root, mut pins) = first.unwrap();
+            pins.sort_unstable();
+            assert!((root, pins) == in_memory(rows));
+        };
+        same(NODES, &[700, 9_999, 60_000, 60_001, 1 << 20], |_| true);
+        // Few enough for memory: no file at all, unless the limit is low.
+        same(20_000, &[700, 9_999, 1 << 20], |most| most < 1 << 20);
     }
     #[test]
     fn what_is_wrong_is_refused_with_little_memory_too() {

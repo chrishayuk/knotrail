@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Added
+
+- **`Repository::import_dense_pieces` takes a new graph use by use** (feature `dense`). `import_dense` needs every row as a whole, so one row with millions of uses sets how much memory the import takes. The commit is the same, and both calls write the same pack.
+
+### Changed
+
+- **`import_dense` and `build_index` hold less in memory.** The upper levels of each map are written along with the lower ones, and the digest of an object is kept once. With a graph of 40 million occurrences and 121 million uses, given use by use, the process took at most 408 MB and not 2.1 GB. Identities are the same, and v0.11.0 reads the new packs. **A pack is not byte for byte the one that v0.11.0 writes from the same rows:** its chunks are in another order, and it was 0.2 percent larger.
+
 ### Fixed
 
 - **A repository can be created again after a loss of power that left only the journal of its file.** `create` refused that name until somebody removed the journal, although no page was in it. A journal that holds a page is still refused. If the file itself is left without its beginning, nobody can tell whose it is. It stays refused, and the message now says that the file and its journal can be deleted. Nothing that was acknowledged was ever lost by this.

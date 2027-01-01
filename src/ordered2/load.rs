@@ -9,9 +9,32 @@ use super::{
     wire::{Kind, Reader, Writer},
 };
 use crate::{Error, Id, Pin};
+use std::iter::once;
 
 /// One occurrence with its complete ordered row, ready to store.
 pub type Declared = (Id, Body, Vec<EdgeDecl>);
+
+/// A part of a complete graph that is given piece by piece, so that no row has to be in
+/// memory as a whole.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Piece {
+    /// The next occurrence. IDs ascend.
+    Node(Id, Body),
+    /// The next use of the occurrence that came last, in the order of its row.
+    Use(EdgeDecl),
+}
+/// The pieces of complete rows.
+pub(super) fn pieces(
+    rows: impl IntoIterator<Item = Result<Declared, Error>>,
+) -> impl Iterator<Item = Result<Piece, Error>> {
+    rows.into_iter().flat_map(|row| {
+        let (first, uses) = match row {
+            Ok((id, body, uses)) => (Ok(Piece::Node(id, body)), uses),
+            Err(e) => (Err(e), vec![]),
+        };
+        once(first).chain(uses.into_iter().map(|edge| Ok(Piece::Use(edge))))
+    })
+}
 
 /// Build a parentless commit from a complete graph in ascending ID order.
 ///
@@ -24,7 +47,7 @@ pub fn load(
     rows: impl IntoIterator<Item = Result<Declared, Error>>,
 ) -> Result<Commit, Error> {
     let mut stage = Stage::new(store);
-    let (roots, changes) = give(Assembler::new(), &mut stage, source, rows)?;
+    let (roots, changes) = give(Assembler::new(), &mut stage, source, pieces(rows))?;
     Ok(Commit::seal(stage, &[], &roots, changes))
 }
 /// Give every object of such a graph to a sink, children first. What is left are its roots
@@ -34,13 +57,21 @@ pub(super) fn give(
     mut graph: Assembler<'_, '_>,
     sink: &mut impl Sink,
     source: Pin,
-    rows: impl IntoIterator<Item = Result<Declared, Error>>,
+    pieces: impl IntoIterator<Item = Result<Piece, Error>>,
 ) -> Result<(Roots, Vec<u8>), Error> {
-    for row in rows {
-        let (id, body, uses) = row?;
-        graph.node(sink, node_key(id), body.as_bytes())?;
-        for (slot, edge) in uses.iter().enumerate() {
-            graph.edge(sink, slot_key(id, slot), &edge.encode()?)?;
+    // The occurrence that came last, and how many of its uses did.
+    let mut row = None;
+    for piece in pieces {
+        match piece? {
+            Piece::Node(id, body) => {
+                graph.node(sink, node_key(id), body.as_bytes())?;
+                row = Some((id, 0));
+            }
+            Piece::Use(edge) => {
+                let (id, slot) = row.as_mut().ok_or(Error::Invalid)?;
+                graph.edge(sink, slot_key(*id, *slot), &edge.encode()?)?;
+                *slot += 1;
+            }
         }
         if sink.has_failed() {
             return Err(Error::Incomplete);
