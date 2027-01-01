@@ -33,6 +33,10 @@ name = "branches"
 required-features = ["ordered2", "sqlite"]
 
 [[example]]
+name = "long_row"
+required-features = ["ordered2"]
+
+[[example]]
 name = "scale"
 required-features = ["ordered2", "sqlite"]
 

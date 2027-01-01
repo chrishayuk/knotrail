@@ -117,7 +117,18 @@ impl<'g, 'a> Draft<'g, 'a> {
             if !row.after.is_empty() {
                 self.require(owner)?;
             }
+            // What the row had already belongs to it, and its targets were there.
+            let had: BTreeMap<Id, Id> = row.before.iter().map(|u| (u.id, u.target)).collect();
             for edge in &row.after {
+                if had.get(&edge.id) == Some(&edge.target) {
+                    if !ids.insert(edge.id) {
+                        return Err(Error::Invalid);
+                    }
+                    if matches!(self.nodes.get(&edge.target), Some(None)) {
+                        return Err(Error::Missing);
+                    }
+                    continue;
+                }
                 let elsewhere = self.base.owner(edge.id)?.is_some_and(|o| o != owner);
                 if elsewhere || !ids.insert(edge.id) {
                     return Err(Error::Invalid);
@@ -145,9 +156,20 @@ impl<'g, 'a> Draft<'g, 'a> {
         for (id, body) in self.nodes {
             nodes.insert(node_key(id), body.map(|b| b.as_bytes().to_vec()));
         }
-        // Clear every old entry first. A later insertion of the same key wins.
+        // Clear every old entry first. A later insertion of the same key wins. A use that
+        // is as it was and where it was takes no part in this, so a change in a long row
+        // costs no search for each of the others.
+        let is_same = |row: &Touched<'_>, slot: usize| {
+            let (before, after) = (row.before.get(slot), row.after.get(slot));
+            before
+                .zip(after)
+                .is_some_and(|(before, after)| before.is(after))
+        };
         for (&owner, row) in &self.rows {
-            for u in &row.before {
+            for (slot, u) in row.before.iter().enumerate() {
+                if is_same(row, slot) {
+                    continue;
+                }
                 forward.insert(slot_key(owner, u.slot), None);
                 reverse.insert(use_key(u.target, owner, u.id), None);
                 edges.insert(edge_key(u.id), None);
@@ -155,6 +177,9 @@ impl<'g, 'a> Draft<'g, 'a> {
         }
         for (&owner, row) in &self.rows {
             for (slot, edge) in row.after.iter().enumerate() {
+                if is_same(row, slot) {
+                    continue;
+                }
                 forward.insert(slot_key(owner, slot), Some(edge.encode()?));
                 reverse.insert(use_key(edge.target, owner, edge.id), Some(vec![]));
                 edges.insert(edge_key(edge.id), Some(owner.to_le_bytes().to_vec()));
