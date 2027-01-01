@@ -262,7 +262,8 @@ impl<'g, 'a, 'e> Draft<'g, 'a, 'e> {
             if !row.after.is_empty() {
                 self.require(owner)?;
             }
-            // What the row had already belongs to it, and its targets were there.
+            // What the row had already belongs to it, and its targets were there. That is so in
+            // every graph that passes an audit, and this does not ask the indexes again.
             let had: BTreeMap<Id, Id> = row.before.iter().map(|u| (u.id, u.target)).collect();
             for edge in &row.after {
                 if had.get(&edge.id) == Some(&edge.target) {

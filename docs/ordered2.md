@@ -409,7 +409,9 @@ cargo run --release --locked --features ordered2 --example long_row -- 1000000
 | 64 | 306 to 866 | 62 to 141 |
 | 1,000,000 | 2,710,000 to 9,170,000 | 245,000 to 449,000 |
 
-The least and the most of two runs on a busy machine, each the median of five rounds. The short rows were changed 2,000 to a commit. Identities and refusals are the same.
+The least and the most of two runs on a busy machine, each the median of five rounds. The short rows were changed 2,000 to a commit. Identities and refusals are the same for every graph that passes `audit`.
+
+**An edit does not check the uses that it leaves alone.** Up to v0.10.3 it looked each of them up in the indexes, so an edit could come upon damage there, or write a missing index entry again. Now `audit`, or a read of that entry, finds it. A store that was loaded with `Verify::OnRead` can therefore accept an edit beside a damaged part of an index.
 
 The next table is a record. It compares ordered2 with ordered1, which the engine had up to v0.8.0, in memory with the same content. The example no longer measures ordered1. A walk visits a node's uses and their uses.
 

@@ -102,6 +102,45 @@ fn a_use_is_replaced_at_the_start_in_the_middle_and_at_the_end() {
         }
     }
 }
+/// Whatever is stored counts as a change, also if it compares as equal or is not shown.
+#[test]
+fn the_smallest_change_of_a_use_is_kept() {
+    let with = |origin, value| Body::new("uses", origin, &[("p", value)]).unwrap();
+    let mut before = row(40);
+    for at in places(40) {
+        before[at].weight = 0.0;
+        before[at].body = with(1, Value::Int(0));
+    }
+    for at in places(40) {
+        let changes: [fn(&mut EdgeDecl, [Body; 5]); 6] = [
+            |u, _| u.weight = -0.0,
+            |u, [origin, ..]| u.body = origin,
+            |u, [_, value, ..]| u.body = value,
+            |u, [_, _, kind, ..]| u.body = kind,
+            |u, [_, _, _, minus, _]| u.body = minus,
+            |u, [.., none]| u.body = none,
+        ];
+        for change in changes {
+            let bodies = [
+                with(2, Value::Int(0)),
+                with(1, Value::Int(1)),
+                with(1, Value::Float(0.0)),
+                with(1, Value::Float(-0.0)),
+                body("uses"),
+            ];
+            let mut after = before.clone();
+            change(&mut after[at], bodies);
+            let edits = [Edit::ReplaceEdge(after[at].clone())];
+            let mut store = Store::new();
+            let base = build(&mut store, &before, &[]);
+            let tip = commit(&store, &[base], &edits).unwrap();
+            let tip = tip.admit(&mut store).unwrap();
+            let states = [base, tip].map(|pin| Graph::open(&store, pin).unwrap().state());
+            assert_ne!(states[0], states[1], "{at}");
+            leads_to(&before, &edits, &after);
+        }
+    }
+}
 #[test]
 fn uses_come_go_and_change_places() {
     for length in [2, 40, LONG] {
