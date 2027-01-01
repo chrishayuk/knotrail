@@ -90,7 +90,11 @@ fn entry(derived: Derived, u: &Outgoing<'_>) -> (Key, Vec<u8>) {
     }
 }
 /// How an index changes from one graph to another.
-fn difference(derived: Derived, from: &Graph<'_>, to: &Graph<'_>) -> Result<Changes, Error> {
+fn difference(
+    derived: Derived,
+    from: &Graph<'_>,
+    to: &Graph<'_>,
+) -> Result<Changes<'static>, Error> {
     let (mut before, mut after) = (BTreeMap::new(), BTreeMap::new());
     for delta in changed(from, to, Map::Forward)? {
         for (side, value) in [(&mut before, delta.before), (&mut after, delta.after)] {
@@ -105,7 +109,7 @@ fn difference(derived: Derived, from: &Graph<'_>, to: &Graph<'_>) -> Result<Chan
     }
     for (key, value) in after {
         if before.get(&key) != Some(&value) {
-            out.insert(key, Some(value));
+            out.insert(key, Some(value.into()));
         }
     }
     Ok(out)

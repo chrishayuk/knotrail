@@ -9,10 +9,10 @@ use crate::{
     ordered2::store::{Objects, Stage},
     Error, Pin,
 };
-use std::collections::BTreeMap;
+use std::{borrow::Cow, collections::BTreeMap};
 
 /// New values by key. None removes an entry that must exist.
-pub(crate) type Changes<const W: usize = WORDS> = BTreeMap<Key<W>, Option<Vec<u8>>>;
+pub(crate) type Changes<'v, const W: usize = WORDS> = BTreeMap<Key<W>, Option<Cow<'v, [u8]>>>;
 
 /// Chunks replaced at one level.
 struct Replaced<const W: usize> {
@@ -21,14 +21,14 @@ struct Replaced<const W: usize> {
 }
 impl<const W: usize> Replaced<W> {
     /// The same replacement seen as edits to the parent level.
-    fn into_changes(self) -> Changes<W> {
-        let mut out: Changes<W> = self.old.iter().map(|l| (l.last, None)).collect();
+    fn into_changes(self) -> Changes<'static, W> {
+        let mut out: Changes<'static, W> = self.old.iter().map(|l| (l.last, None)).collect();
         let old: BTreeMap<Key<W>, Link<W>> = self.old.iter().map(|l| (l.last, *l)).collect();
         for link in self.new {
             if old.get(&link.last) == Some(&link) {
                 out.remove(&link.last);
             } else {
-                out.insert(link.last, Some(link.encode().to_vec()));
+                out.insert(link.last, Some(link.encode().to_vec().into()));
             }
         }
         out
@@ -40,7 +40,7 @@ fn rechunk<const W: usize>(
     mut at: Cursor<'_, impl Objects, W>,
     shape: Shape<W>,
     level: u8,
-    changes: Changes<W>,
+    changes: Changes<'_, W>,
 ) -> Result<Replaced<W>, Error> {
     let mut b = Builder::new(shape, level);
     let mut old = vec![];
@@ -92,7 +92,7 @@ pub(crate) fn update<const W: usize>(
     store: &impl Objects,
     shape: Shape<W>,
     root: &Pin,
-    mut changes: Changes<W>,
+    mut changes: Changes<'_, W>,
 ) -> Result<Pin, Error> {
     let height = Chunk::open(store.get(root)?, shape)?.level;
     for level in 0..height {
@@ -141,8 +141,8 @@ mod tests {
             .unwrap();
         store
     }
-    fn change(id: u64) -> Changes {
-        Changes::from([([id, 0, 0], Some(b"node".to_vec()))])
+    fn change(id: u64) -> Changes<'static> {
+        Changes::from([([id, 0, 0], Some(b"node".into()))])
     }
     /// Every chunk names the one below it many times over, so a few of them
     /// once stood for more entries than anything could visit.
@@ -278,7 +278,7 @@ mod tests {
         kept.attach(store.bytes(), store.pin(), crate::ordered2::Verify::Now)
             .unwrap();
         let mut stage = Stage::new(&kept);
-        let changes = Changes::from([(between, Some(b"node".to_vec()))]);
+        let changes = Changes::from([(between, Some(b"node".into()))]);
         let updated = update(&mut stage, &kept, shape, &forged, changes);
         assert_eq!(updated, Err(Error::Invalid));
         assert_eq!(get(&kept, shape, &forged, &between), Err(Error::Invalid));
