@@ -409,9 +409,8 @@ pub(crate) fn write<E: From<Error>>(
     find(&wanted, roots, fetch, &mut same)?;
     drop(wanted);
     let (mut steps, mut last, mut r) = (Steps::default(), Last::default(), all);
-    for edit in 0..count {
+    for &is_there in &same.is_same {
         let item = Item::read(&mut r)?;
-        let is_there = same.is_same[edit];
         let place = || item.used().and_then(|id| slots.get(&id)).copied();
         match (item.op, is_there.then(place)) {
             (op::PUT_NODE, Some(_)) => last.put(item.op, item.id, steps.add(step::PUT_NODE)),
