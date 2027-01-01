@@ -56,14 +56,14 @@ Graphs that keep their content in large byte values gain little: 1 to 6 percent 
 
 | Changed | In a commit | v0.10 | At once | After the next compaction |
 |---|---:|---:|---:|---:|
-| The weight of a use | 1 | 13,748 | 845 | 425 |
-| | 100 | 8,627 | 262 | 119 |
-| | 1,000 | 6,708 | 190 | 126 |
-| The target of a use | 1 | 36,999 | 1,898 | 1,150 |
-| | 100 | 22,079 | 847 | 560 |
-| | 1,000 | 15,069 | 608 | 469 |
+| The weight of a use | 1 | 13,748 | 864 | 425 |
+| | 100 | 8,627 | 274 | 119 |
+| | 1,000 | 6,708 | 199 | 126 |
+| The target of a use | 1 | 36,999 | 1,965 | 1,150 |
+| | 100 | 22,079 | 882 | 560 |
+| | 1,000 | 15,069 | 633 | 469 |
 
-These are the bytes of segments and packs. The pages of SQLite add 2 to 7 percent to what is written at once.
+These are the bytes of segments and packs. The pages of SQLite add 2 to 6 percent to what is written at once.
 
 **Memory of an import.** With `sort_within` at its 64 MiB, the process that wrote the smaller graph took at most 412 MB, and 2.1 GB for the larger one, whose import took 5.6 GB when the uses were sorted in memory. Both figures include reading the source, which has one row with about 20 million uses in the larger graph. A row is given as a whole, and up to 80 bytes for each object of the new pack stay in memory. So this still grows with the graph. One run each, on a busy machine.
 

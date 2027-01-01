@@ -255,11 +255,13 @@ fn parts(file: &Path) -> Vec<(i64, usize)> {
 /// What a repository with damage in it says: nothing that is wrong, and no silence.
 /// Returns how many commits can still be read. `may_miss` if commits themselves are gone.
 fn survives(repo: &Repository, all: &[(Pin, String)], may_miss: bool) -> usize {
-    let store = repo.load(Verify::OnRead).unwrap();
+    survives_in(&repo.load(Verify::OnRead).unwrap(), all, may_miss)
+}
+fn survives_in(store: &Store<'_>, all: &[(Pin, String)], may_miss: bool) -> usize {
     let mut whole = 0;
     for (tip, text) in all {
         let mut out = String::new();
-        let read = Graph::open(&store, *tip).and_then(|g| {
+        let read = Graph::open(store, *tip).and_then(|g| {
             g.visit(0..=Id::MAX, |met| {
                 out += &format!("{met:?}\n");
                 Ok::<_, Error>(())
@@ -346,8 +348,14 @@ fn damage_takes_what_rests_on_it_and_no_more() {
         harmed[at] ^= 1;
         fs::write(&pack.path, &harmed).unwrap();
         assert!(repo.damaged_blocks().is_err());
-        // Its end says it too, so the objects can still be read, and then they are right.
-        assert!(repo.load(Verify::Now).is_err() || survives(&repo, &all, false) == all.len());
+        // Its end says it too, so whoever can still load all of it reads everything.
+        if let Ok(store) = repo.load(Verify::Now) {
+            assert_eq!(survives_in(&store, &all, false), all.len());
+        }
+        // Without that check it can be refused when it is first used, and is never wrong.
+        if let Ok(store) = repo.load(Verify::OnRead) {
+            survives_in(&store, &all, false);
+        }
     }
     fs::write(&pack.path, &whole).unwrap();
     // A block has a few chunks, and at most 64 rest on each.

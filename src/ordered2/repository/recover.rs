@@ -309,6 +309,7 @@ fn check_whole(db: &Connection, files: &Files, lineage: &Pin) -> Result<(), Fail
     for pack in packs(db, files)? {
         #[cfg(feature = "dense")]
         if pack.form()? == super::dense::Form::Changed {
+            super::changes::expect(db)?;
             continue;
         }
         let attached = pack.attach_to(&mut store, fs::read(&pack.path)?, Verify::Now);
