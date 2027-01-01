@@ -54,7 +54,7 @@ impl Segment {
         self.pin
     }
     /// Whether it holds no object.
-    #[cfg(feature = "compute")]
+    #[cfg(any(feature = "compute", feature = "dense"))]
     pub(crate) fn is_empty(&self) -> bool {
         self.bytes.len() == HEADER
     }
@@ -67,6 +67,13 @@ impl Segment {
     }
     pub(crate) fn into_bytes(self) -> Vec<u8> {
         self.bytes
+    }
+    /// Its objects in the order in which they lie there.
+    #[cfg(feature = "dense")]
+    pub(crate) fn objects(&self) -> Result<impl Iterator<Item = (Pin, &[u8])>, Error> {
+        let mut all = open(&self.bytes, self.pin, Verify::OnRead)?;
+        all.sort_unstable_by_key(|e| e.offset);
+        Ok(all.into_iter().map(|e| (e.pin, e.body(&self.bytes))))
     }
     /// Lay out objects in the given order.
     pub(crate) fn seal(objects: Vec<(Pin, Vec<u8>)>) -> Self {
@@ -162,11 +169,21 @@ pub(crate) fn entries(head: &[u8], size: usize, expected: Pin) -> Result<Vec<Ent
 pub(crate) fn search<E>(
     count: usize,
     id: &Pin,
+    entry: impl FnMut(usize) -> Result<Entry, E>,
+) -> Result<Option<(usize, Entry)>, E> {
+    search_from(&mut (0, 0), count, id, entry)
+}
+/// The same behind a place where the search for a smaller digest ended, and note where this
+/// one ends: the first entry that is not smaller, and about what comes before it.
+pub(crate) fn search_from<E>(
+    from: &mut (usize, u64),
+    count: usize,
+    id: &Pin,
     mut entry: impl FnMut(usize) -> Result<Entry, E>,
 ) -> Result<Option<(usize, Entry)>, E> {
     let wanted = prefix(id);
-    let (mut lo, mut hi) = (0, count);
-    let (mut low, mut high) = (0, u64::MAX);
+    let (mut lo, mut low) = *from;
+    let (mut hi, mut high) = (count, u64::MAX);
     let mut probes = 0;
     while lo < hi {
         let share = match probes < INTERPOLATIONS {
@@ -177,11 +194,15 @@ pub(crate) fn search<E>(
         let at = (lo + (share * (hi - lo) as f64) as usize).min(hi - 1);
         let found = entry(at)?;
         match found.pin.cmp(id) {
-            std::cmp::Ordering::Equal => return Ok(Some((at, found))),
+            std::cmp::Ordering::Equal => {
+                *from = (at, wanted);
+                return Ok(Some((at, found)));
+            }
             std::cmp::Ordering::Less => (lo, low) = (at + 1, prefix(&found.pin)),
             std::cmp::Ordering::Greater => (hi, high) = (at, prefix(&found.pin)),
         }
     }
+    *from = (lo, low);
     Ok(None)
 }
 /// Object count and the position of the first body, from the first bytes of a

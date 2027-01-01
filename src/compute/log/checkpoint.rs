@@ -285,6 +285,13 @@ pub struct Receipt {
     /// the beginning.
     pub from: u64,
     /// The first difference, or None if there is none.
+    ///
+    /// **Only whether there is one has an effect.** Every result is given up then, and an
+    /// evolution learns again from its first tick. The place is for people. If the checkpoint
+    /// that this went out from is wrong itself, a limit on
+    /// [ticks that are held](crate::compute::Options::held_ticks) can name another place, and can
+    /// find a difference where there is none without it. Then results from before that
+    /// checkpoint are made again and not taken from there.
     pub finding: Option<Finding>,
     /// The [name of all methods](crate::compute::Methods::name) that it was computed
     /// again under, which is that of the checkpoint.

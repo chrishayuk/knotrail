@@ -24,7 +24,11 @@ use crate::{
     ordered2::{Graph, Lookups},
     Error, Hex, Id, Pin,
 };
-use std::{collections::BTreeSet, fmt, sync::Arc};
+use std::{
+    collections::BTreeSet,
+    fmt,
+    sync::{atomic::AtomicBool, Arc},
+};
 
 #[cfg(feature = "sqlite")]
 mod based;
@@ -36,6 +40,10 @@ mod cost;
 mod doubt;
 mod edit;
 mod held;
+#[cfg(test)]
+pub(super) mod known;
+#[cfg(test)]
+mod loses;
 #[cfg(feature = "sqlite")]
 mod opened;
 mod read;
@@ -136,6 +144,9 @@ pub struct Session<O: Operations> {
     front: Option<Window<O::Value>>,
     /// What the call under way can still read of ticks whose results do not stay.
     window: Window<O::Value>,
+    /// Where a test lets go of what was asked for, as a fault here would.
+    #[cfg(test)]
+    loses: Option<loses::When>,
 }
 /// At which results an evolution looks to know which graph follows.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -203,6 +214,8 @@ impl<O: Operations> Session<O> {
             saved: None,
             meter,
             is_driven: false,
+            #[cfg(test)]
+            loses: None,
             is_remaking: false,
             went_on_from: 0,
             affected: BTreeSet::new(),
@@ -283,6 +296,42 @@ impl<O: Operations> Session<O> {
     ) -> Result<(), Refusal<O::Error>> {
         for (tick, pin) in &commits[1..] {
             self.redirect_rest(*tick, &Graph::named(store, *pin)?)?;
+        }
+        Ok(())
+    }
+    /// The same without a look at any graph before the last two, for a session that was
+    /// made from the first of these. **It knows its ticks only from that one on.** Whoever
+    /// needs an earlier one is refused and sets the flag, and then nothing counts that came
+    /// of this session. See [`super::past`].
+    ///
+    /// A limit on the ticks that are held keeps as many as the longest delay reads back. The
+    /// delays are those of the whole graph at the first tick that is known and of all that is
+    /// learned from there. **If one were missing, this could find differences that are not
+    /// there,** since too much would be let go of. No case is known in which it confirms
+    /// something that is wrong then. A false finding goes no further only because
+    /// `Verified::counts` lets none from here count.
+    pub(super) fn run_since(
+        &mut self,
+        store: &crate::ordered2::Store<'_>,
+        commits: &[(u64, Pin)],
+        asked: Arc<AtomicBool>,
+    ) -> Result<(), Refusal<O::Error>> {
+        let (last, before) = commits.split_last().ok_or(Error::Missing)?;
+        let Some((since, _)) = before.last() else {
+            return Ok(());
+        };
+        for (tick, pin) in before {
+            self.state.revisions.set_from(*tick, *pin);
+        }
+        // Unavailable is not absent: whatever is not there of an earlier tick is in doubt and
+        // not settled, also of an occurrence that nobody names here.
+        self.state.stale.known_since(*since);
+        self.state.topics.known_since(*since);
+        self.meter.known_since(*since, asked);
+        self.redirect_rest(last.0, &Graph::named(store, last.1)?)?;
+        #[cfg(test)]
+        if known::MISSES_DELAYS.get() {
+            self.state.delays.longest = 0;
         }
         Ok(())
     }
@@ -516,7 +565,7 @@ impl<O: Operations> Session<O> {
         if let Some((written, verdict)) = found {
             self.state.saved(written);
             self.state.is_lent = true;
-            if verdict.refuted.is_some() && !verdict.is_sound {
+            if verdict.had_others || verdict.refuted.is_some() && !verdict.is_sound {
                 self.give_up();
             }
             self.judged(&verdict);
@@ -527,6 +576,8 @@ impl<O: Operations> Session<O> {
     fn give_up(&mut self) {
         self.state.give_up();
         self.memo.clear();
+        // Whatever is here from now on was computed or taken after this.
+        self.state.taken = Default::default();
     }
     /// The number of entries and the digest of the last one in the last save that
     /// was handed over, or in the log that this was made from.
@@ -725,8 +776,19 @@ impl<O: Operations> Session<O> {
                 wanted.insert((tick, id));
             }
         }
+        self.window.handed.clear();
+        self.window.asked = wanted.clone();
         let trace = self.evaluate(graph, wanted)?;
-        self.hand_out(tick, asked);
+        self.hand_out(tick, asked.clone());
+        #[cfg(test)]
+        self.lose(loses::When::Unchecked);
+        // Whoever asked reads them next, and would take one that is lost for one that waits.
+        let is_there = |id: &Id| self.state.current((tick, *id)).is_some();
+        if let Some(node) = asked.into_iter().find(|id| !is_there(id)) {
+            return Err(Refusal::Stuck { node, tick });
+        }
+        #[cfg(test)]
+        self.lose(loses::When::Checked);
         Ok(trace)
     }
     /// Establish what this call of an evolution affected, and what is in doubt

@@ -315,6 +315,8 @@ No check shows who wrote the bytes, or that a repository was not replaced by an 
 
 **Recovery never makes the original state worse.** No maintenance operation, such as a compaction, the joining of segments or a repair, may turn a repository that can be recovered into one that cannot. In this order: preserve the evidence, never return a wrong result in silence, recover without being asked only where that is shown to be safe, refuse clearly otherwise, and document the procedure for that case. [What is guaranteed about damage](ordered2.md#what-is-guaranteed-about-damage) says how far this goes today. Tests of damage have to run on [past the point where maintenance runs by itself](../CONTRIBUTING.md#recovery-never-makes-it-worse).
 
+**Recovery must never introduce incorrect knowledge into an unaffected session, including through shared computational results.** So recovery is tried with healthy sessions and evolutions in the same repository, which go on learning afterwards, as in [these tests](../tests/untrusted_results.rs).
+
 To copy a repository, use `backup`, since the database file alone is not all of it. It never replaces anything: whoever wants a name that somebody else has or just took gets `AlreadyExists`. It needs a file system with hard links. Then compare the heads of the copy with pins kept elsewhere.
 
 ## 10. Compatibility policy
@@ -476,7 +478,7 @@ Each named test was read for this draft. The [check script](../scripts/check.sh)
 | A learner goes on after it was killed, and equals one that was not | [`all_ten_steps_of_goal_six`](../qualify/tests/learner.rs) | Partly. The learner is synthetic, and the test needs luck with timing. On a busy Mac 4 of 5 runs ended because no process was killed at the moment wanted. None found a wrong result |
 | A save after a restart writes only what is new | [`a_later_save_writes_only_what_is_new`](../tests/sessions.rs) | Proven |
 | For a repository: opening never creates a file, creating never touches one that holds something, and a foreign file is refused | [`a_mistyped_path_is_an_error_that_names_it_and_leaves_no_file`, `other_files_are_refused_and_stay_as_they_were`, `a_repository_is_created_once_and_its_content_outlives_a_second_try`](../tests/ordered2_open.rs) | Proven |
-| Reading only leaves no trace, and shows what was published | [`reading_changes_nothing_when_closed_and_after_a_stop`, `a_publication_meanwhile_is_not_missed`, `a_killed_writer_leaves_what_can_be_read_or_is_named`](../tests/ordered2_read_only.rs) | Proven. The killed writer only on macOS |
+| Reading only leaves no trace, and shows what was published | [`reading_changes_nothing_when_closed_and_after_a_stop`, `a_publication_meanwhile_is_not_missed`, `a_killed_writer_leaves_what_can_be_read_or_is_named`](../tests/ordered2_read_only.rs) | Proven on Linux and macOS, the killed writer only on macOS. [Not true on Windows](ordered2.md#on-windows) |
 | What a stopped process left and only a writer can put in order is refused by name | [`a_log_without_content_is_none_and_one_without_index_is_refused_at_once`, `a_rollback_journal_left_by_a_stopped_process_is_named`](../tests/ordered2_read_only.rs) | Proven |
 | Notes are kept with every publication, and none with a refused one | [`notes_are_kept_with_a_packed_commit_too`](../tests/ordered2_open.rs) | Proven |
 | A branch starts at any published commit and at nothing else | [`a_changed_past_goes_on_beside_the_one_that_was`, `a_commit_that_was_never_published_starts_no_branch`](../tests/ordered2_branch.rs) | Proven |
@@ -489,7 +491,7 @@ Each named test was read for this draft. The [check script](../scripts/check.sh)
 | A consumer's mistakes are noticed by the qualification suite | [`mistakes_of_a_consumer_are_noticed`](../qualify/tests/schedule.rs) | Partly. Four kinds of mistake |
 | Edits taken back leave a structure as it was | [`an_error_after_any_edit_restores_everything`, `every_limit_either_suffices_or_changes_nothing`](../tests/undo.rs), [`a_transaction_is_restored_at_every_limit`](../tests/linked.rs) | Proven |
 | A program outside Rust runs the same fixture | [`test_python_and_rust_print_the_same_and_so_does_a_cold_run`](../bindings/python/tests/test_acceptance.py), [`test_the_pinned_history_reads_and_builds_the_same`](../bindings/python/tests/test_conformance.py) | Proven by [a script of its own](../bindings/check.sh), which CI runs and `check.sh` does not. The program is part of this repository, so this shows no consumer |
-| It works on Windows | None. The checks run on Linux and macOS | Not yet |
+| It works on Windows | [What has to work there](../tests/windows.rs). The checks of a change run on Linux and macOS | Not yet. [What is known](ordered2.md#on-windows) |
 
 ## 14. Known limits
 

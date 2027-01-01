@@ -6,6 +6,8 @@ Two wires can connect the same components and still be independently editable. K
 
 [Getting started](docs/getting-started.md) · [CLI](docs/cli.md) · [File formats](docs/storage-format.md) · [Workbench](workbench/README.md) · [Incremental execution](docs/compute.md) · [Engineering guide](docs/README.md) · [Roadmap](roadmap.md) · [Contributing](CONTRIBUTING.md)
 
+[Knotrail Learn](crates/knotrail-learn/README.md) is an optional, separately versioned Rust crate for controlled learning experiments and behavioural comparisons.
+
 ## Meet Knotrail in a minute
 
 **Change the line from East to Town. Which stations need to run again?**
@@ -32,7 +34,7 @@ Run `cargo run --locked -p knotrail --example incremental --all-features` from t
 Use current stable Rust, Git and a C compiler for bundled SQLite. Start in an empty parent directory.
 
 ```sh
-git clone --branch v0.10.0 https://github.com/chrishayuk/knotrail.git
+git clone --branch v0.11.0 https://github.com/chrishayuk/knotrail.git
 cd knotrail
 cargo build --locked -p knotrail-cli
 target/debug/knotrail demo grid.db
@@ -54,7 +56,7 @@ Add the library to an existing Rust project. `cargo install --locked knotrail-cl
 
 ```toml
 [dependencies]
-knotrail = "0.10"
+knotrail = "0.11"
 ```
 
 The library has **no default dependencies**. Callers supply a row reader and an observer. The reader can borrow a resident adjacency list or the rows of a stored graph. The observer decides how to retain or combine contributions.
@@ -76,6 +78,7 @@ The library has **no default dependencies**. Callers supply a row reader and an 
 | `digest` | `pin`, which names content by its SHA-256. The features below that store graphs bring it along |
 | `query` | Read-only bounded patterns through a Rust plan or a small Cypher subset, on `ordered2` graphs |
 | `sqlite` | Files. `ordered2::Repository` with branches, and with `compute` also `Sessions`, which saves sessions in the repository of their graphs. Needs a C compiler |
+| `dense` | An experiment: stored graphs [in fewer bytes](docs/compact-storage.md), with every identity unchanged. Other builds cannot open a repository that was made compact |
 | `knotrail-cli` | Local commands that query, show, compare, change and audit the graphs of an `ordered2` repository, an offline HTML inspector and live graphs, whose directory has an experimental format |
 | `knotrail-convert` | Turns ordered1 snapshots and journals, and repositories of v0.4 to v0.8, into new repositories. Not on crates.io, and built [on its own](docs/cli.md#files-of-earlier-versions) |
 | `ordered2` | Incremental commits, branches, merges, diffs, typed properties and stable edge identities. The format on disk is experimental |

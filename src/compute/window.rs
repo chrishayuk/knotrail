@@ -50,6 +50,10 @@ pub(super) struct Window<V> {
     pub ceiling: u64,
     /// What the call had no room for, if somebody still asks for it.
     pub passed: Option<Fresh<V>>,
+    /// What the caller asked for by name, and those of them that the call had no room for. The
+    /// window can begin again after it had one, and does not establish that twice.
+    pub asked: BTreeSet<Place>,
+    pub handed: Fresh<V>,
 }
 /// What a window does about results that an operation chooses by value.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -88,6 +92,8 @@ impl<V> Default for Window<V> {
             is_stepped: false,
             ceiling: u64::MAX,
             passed: None,
+            asked: BTreeSet::new(),
+            handed: Fresh::new(),
         }
     }
 }
@@ -126,8 +132,9 @@ impl<V> Window<V> {
     pub fn done(&self) -> u64 {
         self.looked.count() + self.made.count()
     }
+    /// The result of a place if the call still has it.
     pub fn placed(&self, place: Place) -> Option<Placed<V>> {
-        let done = self.fresh.get(&place)?;
+        let done = self.fresh.get(&place).or_else(|| self.handed.get(&place))?;
         Some(Placed {
             kept: done.kept.clone(),
             provenance: done.provenance,
@@ -135,8 +142,10 @@ impl<V> Window<V> {
     }
     /// A change reaches these, so what is here no longer holds.
     pub fn forget(&mut self, places: &[Place]) {
-        if !self.fresh.is_empty() {
-            places.iter().for_each(|place| _ = self.fresh.remove(place));
+        for held in [&mut self.fresh, &mut self.handed] {
+            if !held.is_empty() {
+                places.iter().for_each(|place| _ = held.remove(place));
+            }
         }
     }
     /// Establish these. Returns what they turned out to need from before a tick.

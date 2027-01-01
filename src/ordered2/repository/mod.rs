@@ -17,10 +17,18 @@
 //! | `publish` | Branches, commits, notes and compaction |
 //! | `backup` | Copies, and files that nobody needs |
 mod backup;
+#[cfg(feature = "dense")]
+mod changes;
+#[cfg(feature = "dense")]
+mod dense;
+#[cfg(feature = "dense")]
+mod derived;
 mod files;
 #[cfg(feature = "compute")]
 mod frames;
 pub(crate) mod heads;
+#[cfg(feature = "dense")]
+mod import;
 mod levels;
 mod meta;
 mod notes;
@@ -54,6 +62,8 @@ use crate::{
     database::{is_busy, is_empty, log_ahead},
     read_only, Pin,
 };
+#[cfg(feature = "dense")]
+pub use dense::DamagedBlock;
 use files::{connect_safely, exists, found, is_lost, unread, Files};
 pub use meta::Recognised;
 pub use recover::{Recovered, UnfitCheckpoint};
@@ -108,6 +118,9 @@ pub struct Repository {
     files: Files,
     lineage: Pin,
     place: Place,
+    /// How much memory the uses of a whole graph may take while they are sorted.
+    #[cfg(feature = "dense")]
+    sorts_within: usize,
     /// The damage that a check of the whole file found and nobody can repair. From then
     /// on nothing is written here. It is not kept in the file.
     broken: OnceCell<String>,
@@ -117,6 +130,24 @@ pub struct Repository {
     checked: Cell<Option<i64>>,
     #[cfg(feature = "compute")]
     seen: seen::Seen,
+}
+/// Give a store every segment of the database, the oldest first, and every pack that rests on
+/// others.
+fn add_segments(
+    db: &Connection,
+    files: &Files,
+    store: &mut Store<'_>,
+    verify: Verify,
+) -> Result<(), Failure> {
+    #[cfg(feature = "dense")]
+    if changes::are_there(db)? {
+        return changes::add_to(db, files, store, verify);
+    }
+    let mut listing = Listing::read(db, files, Listing::default(), |_| false)?;
+    for held in listing.0.iter_mut().rev() {
+        store.attach(held.whole(db)?, held.pin, verify)?;
+    }
+    Ok(())
 }
 /// Let everything here be of one moment. Inside a look or a transaction it is.
 fn at_once<T>(
@@ -165,7 +196,8 @@ fn stranger(file: &Path) -> Failure {
     let what = match read_only::never_was(file) {
         true => {
             "a process was stopped here while it created the file. Create it again with the \
-                program that was at it"
+                program that was at it. If that is refused too, delete the file and its \
+                journal: nothing was ever complete in them"
         }
         false => {
             "a process was stopped here, and it is no repository that this version can \
@@ -203,9 +235,10 @@ fn unused(file: &Path) -> Result<(), Failure> {
             judged => judged,
         };
     }
-    // SQLite would remove either.
+    // SQLite would remove either. After a loss of power the name of a file that was being
+    // created can be lost, and that of its journal not. Nothing is in that one.
     let real = target(file);
-    match read_only::has_log(&real)? || read_only::has_journal(&real)? {
+    match read_only::has_log(&real)? || read_only::has_pages(&real)? {
         true => taken("there is the log or journal of a database with this name"),
         false => Ok(()),
     }
@@ -346,6 +379,8 @@ impl Repository {
             files,
             lineage,
             place,
+            #[cfg(feature = "dense")]
+            sorts_within: import::SORTS_WITHIN,
             broken: OnceCell::new(),
             #[cfg(feature = "compute")]
             checked: Cell::new(None),
@@ -410,6 +445,14 @@ impl Repository {
             // Nobody knows. The next one asks again.
             Err(_) => {}
         }
+    }
+    /// The shared results as the last save left them, if nobody else has written until now.
+    /// None says nothing about them.
+    #[cfg(feature = "compute")]
+    pub(crate) fn established(&self) -> Option<seen::Established> {
+        let results = self.seen.results()?;
+        let version = self.db.query_row(sql::VERSION, [], |r| r.get(0)).ok();
+        (version.is_some() && version == self.seen.version()).then_some(results)
     }
     /// Whether [`Self::check_once`] would not ask.
     #[cfg(all(test, feature = "compute"))]
@@ -477,8 +520,7 @@ impl Repository {
         }
         self.copy_to(&mut store, verify, |store, pack| {
             let bytes = fs::read(&pack.path).map_err(|e| unread(&e, &pack.path))?;
-            pack.agrees(&bytes)?;
-            Ok(store.attach(bytes, pack.pin, verify)?)
+            pack.attach_to(store, bytes, verify)
         })?;
         Ok(store)
     }
@@ -497,12 +539,25 @@ impl Repository {
     {
         let mut store = Store::new();
         let mount = |store: &mut Store<'static>, pack: &Pack| {
+            #[cfg(feature = "dense")]
+            if pack.form()? != dense::Form::Usual {
+                let bytes = fs::read(&pack.path).map_err(|e| unread(&e, &pack.path))?;
+                return pack.attach_to(store, bytes, Verify::Now);
+            }
             let mapped = map(pack.path.clone())?;
             pack.agrees(mapped.as_ref())?;
             Ok(store.mount_as(mapped, pack.pin)?)
         };
         if self.can_lend() {
-            let packs = self.packs()?;
+            // A dense one is read block by block, like what is in the database.
+            let mut packs = vec![];
+            for pack in self.packs()? {
+                #[cfg(feature = "dense")]
+                if pack.form()? != dense::Form::Usual {
+                    continue;
+                }
+                packs.push(pack);
+            }
             packs.iter().try_for_each(|pack| mount(&mut store, pack))?;
             self.lend(&mut store, &packs)?;
         } else {
@@ -519,6 +574,12 @@ impl Repository {
         // It opened the files by their names.
         self.place.check()?;
         store.read_from(Outside::new(shelf));
+        #[cfg(feature = "dense")]
+        store.leave_out(self.without()?);
+        #[cfg(feature = "dense")]
+        if self.sealed(dense::is_allowed)? {
+            store.keep_changes();
+        }
         Ok(())
     }
     /// Bring every segment into memory.
@@ -530,16 +591,26 @@ impl Repository {
     ) -> Result<(), Failure> {
         // One read transaction sees either side of a compaction, never both.
         self.sealed(|db| {
+            #[cfg(feature = "dense")]
+            store.leave_out(derived::left_out(db)?);
+            #[cfg(feature = "dense")]
+            if dense::is_allowed(db)? {
+                store.keep_changes();
+            }
             for pack in packs(db, &self.files)? {
+                #[cfg(feature = "dense")]
+                match pack.form()? {
+                    dense::Form::Usual => {}
+                    dense::Form::Dense => dense::expect(db)?,
+                    // It may need all of the others.
+                    dense::Form::Changed => {
+                        changes::expect(db)?;
+                        continue;
+                    }
+                }
                 add(store, &pack)?;
             }
-            let mut listing = Listing::read(db, &self.files, Listing::default(), |_| false)?;
-            let mut read = || -> Result<(), Failure> {
-                for held in listing.0.iter_mut().rev() {
-                    store.attach(held.whole(db)?, held.pin, verify)?;
-                }
-                Ok(())
-            };
+            let mut read = || add_segments(db, &self.files, store, verify);
             // If they are out of order, there is a way out, so say that.
             read().or_else(|e| check_order(db).and(Err(e)))
         })

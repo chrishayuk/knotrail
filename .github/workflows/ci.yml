@@ -12,6 +12,23 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
+  learn:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - run: cargo fetch --locked --manifest-path crates/knotrail-learn/Cargo.toml
+      - run: cargo fetch --locked --manifest-path experiments/learn/Cargo.toml
+      - run: scripts/check-learn.sh
+      - name: Reproduce native Learn benchmarks
+        run: scripts/bench-learn.sh
   check:
     strategy:
       # What fails on one system says nothing about the other.
@@ -20,7 +37,7 @@ jobs:
         os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     # The macOS runners are slow, and all tests of one system run in this one job.
-    timeout-minutes: 100
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -59,3 +76,4 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.88.0
       - run: cargo check --locked --workspace --all-features --all-targets
+      - run: cargo check --locked --all-targets --manifest-path crates/knotrail-learn/Cargo.toml

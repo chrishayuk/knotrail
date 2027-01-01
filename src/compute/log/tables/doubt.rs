@@ -7,17 +7,19 @@
 //! day has to write the list first, since its log is what says it. See `docs/doubted-learning.md`, points E and T.
 use super::{
     digest,
-    ledger::RESULTS,
+    ledger::{are_established, epoch_of, RESULTS},
     origin::{self, Source},
     sql,
-    whole::is_malformed,
+    whole::{self, is_malformed},
     Entry, Failed, Log, SessionRow,
 };
 use crate::{
-    compute::log::{Kind, Subject},
+    compute::log::{Fact, Kind, Subject},
     database::has_table,
     ordered2::{
-        seal, sessions,
+        seal,
+        seen::Established,
+        sessions,
         wire::{Reader, Writer},
         Damage, Failure,
     },
@@ -453,14 +455,117 @@ pub(super) fn again(tx: &Transaction<'_>, damaged: &Connection) -> Result<(), Fa
     // Nobody compared the results that are there, if any are.
     let before = Before {
         vouches: false,
-        ..Before::read(tx)?
+        ..Before::read(tx, None)?
     };
     origin::rescue(tx, damaged)?;
     before.keep(tx, None, None)
 }
-/// See [`is_vouched`]. For whoever only reads: nobody does if the table cannot be read.
-pub(super) fn is_vouched_here(tx: &Connection, refuted: Refutations) -> Result<bool, Failed> {
-    Ok(if_readable(is_vouched(tx, refuted))?.unwrap_or(false))
+/// See [`may_stay`]. Nobody vouches for them if the tables cannot be read.
+pub(super) fn is_vouched_here(
+    tx: &Connection,
+    refuted: Refutations,
+    established: Option<Pin>,
+) -> Result<bool, Failed> {
+    Ok(if_readable(may_stay(tx, refuted, established))?.unwrap_or(false))
+}
+/// Whether there is a saved result, or a row that says where one holds. If that cannot be read
+/// there is one.
+fn has_derived(tx: &Connection) -> Result<bool, Failed> {
+    let found = tx.query_row(sql::HAS_DERIVED, [], |r| r.get(0));
+    Ok(if_readable(found.map_err(Failed::from))?.unwrap_or(true))
+}
+/// Why a save that would have to drop suspect results is refused. If something else is damaged,
+/// to drop them would not help, so it names that. This checks the whole file.
+pub(super) fn refusal(tx: &Transaction<'_>) -> Result<Failed, Failed> {
+    match refutations_or_why(tx) {
+        Ok(_) | Err(Failed::Refuted) => (),
+        Err(why) => return Ok(why),
+    }
+    Ok(match whole::check(tx)?.beyond() {
+        Some(said) => Failed::File(said.clone()),
+        None => Failed::Suspect,
+    })
+}
+/// Whether an evolution in doubt has rows of results. A session without learning can have some:
+/// if it took them from before, its save writes them anew.
+fn has_rows_in_doubt(
+    tx: &Connection,
+    (id, row): (i64, &SessionRow),
+    now: Refutations,
+) -> Result<bool, Failed> {
+    if !tx.query_row(sql::HAS_PLACED, [id], |r| r.get(0))? {
+        return Ok(false);
+    }
+    let first = super::entry(tx, id, row, 0)?;
+    let is_evolution =
+        matches!(first.fact()?, Fact::Begin(begin) if begin.subject == Subject::Evolution);
+    let is_known =
+        |found: &Recovery| found.last == (row.entries - 1, row.last) && found.refuted == now;
+    Ok(is_evolution && !saved(tx, &first.digest())?.is_some_and(|found| is_known(&found)))
+}
+/// **Whether the file has saved results that a save would have to drop because nobody vouches
+/// for them:** something was found to be wrong, and then somebody wrote some who did not know
+/// of it, or who shared those of an evolution in doubt. They can be the only copy there is, so
+/// a save is refused instead, see [`Before::of_save`], which asks the same. If nobody can tell whether something was found to be wrong, it is true. If
+/// nothing was, it is false, whoever wrote.
+pub(crate) fn is_suspect(tx: &Connection) -> Result<bool, Failed> {
+    let now = refutations(tx)?;
+    Ok(now != Some(NOTHING)
+        && has_derived(tx)?
+        && !now.map_or(Ok(false), |now| is_vouched_here(tx, now, None))?)
+}
+/// Whether any evolution in doubt has rows of results. This version gives it none, so somebody
+/// wrote them who shares its results as well, and a count that is right does not say so. This
+/// goes over all sessions, as comparing the results goes over all of these.
+fn have_rows_in_doubt(tx: &Connection, now: Refutations) -> Result<bool, Failed> {
+    let mut statement = tx.prepare_cached(sql::SESSIONS_WITH_BEGIN)?;
+    let mut rows = statement.query([])?;
+    while let Some(r) = rows.next()? {
+        // A damaged row is for the audit.
+        let Some(row) = read_session(r)? else {
+            continue;
+        };
+        if has_rows_in_doubt(tx, (r.get(4)?, &row), now)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+/// Whether the shared results may be used: they are those that were counted, and whoever did
+/// that knew of these refutations. To compare them again reads all, so it is left out if
+/// they still have the count that the save before this one established.
+fn may_stay(
+    tx: &Connection,
+    refuted: Refutations,
+    established: Option<Pin>,
+) -> Result<bool, Failed> {
+    if !is_vouched(tx, refuted)? {
+        return Ok(false);
+    }
+    // v0.10.0 and v0.10.1 dropped all results after a refutation and left a zero here. They
+    // could share those of an evolution in doubt afterwards, and nothing tells which.
+    if refuted != NOTHING && epoch_of(tx)? == Some(0) {
+        return Ok(false);
+    }
+    let is_known = established.is_some() && established == derived_digest(tx, RESULTS)?;
+    let was_refuted = refuted != NOTHING && !is_known;
+    Ok(are_established(tx, was_refuted)? && !(was_refuted && have_rows_in_doubt(tx, refuted)?))
+}
+/// What a save leaves of the shared results, after its last write. None if nobody vouches for
+/// them. If nothing was refuted nobody compares them, so nobody needs this.
+pub(super) fn established(tx: &Connection) -> Result<Option<Established>, Failed> {
+    let Some(kept) = kept(tx)? else {
+        return Ok(None);
+    };
+    let (refuted, epoch) = (kept.list.digest(), epoch_of(tx)?);
+    let count = kept.results.filter(|_| refuted != NOTHING);
+    let is_now = count.is_some() && count == derived_digest(tx, RESULTS)?;
+    let found = count.zip(epoch).filter(|_| is_now);
+    Ok(found.map(|(count, epoch)| Established {
+        count,
+        epoch,
+        refuted,
+    }))
 }
 /// Whether whoever wrote the shared results last knew of these refutations. **Results
 /// that somebody else wrote never count again,** since nobody compared them.
@@ -476,7 +581,7 @@ pub(super) fn is_vouched(tx: &Connection, refuted: Refutations) -> Result<bool, 
     Ok(results.is_some() && results == derived_digest(tx, RESULTS)?)
 }
 /// A session that holds nothing from before the last refutation, for its row.
-pub(super) struct Trusted {
+pub(in crate::compute) struct Trusted {
     pub id: i64,
     pub begin: Pin,
     pub at: (u64, Pin),
@@ -485,7 +590,7 @@ pub(super) struct Trusted {
     pub old: Option<Pin>,
 }
 /// What a save finds before it writes, for the row that it leaves behind.
-pub(super) struct Before {
+pub(in crate::compute) struct Before {
     list: Option<List>,
     is_vouched: bool,
     /// Whether the row may speak for the results that are there when it is written. A save
@@ -493,14 +598,28 @@ pub(super) struct Before {
     vouches: bool,
 }
 impl Before {
-    pub fn read(tx: &Transaction<'_>) -> Result<Self, Failed> {
+    /// With the count of the shared results that is known to be theirs, if there is one.
+    pub fn read(tx: &Transaction<'_>, established: Option<Pin>) -> Result<Self, Failed> {
         let list = list(tx)?;
         let refuted = list.as_ref().map(List::digest);
         Ok(Self {
-            is_vouched: refuted.map_or(Ok(false), |refuted| is_vouched(tx, refuted))?,
+            is_vouched: refuted.map_or(Ok(false), |now| is_vouched_here(tx, now, established))?,
             list,
             vouches: true,
         })
+    }
+    /// The same for a save, which is refused as [`Failed::Suspect`] if it would have to drop
+    /// what nobody vouches for. This comes before anything is written or repaired.
+    pub(in crate::compute) fn of_save(
+        tx: &Transaction<'_>,
+        established: Option<Pin>,
+    ) -> Result<Self, Failed> {
+        let before = Self::read(tx, established)?;
+        let now = before.refutations();
+        match !before.is_vouched && now != Some(NOTHING) && has_derived(tx)? {
+            true => Err(refusal(tx)?),
+            false => Ok(before),
+        }
     }
     pub fn refutations(&self) -> Option<Refutations> {
         self.list.as_ref().map(List::digest)

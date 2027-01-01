@@ -285,7 +285,23 @@ Only pins kept elsewhere reveal the cases without an error. In [random histories
 
 **Not shown.** Killing a process says nothing about a loss of power, which is [only simulated](#a-simulated-loss-of-power). The faults at every system call run only on macOS with Apple silicon. Network file systems, two machines on one volume, disks that return wrong data without an error, and Windows were not tried.
 
-More seeds, steps, rounds and changed bytes:
+### On Windows
+
+**Windows is not supported yet.** Nothing on this page is promised there. This is what [eight tests](../tests/windows.rs) and one trial by a consumer showed on Windows Server 2022, on 30 December 2026 with the engine of v0.10.2. Seven of the eight fail:
+
+| On Windows | What happens |
+|---|---|
+| `Repository::publish` of a small commit | Works, and the repository can be read again. By reading, it fails when it has to write a pack, which it does above 16 MiB |
+| `publish_packed`, `compact`, `backup`, `restore` and `recover` | Fail with "Access is denied", because the folder is opened as a file to sync it. What they leave behind was not looked at |
+| `Repository::look` at a repository that was closed | Reads it correctly, also one that Linux wrote. It leaves `-wal` and `-shm` files beside it, so **reading only does leave a trace there** |
+| `Repository::look` while a writer has commits in the log | Fails with "invalid uri authority" |
+| `Repository::look` after a writer was stopped, or in a folder that cannot be written | Not tried. Expect an error |
+| A file that is replaced while it is open | Not noticed, by reading. Only a missing one is |
+| A loss of power | Nothing is known, whatever the `Durability` |
+
+If you only read there, take a complete copy with its packs, made after the writer had closed it, in a folder that can be written. [Issue 163](https://github.com/chrishayuk/knotrail/issues/163) says what is missing. Those tests have to pass on Windows first.
+
+More seeds, steps, rounds and changed bytes, on Linux and macOS:
 
 ```sh
 KNOTRAIL_LONG=1 cargo test --release --all-features --test repository_faults --test storage_steps --test storage_faults --test storage_histories --test storage_processes
@@ -380,6 +396,23 @@ Measured with Rust 1.98 on a shared macOS arm64 machine with 128 GiB of memory. 
 
 A revision covers editing and publishing. It does not follow graph size. A whole ordered1 revision of one million nodes took about 1,030 ms when it was [measured before v0.2.0](performance.md#cost-of-admission-hashing).
 
+**One change in a long row.** An edit of a use reads the whole row and compares it. Only what changed, or has another place now, is then looked up and written. An edit that moves the uses after it, such as an insertion at the front, still writes all of those. The [example](../examples/long_row.rs) replaces the first, middle and last use:
+
+```sh
+cargo run --release --locked --features ordered2 --example long_row -- 1000000
+```
+
+| Uses in the row | v0.10.2, microseconds an edit | Now |
+|---|---:|---:|
+| 1 | 6.1 to 20.7 | 3.8 to 5.3 |
+| 8 | 29.7 to 100 | 13.5 to 23.8 |
+| 64 | 306 to 866 | 62 to 141 |
+| 1,000,000 | 2,710,000 to 9,170,000 | 245,000 to 449,000 |
+
+The least and the most of two runs on a busy machine, each the median of five rounds. The short rows were changed 2,000 to a commit. Identities and refusals are the same for every graph that passes `audit`.
+
+**An edit does not check the uses that it leaves alone.** Up to v0.10.3 it looked each of them up in the indexes, so an edit could come upon damage there, or write a missing index entry again. Now `audit`, or a read of that entry, finds it. A store that was loaded with `Verify::OnRead` can therefore accept an edit beside a damaged part of an index.
+
 The next table is a record. It compares ordered2 with ordered1, which the engine had up to v0.8.0, in memory with the same content. The example no longer measures ordered1. A walk visits a node's uses and their uses.
 
 | | ordered1 | ordered2 | Difference |
@@ -392,6 +425,21 @@ The next table is a record. It compares ordered2 with ordered1, which the engine
 The synthetic walks are the middle of three runs with version 0.5.3, the last of three rounds each. The git figures are from version 0.5.1. On a smaller repository, QLM's own with 202,883 uses, version 0.5.3 walks 3% faster than that and is 1.7 times slower than ordered1.
 
 Walk times are for repeated reads through `Graph::rows`. The first pass is slower because it checks and remembers each chunk it meets.
+
+**Everything once.** `Graph::visit` goes through a range of identities in ascending order, each occurrence with its uses. It reads every chunk once, some leaves in one transaction, and keeps no object. The [example](../examples/visit.rs) compares it with `get` and `Rows::row` for each occurrence, on one million nodes and two million uses, a pack of 180 MB:
+
+```sh
+cargo run --release --locked --all-features --example visit -- 1000000
+```
+
+| Loaded with | Milliseconds, single and visit | Million instructions | Peak MB of the allocator |
+|---|---:|---:|---:|
+| `Verify::Now` | 835 and 255 | 8,375 and 2,475 | 261 and 261 |
+| `load_mapped` | 1,040 and 204 | 9,975 and 2,267 | 13.7 and 0.1 |
+| `Verify::OnRead` | 1,336 and 344 | 15,235 and 3,879 | 162 and 11.4 |
+| `Verify::OnRead`, `hold_at_most` 32 MiB | 1,531 and 512 | 16,341 and 5,032 | 155 and 4.4 |
+
+Medians of three runs, with loading, on a machine that was busy. What is mapped is not in the last column. Of the 11.4 MB nearly all are directories, which grow with the number of objects unless there is a limit.
 
 Against the targets:
 

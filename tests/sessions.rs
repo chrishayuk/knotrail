@@ -170,13 +170,27 @@ fn a_damaged_row_or_result_is_never_used_and_a_lost_one_is_no_damage() {
         again.settle(&g).unwrap();
         assert_eq!(live(&again), live(&s), "{damage}");
         (0..3).for_each(|t| assert_eq!(again.value(t, 3), s.value(t, 3)));
-        // The next save puts it right.
+        // The next save puts it right. Only if a result is gone does it drop
+        // all of them. Then the session gives up what it took, and they are back with the save
+        // after that.
         sessions.save(&mut desk.repo, NAME, &mut again).unwrap();
+        desk.audit().unwrap();
+        let gives_up = damage.starts_with("DELETE FROM knotrail_result");
+        assert_eq!(live_or_none(&again).contains(&None), gives_up, "{damage}");
+        if gives_up {
+            again.settle(&desk.graph()).unwrap();
+            assert_eq!(live(&again), live(&s), "{damage}");
+            sessions.save(&mut desk.repo, NAME, &mut again).unwrap();
+        }
         let sessions = desk.sessions(ROOMY);
         let again = desk.open(&sessions, LIMITS);
         assert_eq!(sessions.rejected(), 0, "{damage}");
         assert_eq!(live(&again), live(&s), "{damage}");
     }
+}
+fn live_or_none(s: &Session<Sums>) -> Vec<Option<Pin>> {
+    let places = (0..s.ticks()).flat_map(|t| (1..=NODES).map(move |n| (t, n)));
+    places.map(|(t, n)| s.cause(t, n)).collect()
 }
 fn is_stale(outcome: Result<(), Failed>) -> bool {
     matches!(outcome, Err(Failed::Store(Failure::Graph(Error::Stale))))

@@ -94,12 +94,12 @@ fn a_map_of_long_keys_is_the_same_however_it_was_made() {
             key[5] = random.below(if round % 2 == 0 { 40 } else { 4000 });
             let new = (random.below(3) > 0).then(|| vec![7; random.below(3) as usize]);
             if new.is_some() || plain.contains_key(&key) {
-                changes.insert(key, new);
+                changes.insert(key, new.map(Into::into));
             }
         }
         for (key, new) in &changes {
             match new {
-                Some(value) => _ = plain.insert(*key, value.clone()),
+                Some(value) => _ = plain.insert(*key, value.to_vec()),
                 None => _ = plain.remove(key),
             }
         }

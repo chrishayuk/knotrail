@@ -170,8 +170,23 @@ impl<C: Codec + 'static> Sessions<C> {
     ///
     /// This is the repair for derived data that
     /// [`audit`](crate::compute::tables::audit) refuses. A save does it by itself if the
-    /// damage is in its way. Damage that no save meets stays until this is called, and
-    /// costs time only.
+    /// damage is in its way. If something was found to be wrong before and the count of the
+    /// results is lost or does not match them any more, the save is refused as
+    /// [`Failed::Suspect`] instead, and only this call drops them. Damage that no save
+    /// meets stays until this is called, and costs time only.
+    ///
+    /// **It is also for whoever does not trust the saved results.** A running session that took
+    /// one of them, here or in another process, gives up the results that it holds with its
+    /// next save and computes them again. What was observed, the log and the checkpoints stay.
+    /// So this costs computing also if it is only called to save space. A session that computed
+    /// all of them itself keeps them. v0.10.1 and earlier do not notice, and a session that
+    /// runs there has to be opened again.
+    ///
+    /// **This does not undo what was learned from a wrong result.** The graphs of an evolution
+    /// stay, nothing says that they are wrong, and it is not in doubt. For one that learns, this
+    /// is one step of several. After it come verifying every checkpoint, a new one that is verified too, and
+    /// [learning again](super::Evolution::learn_again) if one is found to be wrong. The section
+    /// "If you do not trust the saved results" of `docs/compute.md` has all the calls.
     ///
     /// SQLite checks the whole file before and after. If anything else in it is damaged,
     /// this is refused as [`Failed::File`] and changes nothing.
@@ -479,9 +494,19 @@ impl<C: Codec + 'static> Sessions<C> {
                 false => tables::seen(gate.tx(), seen, name),
             };
             let whose = (&lineage, name, id.is_some());
+            // Nobody else wrote since, so to compare the results again would find the same.
+            let established = seen.results().filter(|_| !is_anew).map(|left| left.count);
+            // First of all, since the ledger can drop what it finds damaged.
+            let doubt = tables::Doubt::of_save(gate.tx(), established)?;
             let mut ledger = Ledger::open_for(gate, id, seen.held())?;
             let (codec, to) = (&*self.codec, branch.map(Some));
-            let mut put = tables::put(gate, whose, codec, session, to)?;
+            let mut put = tables::put((gate, doubt), whose, codec, session, to)?;
+            // What it took goes if the shared results were dropped since, now or by somebody
+            // else. What it computed without any of them says nothing worse than before.
+            let taken = session.state().taken.get();
+            let had_others = taken.is_some_and(|taken| *taken != ledger.epoch());
+            put.verdict.had_others = had_others;
+            put.is_shared &= !had_others;
             let known = &put.known;
             if is_anew {
                 ledger.doubt(known.id)?;
@@ -538,6 +563,15 @@ impl<C: Codec + 'static> Sessions<C> {
         }
         let (put, changed) = done.map_err(|failed| self.refused(repository, failed))?;
         *lock(&self.changed) = changed;
+        if let Some((left, reader)) = repository.established().zip(self.reader.as_ref()) {
+            // If this fails, or somebody looks something up just now, the next lookup finds
+            // out by itself. A save does not wait for that.
+            if let Ok(mut reader) = reader.try_lock() {
+                #[cfg(test)]
+                self.meet(again::Moment::Committed, true);
+                _ = reader.follow(left, || repository.established().is_some());
+            }
+        }
         let filed = self.filing(put.known.id, put.filed);
         Ok((put.saved, filed))
     }
@@ -637,8 +671,8 @@ impl<C: Codec + 'static> Recall<C::Value> for Sessions<C> {
         };
         let codec = &*self.codec;
         let found = lock(reader).look(known, |tx| tables::recall(tx, codec, cause));
-        let found = match found {
-            Ok(Heard::Same(found)) => found,
+        let (found, epoch) = match found {
+            Ok(Heard::Same(found, epoch)) => (found, epoch),
             Ok(Heard::Refuted) => return Recalled::Refuted,
             // What cannot be read now is as good as missing, here and below.
             Ok(Heard::Unsure) | Err(_) => return Recalled::Nothing,
@@ -651,7 +685,9 @@ impl<C: Codec + 'static> Recall<C::Value> for Sessions<C> {
                 .fetch_add(is_damaged.into(), Ordering::Relaxed);
             None
         });
-        found.map_or(Recalled::Nothing, |kept| Recalled::Found(Box::new(kept)))
+        found.map_or(Recalled::Nothing, |kept| {
+            Recalled::Found(Box::new(kept), epoch)
+        })
     }
 }
 

@@ -6,7 +6,7 @@ cargo fmt --manifest-path qualify/larql/Cargo.toml --check
 cargo fmt --manifest-path convert/Cargo.toml --check
 cargo clippy --workspace --locked --all-targets --all-features -- -D warnings
 cargo test --locked -p knotrail --no-default-features
-for feature in digest query sqlite ordered2 compute; do
+for feature in digest query sqlite ordered2 compute dense; do
   cargo clippy --locked -p knotrail --lib --features "$feature" -- -D warnings
   cargo test --locked -p knotrail --features "$feature"
 done
@@ -41,6 +41,7 @@ cargo run --locked -p knotrail --example rates --all-features -- 1000 100
 cargo run --locked -p knotrail --example saving --all-features -- 100 10
 cargo run --locked -p knotrail --example scale --all-features -- synthetic 1000
 cargo run --locked -p knotrail --example trials --all-features -- 1000
+cargo run --locked -p knotrail --example visit --all-features -- 2000
 outgrown=$(mktemp -d)
 cargo run --locked -p knotrail --example outgrown --all-features -- build "$outgrown/graph" 2000
 cargo run --locked -p knotrail --example outgrown --all-features -- edit "$outgrown/graph" 20 >"$outgrown/published"
@@ -63,6 +64,12 @@ forged=$(mktemp -d)
 KNOTRAIL_FORGED="$forged" python3 scripts/check-ordered2.py
 KNOTRAIL_FORGED="$forged" cargo test --locked -p knotrail --features ordered2 --test pinned -- --ignored
 rm -r "$forged"
+# Each of two implementations of the dense form reads what the other one wrote.
+exchanged=$(mktemp -d)
+python3 scripts/make-dense.py "$exchanged"
+KNOTRAIL_DENSE="$exchanged" cargo test --locked -p knotrail --all-features --lib -- --ignored packs_of_another_writer
+python3 scripts/check-dense.py "$exchanged/rust" --flips 200
+rm -r "$exchanged"
 repositories=$(mktemp -d)
 KNOTRAIL_REPOSITORIES="$repositories" cargo test --locked -p knotrail --all-features --test storage_histories
 python3 scripts/check-repositories.py "$repositories"

@@ -174,7 +174,8 @@ impl<O: Operations> Session<O> {
     /// a delay can read of those before it from then on.
     fn reach(&self, graph: &Graph<'_>) -> Result<BTreeSet<Place>, Refusal<O::Error>> {
         let ticks = self.ticks();
-        let last = ticks - 1;
+        // Nobody makes one before the first tick. A log that somebody made up can say so.
+        let last = ticks.checked_sub(1).ok_or(Error::Missing)?;
         let graphs = self.graphs(graph);
         let mut reach = everything(&self.meter, graphs.at(last)?.graph(), last)?;
         let mut wanted: BTreeMap<u64, BTreeSet<Id>> = BTreeMap::new();

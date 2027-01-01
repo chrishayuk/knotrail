@@ -116,22 +116,43 @@ pub enum Work {
     Backup,
     /// Of a session, in a file of its own.
     Save,
+    /// A compaction into the dense form.
+    #[cfg(feature = "dense")]
+    CompactDense,
+    /// Both indexes dropped from such a form, and built again.
+    #[cfg(feature = "dense")]
+    Reindex,
 }
 impl Work {
-    pub const ALL: [Work; 5] = [
+    pub const ALL: &[Work] = &[
         Work::Publish,
         Work::PublishPacked,
         Work::Compact,
         Work::Backup,
         Work::Save,
+        #[cfg(feature = "dense")]
+        Work::CompactDense,
+        #[cfg(feature = "dense")]
+        Work::Reindex,
     ];
     pub fn of_repository() -> impl Iterator<Item = Work> {
-        Self::ALL.into_iter().filter(|work| *work != Work::Save)
+        Self::ALL.iter().copied().filter(|work| *work != Work::Save)
     }
     /// Whether anybody can see afterwards that it took effect.
     pub fn shows(self) -> bool {
         matches!(self, Work::Publish | Work::PublishPacked | Work::Save)
     }
+}
+#[cfg(feature = "dense")]
+pub fn reindex(repo: &mut Repository, store: &Store<'_>) -> Result<(), Failure> {
+    repo.compact_dense(store, &[], LIMIT)?;
+    for derived in Derived::ALL {
+        repo.drop_index(derived)?;
+    }
+    for derived in Derived::ALL {
+        repo.build_index(derived, LIMIT)?;
+    }
+    Ok(())
 }
 pub fn backup_in(dir: &Path) -> PathBuf {
     dir.join("copy")
@@ -179,6 +200,10 @@ impl Sample {
             Work::Publish => _ = repo.publish(MAIN, &self.next, &[])?,
             Work::PublishPacked => _ = repo.publish_packed(MAIN, &self.next, &[])?,
             Work::Compact => _ = repo.compact(&self.store, &[], LIMIT)?,
+            #[cfg(feature = "dense")]
+            Work::CompactDense => _ = repo.compact_dense(&self.store, &[], LIMIT)?,
+            #[cfg(feature = "dense")]
+            Work::Reindex => reindex(repo, &self.store)?,
             Work::Backup => _ = repo.backup(&backup_in(dir))?,
             Work::Save => unreachable!("it has a file of its own"),
         }

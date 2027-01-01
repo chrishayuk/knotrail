@@ -26,7 +26,7 @@ use std::{
 const MISFITS: usize = 16;
 
 /// Bring what is derived up to date: first take back what no longer holds, which is all of it
-/// if a result was found wrong or nobody vouches for them, and then add something. Returns
+/// if a result was found wrong, and then add something. Returns
 /// what the second part does.
 pub(in crate::compute) fn derive<O: Operations, T>(
     ledger: &mut Ledger<'_>,

@@ -1,10 +1,88 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **`Repository::import_dense_pieces` takes a new graph use by use** (feature `dense`). `import_dense` needs every row as a whole, so one row with millions of uses sets how much memory the import takes. The commit is the same, and both calls write the same pack of the graph. It can also write the indexes at once, each to the pack that `build_index` would write.
+
+### Changed
+
+- **`import_dense` and `build_index` hold less in memory.** The upper levels of each map are written along with the lower ones, and the digest of an object is kept once. With a graph of 40 million occurrences and 121 million uses, given use by use, the process took at most 408 MB and not 2.1 GB. Identities are the same, and v0.11.0 reads the new packs. **A pack is not byte for byte the one that v0.11.0 writes from the same rows:** its chunks are in another order, and it was 0.2 percent larger.
+
+### Fixed
+
+- **A repository can be created again after a loss of power that left only the journal of its file.** `create` refused that name until somebody removed the journal, although no page was in it. A journal that holds a page is still refused. If the file itself is left without its beginning, nobody can tell whose it is. It stays refused, and the message now says that the file and its journal can be deleted. Nothing that was acknowledged was ever lost by this.
+
+## [v0.11.0](https://github.com/chrishayuk/knotrail/releases/tag/v0.11.0) — 2027-01-01
+
+**Stored graphs in fewer bytes, as an experiment that is off unless you ask for it, and less work for first commits and long rows.** Without the feature `dense` the files are those of v0.10, in both directions, and no identity changes.
+
+### Added
+
+- **The feature `dense` keeps a stored graph in a compact form.** Every occurrence, use, commit and state keeps its identity and can be read and changed by itself. A graph with 40 million occurrences and 121 million uses took 5.36 GB and not 15.4, and 1.92 GB without its two indexes. Graphs of large byte values gain little. [What it saves, what it costs and how to go back](docs/compact-storage.md).
+  - `Repository::compact_dense` writes it and `Repository::compact` writes the usual form again. Later commits are kept as what differs from older chunks: 199 to 633 bytes for each of 1,000 scattered changes, where it was 6,700 to 15,000.
+  - `Repository::import_dense` writes a new graph while its rows arrive. `Repository::sort_within` says in how much memory its uses are sorted, 64 MiB unless it is called.
+  - `Repository::drop_index` and `build_index` leave out an index and build it again, `without` says which ones are, and `Error::Unindexed` refuses what needs them.
+  - `Repository::damaged_blocks` names what is lost if such a pack is damaged.
+- **A program without the feature refuses a compact repository** by the name of the feature, and so do v0.10 and before. Nothing is changed by that. Keep a backup: the form is an experiment and can change.
+
+### Changed
+
+- **A first commit takes less memory.** It is built in order and without a second copy of its edits. On one graph of 590,000 occurrences the peak went from 1.79 to 1.02 GB.
+- **An edit in a long row looks up only what changed.** A changed use in a row of a million took 0.25 to 0.45 seconds and not 2.7 to 9.2. An edit no longer checks or mends the index entries of uses that it leaves alone, so damage there is found by `audit` or by reading it, and not by chance. Identities and refusals are the same for every graph that passes `audit`.
+
+## [v0.10.3](https://github.com/chrishayuk/knotrail/releases/tag/v0.10.3) — 2027-01-01
+
+**A way to read all or much of a stored graph once, in order, without keeping it.** Nothing else in the engine has changed. Files and identities stay as they are, and files of v0.10.2 open without a step.
+
+### Added
+
+- **`Graph::visit` goes through a range of identities in ascending order** and gives each occurrence with its uses, as the new enum `Visited`. One `get` and one `row` for each identity search from the root every time, and with `Verify::OnRead` what they read stays in the store. A visit reads each chunk once and keeps no object. The directories of the segments stay in memory, unless `Store::hold_at_most` limits them. On one million nodes with two million uses it took between a quarter and a third of the instructions. [Measurements](docs/ordered2.md).
+- **What a visit met is complete only after `Ok`.** If something is damaged or cannot be read, it ends there with the error that a single read has. Damage just behind the range can end it too, since it can read the chunk after the range to see that it has ended. The language bindings do not have it yet.
+
+## [v0.10.2](https://github.com/chrishayuk/knotrail/releases/tag/v0.10.2) — 2026-12-30
+
+**A repair for repositories in which a result was found to be wrong, and long runs that take less.** It concerns you if v0.10.0 or v0.10.1 wrote into such a repository. If another evolution with a broken operation was then saved for the first time, without `Sessions::begin_evolution` after the finding, one with the right operations could learn wrong graphs without a word. **If nothing was found to be wrong in your repository, this fault cannot have hit you, and no save is refused for suspect results.**
+
+**Before you upgrade, copy each repository and its packs.** After the upgrade a save into a file in which something was found to be wrong can be refused, until you drop its saved results yourself. They can be the only copy there is. The first point below says what to do. The format of the files has not changed.
+
+The history of the repository was written again on 29 December 2026, so nearly every commit has a new id. The files are the same. [Old and new ids](COMMITS.md).
+
+### Changed
+
+- **After a result was found to be wrong, a save can be refused as `Failed::Suspect`, which is new.** If v0.9.0, v0.10.0 or v0.10.1 wrote results into the file after that, some can be wrong, and nothing tells which. They can also be the only copy, if their operation is gone. Earlier versions dropped them without a word or used them. This one does neither: it writes nothing, and the session keeps what it was told. **So before you upgrade, copy each repository and its packs, and ask `Repository::has_suspect_results` or `knotrail audit`.** Drop the results with `Sessions::forget_results` or the new command `knotrail forget-results`, save again, and take the steps for results that you do not trust. **Move every process to this version before anything is written after a refutation.** If v0.10.0 or v0.10.1 goes on writing into such a file, nothing in it may show that, and another evolution can learn wrong graphs from what they share. A repository in which nothing was found to be wrong is never refused for this. [What to do](docs/compute.md#when-a-save-is-refused-because-of-suspect-results).
+- **Reading a log with many checkpoints takes much less.** For each one the engine looked through the entries from the end and decoded all that it passed, each time the log was read. A session of 100,000 ticks with a verified checkpoint every 100 took 12.7 million million instructions in training, and takes 1.25 now. Answers, files and refusals are the same.
+- **Holding more ticks costs memory and no work in a session that learns.** At each tick the engine went through all that it knew of older results, which grew with `held_ticks`. 10,000 ticks with 2,000 held take 56 thousand million instructions with their saves in place of 61.
+- **Verifying a checkpoint of an evolution does not go over its whole history any more.** It compared the graph of every tick with the one before. Now it starts from the last checkpoint that counts, and goes back if a tick from before is needed, and before it says that a checkpoint is wrong. 20,000 ticks with a verified checkpoint every 1,000 and 4 MB for graphs take 180 thousand million instructions with their saves in place of 607. What remains grows slowly, since every commit is still looked up in the directories. It pays off where many ticks lie before that checkpoint. In histories of up to 44 steps it runs 6 to 9 percent more operations than before, since it often has to go back. Receipts and refusals are the same. [What verifying does not check](docs/compute.md#checkpoints).
+- **After a result was found to be wrong, a save does not compare all saved results again.** It did, and so did the first lookup after it, each time. Both leave it out now while nobody else writes. With 300,000 results a save of one tick takes 12 million instructions in place of 439. Where somebody else can have written, this version also looks once at each session of the file, to find results that nobody vouches for. That grows with the number of sessions and not with their ticks, since it reads the first entry and a few single rows of each.
+- **The documentation names a call whose charge depends on a limit.** If a budget for logical work ends `Evolution::learn_again` within a tick, a session with `held_ticks` can get further in that call than one without, and the charge of all calls together can differ. Graphs and values are the same. v0.10.0 has it too, and nothing has changed. [Which calls](docs/compute.md#learning-again-under-a-limit).
+- **The documentation has all the steps for somebody who does not trust the saved results.** `Sessions::forget_results` drops results and does not undo what an evolution learned from one. The text for v0.10.1 and before said to verify checkpoints. That is not enough: if all of them are from before the wrong result was taken, each is confirmed and the wrong graphs stay, and while the result is in the file it can be served on. If you have only done that, [take all the steps](docs/compute.md#if-you-do-not-trust-the-saved-results). They now verify what stands in the file before the first save, so that others learn nothing wrong from it if you have to stop in between.
+
+### Fixed
+
+- **An evolution in doubt shares no result, not even with the save that finds the doubt.** In v0.10.0 and v0.10.1 that save did. It takes a result that was found to be wrong in the repository, and another evolution with a broken operation that is saved for the first time after that, without `Sessions::begin_evolution` since. Then **an evolution with the right operations could learn wrong graphs without a word,** and stay `Trust::Unquestioned`. One that learned again could serve its own old results. Files of these versions are recognised: after a refutation none of their shared results is used. **Graphs that were learned from them stay wrong.** [What to do](docs/compute.md#when-a-result-was-found-to-be-wrong). After a refutation, move every process to this version.
+- **No save makes a saved result count that nobody computed.** If the count of the results was lost, or did not match them, a save counted whatever was there anew, and from then on the audit accepted a wrong value too. Now these results go and are computed again, also in a file that lost only this count. A session that had taken one of them gives up what it holds, also if another session saved first. One that computed all of it itself keeps it. The same goes for `Sessions::forget_results`, after which such a session brought a wrong result back. The same holds for results that were found to be wrong and came back with an older table, which could be served without a word. In a repository where something was found to be wrong, all results are compared with their count for this, at opening and with each save. That reads one digest for each result. The format of files does not change, and v0.10.0 goes on with them.
+- **Verifying a checkpoint in a log that somebody made up is refused, and does not panic,** if the checkpoint has a tick that nobody observed. Only builds with overflow checks panicked. Others refused it already.
+
+## [v0.10.1](https://github.com/chrishayuk/knotrail/releases/tag/v0.10.1) — 2026-12-29
+
+**A repair for evolutions with `Options::held_ticks`.** v0.10.0 could learn wrong graphs under that limit and save them without a word. If you have set it, read the first point. Nothing else in the engine has changed, and files stay as they are.
+
+### Fixed
+
+- **An evolution with `Options::held_ticks` could learn wrong graphs without a word.** This can have hit you if all of these are true: you set `held_ticks`, your operations choose what they read (`Operations::is_candidate` and `Operations::select`), and you changed a tick further back than those that are held, with `Evolution::intervene`, `withdraw` or `reinstate`. The call answered `Ok`, and the graphs of later ticks could lack edits that an editor had proposed. They were saved, and neither opening nor `knotrail audit` notices them. `Log::verify_evolution` with `held_ticks` could confirm them. By default `held_ticks` is not set, and then nothing was wrong. What was observed, and the corrections, are right in the log. [How to find out, and how to mend it](docs/compute.md#graphs-that-v0100-learned-wrongly-under-a-limit).
+- **`Session::demand` hands out all that it was asked for.** Under the same conditions it could answer `Ok` although a result still read as `Status::Lost`. If a result cannot be had, it now refuses with `Refusal::Stuck`.
+
+### Documentation, corrected after the release
+
+- **What to do if you do not trust the saved results.** The documents said to verify checkpoints. That is not enough: if all of them are from before a wrong result was taken, each is confirmed, and graphs that an evolution learned from it stay wrong. `Sessions::forget_results` does not undo what was learned either. If you have only done one of these, [take all the steps](docs/compute.md#if-you-do-not-trust-the-saved-results). The engine is the same.
+
 ## [v0.10.0](https://github.com/chrishayuk/knotrail/releases/tag/v0.10.0) — 2026-12-29
 
 **Long runs in less memory, and no trust in what was learned from a wrong result.** A session can hold the results of some ticks only, read its evidence and graphs again from the repository, and open within the same limits. Changes in a growing graph and corrections of the recent past take fewer instructions. A computation that was found to be wrong is not forgotten by a restart.
 
-**Memory is not completely bounded yet.** A session still holds 130 to 170 bytes for each tick after it was opened, and needs more than 300 while it opens, measured with 10,000 ticks. This is to come down in v0.10.1. [What the limits cover](docs/compute.md#limits-on-memory).
+**Memory is not completely bounded yet.** A session still holds 130 to 170 bytes for each tick after it was opened, and needs more than 300 while it opens, measured with 10,000 ticks. This is to come down in a later v0.10. [What the limits cover](docs/compute.md#limits-on-memory).
 
 Files of v0.9.0 open, and v0.9.0 opens files of this version. Two tables are new and optional, and what v0.9.0 does not know of them costs computation. **After a result was found to be wrong, [move every process to this version](docs/compute.md#when-a-result-was-found-to-be-wrong):** v0.9.0 goes on learning from graphs that are in doubt. **Look for [commits that v0.9.0 left out](docs/compute.md#commits-that-v090-left-out)** if you ever rebased an evolution on a commit that it had learned itself.
 

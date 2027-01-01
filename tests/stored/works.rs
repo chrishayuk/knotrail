@@ -13,6 +13,17 @@ use knotrail::{
 use rusqlite::Connection;
 use std::{collections::BTreeSet, fmt::Debug, fs, io, path::Path, sync::Arc};
 
+/// The only use of a node, which leads to the next one.
+#[cfg(feature = "dense")]
+fn one(owner: u64) -> EdgeDecl {
+    EdgeDecl {
+        id: owner,
+        target: 1 + owner % NODES,
+        port: 0,
+        weight: 1.0,
+        body: Body::new("next", 1, &[]).unwrap(),
+    }
+}
 /// What somebody finds who opens the files again.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Look {
@@ -69,6 +80,22 @@ pub enum Step {
     /// A commit, with a row in a table of the caller in the same transaction.
     Rows,
     Compact,
+    /// Into the dense form.
+    #[cfg(feature = "dense")]
+    CompactDense,
+    /// A commit made from what the repository has. Only such a one can be written as
+    /// changes of older chunks, and only in a dense repository.
+    #[cfg(feature = "dense")]
+    Later,
+    /// The same for uses: one for every node at first, and then another target for one.
+    #[cfg(feature = "dense")]
+    Uses,
+    /// Leave out an index, whose packs can be deleted then.
+    #[cfg(feature = "dense")]
+    DropIndex,
+    /// Build it again.
+    #[cfg(feature = "dense")]
+    BuildIndex,
     Backup,
     /// Delete the packs that a compaction replaced, as its caller may.
     Sweep,
@@ -95,6 +122,8 @@ struct Seen {
     heads: Heads,
     notes: Vec<Vec<u8>>,
     packs: BTreeSet<Pin>,
+    /// Which indexes are left out.
+    without: String,
     /// The level of each segment in the database.
     levels: Vec<i64>,
     /// How many rows the table of the caller has.
@@ -143,6 +172,19 @@ impl History {
         let levels = |n: usize| self.states[n].as_ref().map(|seen| seen.levels.clone());
         levels(0) == Some(vec![0; 15]) && levels(1) == Some(vec![1])
     }
+    /// Whether the backup that this work makes has chunks that are written as changes.
+    #[cfg(feature = "dense")]
+    pub fn has_changes(&self) -> bool {
+        let live = self.files.copy("power");
+        let mut repo = None;
+        for step in &self.steps {
+            self.step(*step, &mut repo, &live.0).unwrap();
+        }
+        let db = Connection::open(backup_in(&live.0)).unwrap();
+        let sql = "SELECT EXISTS(SELECT 1 FROM knotrail_part
+            WHERE substr(data,1,8)=CAST('KTSEG005' AS BLOB))";
+        db.query_row(sql, [], |r| r.get(0)).unwrap()
+    }
     fn is_new(&self) -> bool {
         self.steps[0] == Step::Create
     }
@@ -168,7 +210,21 @@ impl History {
     fn step(&self, step: Step, repo: &mut Option<Repository>, dir: &Path) -> Result<(), Failure> {
         let file = &dir.join("graph");
         if step == Step::Create {
-            *repo = Some(Repository::create(file, self.durability)?);
+            let create = || Repository::create(file, self.durability);
+            *repo = Some(match create() {
+                // Nobody can tell whose it is without its beginning. Do what the refusal says.
+                Err(Failure::Io(e)) if e.kind() == io::ErrorKind::Interrupted => {
+                    assert!(
+                        e.to_string().contains("delete the file and its journal"),
+                        "{e}"
+                    );
+                    for name in ["graph", "graph-journal"] {
+                        fs::remove_file(dir.join(name))?;
+                    }
+                    create()?
+                }
+                created => created?,
+            });
             return Ok(());
         }
         if step == Step::Reopen || repo.is_none() {
@@ -199,6 +255,40 @@ impl History {
             Step::Join => _ = repo.publish(SMALL, self.small.last().unwrap(), &[])?,
             Step::Rows => _ = repo.publish(MAIN, &sample.next, &[note])?,
             Step::Compact => _ = repo.compact(&repo.load(Verify::Now)?, &[], LIMIT)?,
+            #[cfg(feature = "dense")]
+            Step::CompactDense => {
+                _ = repo.compact_dense(&repo.load(Verify::Now)?, &[], LIMIT)?;
+            }
+            #[cfg(feature = "dense")]
+            Step::Later => {
+                let store = repo.load(Verify::OnRead)?;
+                let tip = repo.head(MAIN)?.unwrap();
+                // Another value each time, and the same one whenever this is done again.
+                let value = 1000 + i64::from(tip[0]);
+                let next = commit(&store, &[tip], &[put(1, value), put(NODES, value)])?;
+                repo.publish(MAIN, &next, &[])?;
+            }
+            #[cfg(feature = "dense")]
+            Step::Uses => {
+                let store = repo.load(Verify::OnRead)?;
+                let tip = repo.head(MAIN)?.unwrap();
+                let edits = match Graph::open(&store, tip)?.row(1)?.uses().first() {
+                    Some(first) => {
+                        let mut first = first.declaration();
+                        first.target = 1 + first.target % NODES;
+                        vec![Edit::ReplaceEdge(first)]
+                    }
+                    None => (1..=NODES)
+                        .map(|id| Edit::SetRow(id, vec![one(id)]))
+                        .collect(),
+                };
+                let next = commit(&store, &[tip], &edits)?;
+                repo.publish(MAIN, &next, &[])?;
+            }
+            #[cfg(feature = "dense")]
+            Step::DropIndex => _ = repo.drop_index(Derived::Incoming)?,
+            #[cfg(feature = "dense")]
+            Step::BuildIndex => _ = repo.build_index(Derived::Incoming, 1_000)?,
             Step::Backup => _ = repo.backup(&backup_in(dir))?,
             Step::Sweep => {
                 for path in repo.unreferenced()? {
@@ -219,6 +309,10 @@ impl History {
     fn see(&self, dir: &Path) -> Result<Option<Seen>, Failure> {
         let repo = match quick(&dir.join("graph")) {
             Err(Failure::Io(e)) if self.is_new() && is_absent(&e) => return Ok(None),
+            // Made in part. The advice is to create it again, and going on does that.
+            Err(Failure::Io(e)) if self.is_new() && e.kind() == io::ErrorKind::Interrupted => {
+                return Ok(None);
+            }
             repo => repo?,
         };
         let copy = backup_in(dir);
@@ -232,18 +326,45 @@ impl History {
             0 => 0,
             _ => db.query_row("SELECT count(*) FROM caller", [], |r| r.get(0))?,
         };
+        #[cfg(feature = "dense")]
+        let without = repo.without()?;
+        #[cfg(not(feature = "dense"))]
+        let without: Vec<()> = vec![];
+        let mut packs = BTreeSet::new();
+        for pack in repo.packs()? {
+            // An index that is being built is in its pack before it counts as there. Whoever
+            // goes on then builds it with that.
+            if without.is_empty() || !is_of_incoming(&pack.path)? {
+                packs.insert(pack.pin);
+            }
+        }
         Ok(Some(Seen {
+            without: format!("{without:?}"),
+            packs,
             levels,
             rows,
             heads: check_all(&repo)?,
             notes: repo.notes(WHY)?,
-            packs: repo.packs()?.into_iter().map(|pack| pack.pin).collect(),
             backup: match copy.try_exists()? {
                 true => Some(check_all(&quick(&copy)?)?),
                 false => None,
             },
         }))
     }
+}
+/// Whether the first block of a dense pack has chunks of the index that says who uses what.
+/// Each index has packs of its own, so then nothing else is in there.
+fn is_of_incoming(pack: &Path) -> io::Result<bool> {
+    const MAGIC: &[u8] = b"KTSEG004";
+    /// Behind what a chunk begins with.
+    const LETTER: usize = 5;
+    Ok(match fs::read(pack)?.strip_prefix(MAGIC) {
+        // Chunks in columns, with the letter of their map.
+        Some([1, letter, ..]) => *letter == b'R',
+        // One object as it is, with its length: the empty root.
+        Some([0, 1, _, object @ ..]) => object.get(LETTER) == Some(&b'R'),
+        _ => false,
+    })
 }
 const SMALL: &str = "small";
 /// With the two of the sample they are sixteen.
@@ -397,6 +518,8 @@ impl Saving {
             // As a stopped process leaves it, with everything still in the log.
             work.files = live.copy("power");
         } else {
+            // Closed, so it has no log, and the first save has to make one.
+            drop(repo);
             work.files = live.copy("power");
         }
         work

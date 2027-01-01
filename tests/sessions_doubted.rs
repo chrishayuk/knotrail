@@ -103,6 +103,11 @@ impl Desk {
         let sessions = self.sessions.clone();
         sessions.save_evolution(&mut self.repo, name, evolution)
     }
+    /// What somebody does who is told to by [`Failed::Suspect`].
+    fn forget(&mut self) {
+        let sessions = self.sessions.clone();
+        sessions.forget_results(&mut self.repo).unwrap();
+    }
     fn open_as(&mut self, name: &str, options: Options) -> Evolution<Pupil> {
         self.store = self.repo.load(Verify::OnRead).unwrap();
         let (sessions, store) = (self.sessions.clone(), &mut self.store);
@@ -318,6 +323,13 @@ fn a_lost_row_costs_learning_and_no_answer() {
         let mut opened = desk.open_as(NAME, LIMITS);
         assert_eq!(opened.trust(), Trust::Doubtful, "{harm}");
         learn(&mut desk, &mut opened);
+        // Nobody can tell from whom the saved results are. What was learned waits.
+        let refused = desk.save_as(NAME, &mut opened);
+        assert!(
+            matches!(refused, Err(Failed::Suspect)),
+            "{harm}: {refused:?}"
+        );
+        desk.forget();
         desk.save_as(NAME, &mut opened).unwrap();
         assert!(
             commits(&desk.open_as(NAME, LIMITS)) == commits(&right),
@@ -518,6 +530,9 @@ fn what_no_list_and_no_log_names_ends_no_doubt() {
     );
     let mut opened = desk.open_as(NAME, LIMITS);
     assert_eq!(opened.trust(), Trust::Doubtful);
+    let refused = desk.save_as(NAME, &mut opened);
+    assert!(matches!(refused, Err(Failed::Suspect)), "{refused:?}");
+    desk.forget();
     for _ in 0..2 {
         learn_rest(&mut desk, &mut opened);
         let refused = desk.save_as(NAME, &mut opened);

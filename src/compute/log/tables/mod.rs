@@ -26,9 +26,12 @@ pub(crate) use bases::{given, is_refuted, look as look_at, Limit, Parents};
 pub(crate) use check::{check_all, check_results};
 pub(crate) use checkpoints::unfit;
 pub(in crate::compute) use checkpoints::{again, keep_in};
-pub(in crate::compute) use doubt::{refutations, refutations_or_why, NOTHING};
+pub(crate) use doubt::is_suspect;
+pub(in crate::compute) use doubt::{refutations, refutations_or_why, Before as Doubt, NOTHING};
 pub(in crate::compute) use gate::{guarded, Gate, Start};
 pub(in crate::compute) use heard::{Heard, Listener};
+#[cfg(test)]
+pub(in crate::compute) use ledger::COMPARED;
 pub(in crate::compute) use ledger::{held, Ledger};
 pub(in crate::compute) use origin::{begun_by, origin, Source, Traced};
 pub(in crate::compute) use owed::{list, Doubts, Owing};
@@ -129,7 +132,9 @@ pub enum Failed {
     Result(Pin),
     /// Rows or results are not those that were saved last, or their tables contradict
     /// themselves. The audit says so, and so does [`save`] if that is in its way. A save
-    /// by [`Sessions`](super::super::Sessions) drops them and goes on instead.
+    /// by [`Sessions`](super::super::Sessions) drops them and goes on instead. It is refused as
+    /// [`Self::Suspect`] if something was found to be wrong before and the count of the results
+    /// is lost or does not match them any more.
     Derived,
     /// The checkpoint of this entry was written and is not found, so the table of
     /// checkpoints is damaged. Nothing was saved. The session can be saved without it.
@@ -150,6 +155,19 @@ pub enum Failed {
     /// this comes back each time, the file has lost what was found to be wrong. Then nothing
     /// learned in it can count again, and a new repository is the way out.
     Refuted,
+    /// The file has saved results that nobody vouches for, and a save would have to drop them.
+    /// Something was found to be wrong, and then a version wrote some that did not know of it,
+    /// or that shared those of an evolution in doubt. **They can be the only copy there is,** if
+    /// their operation is gone. So nothing was written, and the session or the evolution is as it
+    /// was, with everything that is not saved yet. Do not end the program. Copy the file and its
+    /// packs, call [`forget_results`](super::super::Sessions::forget_results), and save again.
+    /// What was learned from them stays wrong, so then take the steps of "If you do not trust
+    /// the saved results" in `docs/compute.md`.
+    ///
+    /// [`Repository::has_suspect_results`](crate::ordered2::Repository::has_suspect_results)
+    /// says so before a long run begins. A file in which nothing was found to be wrong is never
+    /// refused for this.
+    Suspect,
     /// The evidence, the results and the branch were saved, and **what was learned again
     /// does not count,** since another result was found to be wrong meanwhile. The evolution
     /// is still doubtful. [Learn again](super::super::Evolution::learn_again) once more.
@@ -218,6 +236,15 @@ impl fmt::Display for Failed {
                  graphs were learned again, or because the row of a session is damaged and \
                  nobody can tell. Learn them again. If that is refused each time, go on in a \
                  new repository",
+            ),
+            Self::Suspect => f.write_str(
+                "no session is saved into this file until its old results are dropped. After a \
+                 result was found to be wrong, an older version wrote some that can be wrong \
+                 too, and they can be the only copy. Copy the file and its packs. Then drop the \
+                 results with `Sessions::forget_results` or `knotrail forget-results`. A program \
+                 that is running can save after that. Graphs that were learned from them stay \
+                 wrong, so then take the steps of \"If you do not trust the saved results\" in \
+                 docs/compute.md",
             ),
             Self::Superseded => f.write_str(
                 "the evolution was saved, but what was learned again does not count, because \
@@ -441,9 +468,10 @@ where
 {
     sealing(tx, || {
         guarded(tx, Start::Healthy, |gate| {
+            let doubt = Doubt::of_save(gate.tx(), None)?;
             let mut ledger = Ledger::open(gate)?;
             let to = Some(branch);
-            let mut put = put(gate, (lineage, name, false), codec, session, to)?;
+            let mut put = put((gate, doubt), (lineage, name, false), codec, session, to)?;
             let lacks = derive(&mut ledger, &put, session, |ledger| {
                 let changed = session.state().dirty.since(ledger.turn(put.known.id));
                 // Nothing new gets a row here.
@@ -478,8 +506,8 @@ pub(in crate::compute) struct Put {
     pub is_shared: bool,
     /// The ticks that were new, each with its entry and the bytes of that.
     pub filed: Vec<(u64, Filed, usize)>,
-    /// Whether every shared result goes, because one was found to be wrong now, or
-    /// because somebody wrote some who did not know of one.
+    /// Whether every shared result goes, because one was found to be wrong now, or because
+    /// there are none and this begins anew.
     drops_results: bool,
     /// The number and the digest of each.
     new: Vec<(u64, Pin)>,
@@ -512,9 +540,10 @@ impl Put {
 }
 /// Write the truth. Then [`derive`] has to close every row that it puts in doubt. Without
 /// a branch the session goes on following the one that its row names. Beside the name
-/// stands whether [`seen`] knows it.
+/// stands whether [`seen`] knows it, and beside the gate the count of the shared results
+/// that they are known to have.
 pub(in crate::compute) fn put<O, C>(
-    gate: &Gate<'_>,
+    (gate, mut doubt): (&Gate<'_>, doubt::Before),
     (lineage, name, is_seen): (&Pin, &str, bool),
     codec: &C,
     session: &Session<O>,
@@ -532,7 +561,6 @@ where
         contract: ExecutionContract::of(session.operations(), codec),
     };
     let found = find_in(tx, is_seen, name)?;
-    let mut doubt = doubt::Before::read(tx)?;
     let before = doubt.refutations();
     let sound = session.state().sound;
     // One that took nothing from here yet has nothing to doubt.
@@ -679,7 +707,13 @@ where
         last: (row.entries - 1, row.last),
         old: completing,
     });
-    let is_doubtful = session.is_doubtful() && completing.is_none();
+    // This decides from what the save itself found, since the session hears of it only when all
+    // is written. The next evolution would learn from what is shared until then.
+    let now = doubt.refutations();
+    let is_trusted = match session.subject() {
+        Subject::Session => now.is_some(),
+        _ => now == Some(NOTHING) || recovered.is_some(),
+    };
     Ok(Put {
         saved: state.notes.saved((first.digest(), &last), row.ticks),
         known,
@@ -689,13 +723,14 @@ where
             refuted: doubt.refutations(),
             is_sound,
             is_questioned,
+            had_others: false,
             recovered,
         },
         drops_results: is_refuting || !doubt.is_vouched(),
         doubt: Some(doubt),
         trusted,
         source: session.source().cloned(),
-        is_shared: is_sound && !is_doubtful,
+        is_shared: is_sound && is_trusted,
         filed,
         new,
         before: before_new,
@@ -744,7 +779,7 @@ fn add(tx: &Transaction<'_>, id: i64, entry: &Entry) -> Result<(), Failed> {
     Ok(())
 }
 /// One entry, checked with the digest of the one before it.
-fn entry(tx: &Transaction<'_>, id: i64, row: &SessionRow, number: u64) -> Result<Entry, Failed> {
+fn entry(tx: &Connection, id: i64, row: &SessionRow, number: u64) -> Result<Entry, Failed> {
     let find = |number: u64| -> Result<(Vec<u8>, Pin), Failed> {
         let columns = |r: &rusqlite::Row<'_>| Ok((r.get(0)?, r.get(1)?));
         let found = tx
@@ -899,6 +934,8 @@ pub(in crate::compute) struct Opened<V> {
     /// if together they are not those that were saved last.
     pub commits: Result<Commits, Failed>,
     pub rows: Rows<V>,
+    /// The [epoch](crate::compute::memo::Lent::taken) of the shared results.
+    pub epoch: Option<i64>,
     /// What the last save wrote down about places without a row.
     pub owing: Owing,
     /// See [`Refutations`]. None if that is not known.
@@ -1005,16 +1042,15 @@ pub(in crate::compute) fn open<C: Codec>(
     outline_all(tx, &known, &mut outline.log)?;
     let (refuted, found) = judge(tx, known.id, &mut outline.log)?;
     let recovered = found.map(|(at, _)| at);
-    // Somebody who knows nothing of this may have written them.
-    if refuted != Some(NOTHING) {
-        let are_its_own = found.is_some_and(|(_, are_its_own)| are_its_own);
-        // v0.9.0 puts a result in the place of another one of the same cause, and the rows
-        // of every session that shares it stay as they are.
-        let is_vouched = refuted.map_or(Ok(false), |now| doubt::is_vouched_here(tx, now))?;
-        if !are_its_own || !is_vouched {
-            // One that never stopped gave up everything then, and pays for all of it again.
-            (rows, owing) = (Rows::default(), Owing::Unknown);
-        }
+    // Somebody who knows nothing of a refutation may have written them.
+    let are_its_own = refuted == Some(NOTHING) || found.is_some_and(|(_, own)| own);
+    // v0.9.0 puts a result in the place of another one of the same cause, and the rows of
+    // every session that shares it stay as they are. And if the count of the results is
+    // lost, nobody says of any of them that it was computed.
+    let is_vouched = refuted.map_or(Ok(false), |now| doubt::is_vouched_here(tx, now, None))?;
+    if !are_its_own || !is_vouched {
+        // One that never stopped gave up everything then, and pays for all of it again.
+        (rows, owing) = (Rows::default(), Owing::Unknown);
     }
     if let Some(written) = &mut rows.written {
         written.is_listed = matches!(owing, Owing::Listed(_));
@@ -1026,6 +1062,7 @@ pub(in crate::compute) fn open<C: Codec>(
         recovered,
         commits,
         rows,
+        epoch: ledger::epoch_of(tx)?,
         owing,
         row,
     };

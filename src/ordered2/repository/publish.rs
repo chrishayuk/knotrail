@@ -13,6 +13,8 @@ use super::{
     shelf::Shelf,
     sql, Note, Pack, Repository,
 };
+#[cfg(feature = "dense")]
+use crate::ordered2::schema::Derived;
 use crate::{
     database::{sibling, LOG_FILE},
     ordered2::{
@@ -93,6 +95,15 @@ impl<'t> Contents<'t> {
         }
         Ok(seen.len() as i64)
     }
+}
+/// Add what is new in a commit, in the form that this repository has for it.
+fn add_commit(tx: &Transaction<'_>, files: &Files, commit: &Commit) -> Result<(), Failure> {
+    #[cfg(feature = "dense")]
+    if super::changes::add_commit(tx, files, commit)? {
+        return Ok(());
+    }
+    let _ = files;
+    add_segment(tx, commit.segment())
 }
 /// What a commit needs beyond its segment and its first parent, and nobody
 /// published here. Refuses a merge with a parent that is not published.
@@ -187,7 +198,7 @@ fn write_commits(
         if let Some(lacking) = lacking(tx, files, commit)? {
             add_segment(tx, &lacking)?;
         }
-        add_segment(tx, commit.segment())?;
+        add_commit(tx, files, commit)?;
         added.insert(commit.pin());
     }
     for pin in named {
@@ -271,6 +282,14 @@ impl Repository {
             self.check_once(damage);
         }
         done
+    }
+    /// Make sure of a transaction that stopped naming packs. Whatever the durability, since
+    /// the caller may delete them now.
+    pub(super) fn sync_log(&self) -> Result<(), Failure> {
+        self.committed(|| {
+            File::open(sibling(&self.files.file, LOG_FILE))?.sync_all()?;
+            self.place.check()
+        })
     }
     /// Do what is left after a transaction was committed. The caller has to be able to
     /// tell a failure from one that left everything as it was.
@@ -543,7 +562,8 @@ impl Repository {
     }
     /// Like [`Repository::publish`], with the segment written straight to a pack
     /// file. Use it for a first import, or whenever a segment is many
-    /// megabytes, which SQLite would write twice.
+    /// megabytes, which SQLite would write twice. A repository with dense packs gets
+    /// another one, so its name is not the pin of the segment.
     pub fn publish_packed(
         &mut self,
         branch: &str,
@@ -564,8 +584,17 @@ impl Repository {
         notes::may_say(notes)?;
         let segment = commit.segment();
         let mut made = vec![];
+        #[cfg(feature = "dense")]
+        let is_dense = is_packed && super::dense::is_allowed(&self.db)?;
+        #[cfg(not(feature = "dense"))]
+        let is_dense = false;
         let pack = is_packed
-            .then(|| install(&self.files, segment, &mut made))
+            .then(|| match is_dense {
+                #[cfg(feature = "dense")]
+                true => (self.files)
+                    .install(&mut made, |out| super::import::write_segment(segment, out)),
+                _ => install(&self.files, segment, &mut made),
+            })
             .transpose()?;
         let files = self.files.clone();
         let out = self.transact(|tx| {
@@ -573,9 +602,14 @@ impl Repository {
             if let Some(lacking) = lacking(tx, &files, commit)? {
                 add_segment(tx, &lacking)?;
             }
+            #[cfg(feature = "dense")]
+            if is_dense {
+                // A compaction can have ended it meanwhile.
+                super::dense::begin(tx)?;
+            }
             match &pack {
                 Some(pack) => add_pack(tx, pack)?,
-                None => add_segment(tx, segment)?,
+                None => add_commit(tx, &files, commit)?,
             }
             notes::add(tx, notes)?;
             let pin = commit.pin();
@@ -603,7 +637,7 @@ impl Repository {
     /// Somebody else may have written one with the same content and be about to
     /// name it. That happens inside a write transaction, which looks for the
     /// file. So does this, and whichever comes second notices the other.
-    fn discard(&mut self, made: &[Pack]) {
+    pub(super) fn discard(&mut self, made: &[Pack]) {
         let mut remove = || -> Result<(), Failure> {
             self.place.check()?;
             let immediate = TransactionBehavior::Immediate;
@@ -652,6 +686,9 @@ impl Repository {
     /// [`Damage::Segments`]. If only the order of rows or an index is wrong,
     /// [`Self::recover`] is a way out.
     ///
+    /// If an index was left out (feature `dense`), this is refused as
+    /// [`Error::Unindexed`]. Build it first.
+    ///
     /// The index that a saved session opens with is kept, unless it is lost or damaged. If
     /// it could not be read just then, this is refused as [`Error::Unread`] and writes
     /// nothing. Try again.
@@ -661,7 +698,17 @@ impl Repository {
         roots: &[Pin],
         limit: usize,
     ) -> Result<Pack, Failure> {
-        self.compact_with(store, limit, |db| {
+        let mut packs = self.compact_as(store, roots, limit, false)?;
+        Ok(packs.remove(0))
+    }
+    pub(super) fn compact_as(
+        &mut self,
+        store: &Store<'_>,
+        roots: &[Pin],
+        limit: usize,
+        is_dense: bool,
+    ) -> Result<Vec<Pack>, Failure> {
+        self.compact_with(store, (limit, is_dense), |db| {
             let mut all = roots.to_vec();
             all.extend(saved(db)?);
             Ok(all)
@@ -685,13 +732,15 @@ impl Repository {
     pub(crate) fn compact_with(
         &mut self,
         store: &Store<'_>,
-        limit: usize,
+        (limit, is_dense): (usize, bool),
         mut roots: impl FnMut(&Connection) -> Result<Vec<Pin>, Failure>,
-    ) -> Result<Pack, Failure> {
+    ) -> Result<Vec<Pack>, Failure> {
         let mut named = |db: &Connection| -> Result<Vec<Pin>, Failure> {
             let tips = heads::all(db)?.into_iter().map(|(_, tip, _)| tip);
             Ok(tips.chain(roots(db)?).collect())
         };
+        #[cfg(not(feature = "dense"))]
+        debug_assert!(!is_dense);
         self.is_writable()?;
         let tips = {
             let tx = self.db.unchecked_transaction()?;
@@ -706,10 +755,47 @@ impl Repository {
                 _ => failure,
             })?
         };
+        #[cfg(feature = "dense")]
+        let without: Vec<_> = Derived::ALL
+            .into_iter()
+            .filter(|derived| store.may_lack(derived.map()))
+            .collect();
+        #[cfg(feature = "dense")]
+        if !is_dense && !without.is_empty() {
+            // Nobody else could read it.
+            return Err(Error::Unindexed.into());
+        }
         let mut walk = Walk::default();
+        #[cfg(feature = "dense")]
+        {
+            walk.without.clone_from(&without);
+            walk.is_dense = is_dense;
+        }
         let order = walk.add(store, &tips, limit)?;
         let mut made = vec![];
-        let pack = (self.files).install(&mut made, |out| store.pack(&order, out))?;
+        let mut packed = vec![];
+        #[cfg(feature = "dense")]
+        if is_dense {
+            // Each index has a pack of its own, so that it can go.
+            for part in [None].into_iter().chain(Derived::ALL.map(Some)) {
+                if part.is_some_and(|derived| without.contains(&derived)) {
+                    continue;
+                }
+                let ids = order.of(part);
+                let pack = (self.files)
+                    .install(&mut made, |out| store.pack_dense(&ids, &order.bases, out));
+                match pack {
+                    Ok(pack) => packed.push(pack),
+                    Err(e) => {
+                        self.discard(&made);
+                        return Err(e);
+                    }
+                }
+            }
+        }
+        if !is_dense {
+            packed.push((self.files).install(&mut made, |out| store.pack(&order.pins, out))?);
+        }
         let mut found = None;
         let (files, can_lend) = (self.files.clone(), self.can_lend());
         let done = self.transact(|tx| {
@@ -730,11 +816,20 @@ impl Repository {
                 now.read_from(Outside::new(Shelf::open(&files, BTreeSet::new(), Some(0))?));
             }
             let now = if can_lend { &now } else { store };
+            #[cfg(feature = "dense")]
+            if super::derived::left_out(tx)?
+                .iter()
+                .any(|d| !without.contains(d))
+                && !walk.has(&tips)
+            {
+                // A new commit may lack what the others here have.
+                return Err(Error::Stale.into());
+            }
             let indexes = indexes(tx, now)?;
             if !walk.has(&tips) {
                 let order = walk.add(now, &tips, limit)?;
                 let mut bytes = vec![];
-                let pin = now.pack(&order, &mut bytes)?;
+                let pin = now.pack(&order.pins, &mut bytes)?;
                 rest = Some(Segment::from_parts(pin, bytes));
             }
             // Again, since others could write meanwhile.
@@ -747,7 +842,20 @@ impl Repository {
                 let dropped = tx.execute(sql::DROP_PACK, [old.pin])?;
                 seal::one_row(dropped, Damage::Repository)?;
             }
-            add_pack(tx, &pack)?;
+            #[cfg(feature = "dense")]
+            {
+                match is_dense {
+                    true => super::dense::begin(tx)?,
+                    false => super::dense::end(tx)?,
+                }
+                // Every chunk was written whole.
+                super::changes::end(tx)?;
+            }
+            #[cfg(feature = "dense")]
+            super::derived::say(tx, &without)?;
+            for pack in &packed {
+                add_pack(tx, pack)?;
+            }
             for index in &indexes {
                 add_segment(tx, index)?;
             }
@@ -765,12 +873,8 @@ impl Repository {
             return Err(self.refuse(found));
         }
         done.inspect_err(|_| self.discard(&made))?;
-        // Whatever the durability, since the caller may delete the old packs now.
-        self.committed(|| {
-            File::open(sibling(&self.files.file, LOG_FILE))?.sync_all()?;
-            self.place.check()
-        })?;
-        Ok(pack)
+        self.sync_log()?;
+        Ok(packed)
     }
 }
 
@@ -843,7 +947,7 @@ mod tests {
     #[test]
     fn compaction_reads_the_roots_of_other_tables() {
         let mut repo = Repository::create(":memory:".as_ref(), Durability::System).unwrap();
-        let refused = repo.compact_with(&Store::new(), 9, |_| Err(Error::Limit.into()));
+        let refused = repo.compact_with(&Store::new(), (9, false), |_| Err(Error::Limit.into()));
         assert!(matches!(refused, Err(Failure::Graph(Error::Limit))));
         let scratch = Scratch::new("named");
         let mut repo = Repository::create(&scratch.0.join("graph"), Durability::System).unwrap();
@@ -861,7 +965,7 @@ mod tests {
                 db.query_row("SELECT tip FROM other", [], |r| r.get(0))?
             ])
         };
-        repo.compact_with(&store, 9, roots).unwrap();
+        repo.compact_with(&store, (9, false), roots).unwrap();
         let kept = repo.load(Verify::Now).unwrap();
         assert!(Graph::open(&kept, learned).unwrap().get(1).is_ok());
         repo.compact(&store, &[], 9).unwrap();
@@ -891,7 +995,7 @@ mod tests {
             }
             Ok(vec![])
         };
-        repo.compact_with(&store, 9, racing).unwrap();
+        repo.compact_with(&store, (9, false), racing).unwrap();
         let now = repo.load(Verify::Now).unwrap();
         assert!(repo
             .branches()
@@ -930,7 +1034,7 @@ mod tests {
                 Ok(vec![])
             }
         };
-        let refused = repo.compact_with(&store, 9, damaging(""));
+        let refused = repo.compact_with(&store, (9, false), damaging(""));
         assert!(matches!(refused, Err(Failure::File(_))), "{refused:?}");
         assert_eq!(packs(), 0);
         let next = repo.branch("other", "main");
@@ -943,7 +1047,7 @@ mod tests {
         heal.execute_batch("DELETE FROM knotrail_note").unwrap();
         let mut repo = Repository::open(&file, Durability::System).unwrap();
         repo.compact(&store, &[], 9).unwrap();
-        let refused = repo.compact_with(&store, 9, damaging("DELETE FROM knotrail_pack"));
+        let refused = repo.compact_with(&store, (9, false), damaging("DELETE FROM knotrail_pack"));
         let is_named = matches!(refused, Err(Failure::Damaged(Damage::Repository)));
         assert!(is_named, "{refused:?}");
         assert_eq!(packs(), 1);

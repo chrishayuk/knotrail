@@ -388,6 +388,7 @@ impl<'p, 'g, O: Operations> Context<'p, 'g, O> {
         foresees: Choice,
     ) -> Result<[BTreeSet<Place>; 2], Refusal<O::Error>> {
         self.meter.proceed()?;
+        self.meter.reaches(tick)?;
         if self.evidence.replacement((tick, id)).is_some() {
             return Ok(Default::default());
         }
@@ -470,6 +471,7 @@ impl<'p, 'g, O: Operations> Context<'p, 'g, O> {
         let meter = self.meter;
         meter.proceed()?;
         let (tick, id) = place;
+        meter.reaches(tick)?;
         // Opened only if something is not known already.
         let graph = OnceCell::new();
         let open = || match graph.get() {
@@ -583,11 +585,18 @@ impl<'p, 'g, O: Operations> Context<'p, 'g, O> {
         let mut found = Found::new();
         let index = self.graphs.index.as_ref();
         let watched = index.map_or(Ok(None), |index| index.watched_by(id))?;
-        let watched = watched.unwrap_or_else(|| self.topics.watched_by(id, tick).collect());
+        let watched = match watched {
+            Some(watched) => watched,
+            None => self
+                .topics
+                .watched_by(id, tick)
+                .or_ask(self.meter)?
+                .collect(),
+        };
         for topic in watched {
             let mut ids = index.map_or(Ok(vec![]), |index| index.under(&topic))?;
             self.meter.read(ids.len())?;
-            for id in self.topics.under(topic, tick) {
+            for id in self.topics.under(topic, tick).or_ask(self.meter)? {
                 self.meter.read(1)?;
                 ids.push(id);
             }

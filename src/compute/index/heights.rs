@@ -159,7 +159,7 @@ impl<'a> OrderIndex<'a> {
             highest = highest.max(height);
             let new = (height, was_heard || plan.heard.contains(id));
             if old != Some(new) {
-                changes.insert(key(*id), Some(encode(new.0, new.1)?));
+                changes.insert(key(*id), Some(encode(new.0, new.1)?.into()));
             }
         }
         for id in &difference.removed {

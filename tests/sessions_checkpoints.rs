@@ -105,6 +105,21 @@ impl Desk {
     fn save(&mut self, name: &str, session: &mut Session<Pupil>) {
         self.sessions.save(&mut self.repo, name, session).unwrap();
     }
+    /// Nobody can vouch for the results that are there. So the save is refused, which the file
+    /// said before, and the same session is saved once somebody dropped them.
+    fn save_or_forget(&mut self, name: &str, session: &mut Session<Pupil>, refused: &mut u32) {
+        let before = *refused;
+        let is_suspect = Repository::has_suspect_results(&self.scratch.0.join("graph")).unwrap();
+        match self.sessions.save(&mut self.repo, name, session) {
+            Err(Failed::Suspect) => {
+                *refused += 1;
+                self.sessions.forget_results(&mut self.repo).unwrap();
+                self.save(name, session);
+            }
+            done => done.unwrap(),
+        }
+        assert_eq!(*refused > before, is_suspect);
+    }
     fn open(&self, name: &str) -> Session<Pupil> {
         let (ops, store) = (drifting(0), &self.store);
         let opened = self.sessions.open(&self.repo, name, ops, store, LIMITS);
@@ -662,6 +677,7 @@ fn refutations_are_found_again_without_their_table() {
     let known = refutations(&desk).unwrap();
     // One log with one receipt.
     assert_eq!(known.len(), 80);
+    let mut refused = 0;
     for harm in [
         "DROP TABLE knotrail_doubt",
         "DELETE FROM knotrail_doubt",
@@ -673,9 +689,11 @@ fn refutations_are_found_again_without_their_table() {
         let mut again = desk.open(OTHER);
         let graph = desk.graph();
         again.observe(&graph, [(PROMPT, 0.5)]).unwrap();
-        desk.save(OTHER, &mut again);
+        desk.save_or_forget(OTHER, &mut again, &mut refused);
         assert_eq!(refutations(&desk).as_ref(), Some(&known), "{harm}");
     }
+    // The refutation dropped all results, so there was none to vouch for at the first one.
+    assert_eq!(refused, 4);
 }
 /// A session that only runs has results of another one. Once somebody finds that one to be
 /// wrong, a lookup says so, and from the next call on nothing of it is left.
@@ -866,4 +884,122 @@ fn what_was_computed_since_a_refutation_is_there_after_opening() {
     assert_eq!(runs, 0);
     let rows = opened.spent().restoring;
     assert_eq!(rows, Work::default());
+}
+
+/// The table that remembers what was refuted.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Doubt {
+    Kept,
+    Lost,
+    Older,
+}
+/// Who saves after the tables were put back, before anybody opens a session.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Saver {
+    Nobody,
+    /// A session that is new here.
+    New,
+    /// One that was open all the time, and goes on by a tick.
+    Running,
+}
+/// Results that were refuted come back, as tables of an older copy and without anybody making
+/// a digest. The rest is newer: it knows the refutation, and an honest session has saved its
+/// results since. The table that remembers refutations is there, lost or older too. Somebody
+/// saves first or nobody does. Results are found by their rows, or only by their cause.
+/// **Whoever opens a session gets the right values.**
+#[test]
+fn older_tables_do_not_bring_back_what_was_refuted() {
+    let _alone = alone();
+    let all = ["placed", "result", "derived"];
+    let mut wrong = vec![];
+    let mut all_cases = 0;
+    let mut refused = 0;
+    let ways =
+        [Doubt::Kept, Doubt::Lost, Doubt::Older].map(|doubt| [(doubt, false), (doubt, true)]);
+    let ways = ways.concat();
+    for (chosen, (doubt, by_cause)) in (1..8usize).flat_map(|c| ways.iter().map(move |w| (c, *w))) {
+        for saver in [Saver::Nobody, Saver::New, Saver::Running] {
+            all_cases += 1;
+            let tables: Vec<&str> = (0..3)
+                .filter(|i| chosen >> i & 1 == 1)
+                .map(|i| all[i])
+                .collect();
+            let mut desk = Desk::new();
+            let right = seen(&desk.session(0, LIMITS));
+            let mut running = desk.session(WRONG, LIMITS);
+            desk.save(OTHER, &mut running);
+            let mut one = desk.session(WRONG, LIMITS);
+            let receipt = desk.mark(&mut one);
+            assert!(receipt.finding.is_some());
+            [&one, &running].into_iter().for_each(mend);
+            assert_eq!(one.admit(&receipt), Ok(true));
+            let copy = desk.scratch.0.join("before").display().to_string();
+            desk.run(&format!("VACUUM main INTO '{copy}'"));
+            desk.save(NAME, &mut one);
+            let mut opened = desk.open(NAME);
+            assert!(settled(&mut opened, &desk.graph()) == right);
+            desk.save(NAME, &mut opened);
+
+            let db = desk.db();
+            db.execute_batch(&format!("ATTACH '{copy}' AS old; BEGIN"))
+                .unwrap();
+            for table in &tables {
+                let put = "DELETE FROM main.knotrail_# ; INSERT INTO main.knotrail_# SELECT * FROM old.knotrail_#";
+                db.execute_batch(&put.replace('#', table)).unwrap();
+            }
+            match doubt {
+                Doubt::Kept => {}
+                Doubt::Lost => db.execute_batch("DELETE FROM knotrail_doubt").unwrap(),
+                Doubt::Older => {
+                    let is_there =
+                        "SELECT count(*) FROM old.sqlite_schema WHERE name='knotrail_doubt'";
+                    let is_there: i64 = db.query_row(is_there, [], |r| r.get(0)).unwrap();
+                    assert_eq!(is_there, 1);
+                    let put = "DELETE FROM main.knotrail_doubt;
+                        INSERT INTO main.knotrail_doubt SELECT * FROM old.knotrail_doubt";
+                    db.execute_batch(put).unwrap();
+                }
+            }
+            if by_cause {
+                let drop =
+                    "DELETE FROM knotrail_placed; DELETE FROM knotrail_derived WHERE session<>0";
+                db.execute_batch(drop).unwrap();
+            }
+            seal::seal(&db);
+            db.execute_batch("COMMIT").unwrap();
+            drop(db);
+            match saver {
+                Saver::Nobody => {}
+                Saver::New => {
+                    let mut new = desk.session(0, LIMITS);
+                    desk.save_or_forget("third", &mut new, &mut refused);
+                }
+                Saver::Running => {
+                    opened.observe(&desk.graph(), [(PROMPT, 0.75)]).unwrap();
+                    desk.save_or_forget(NAME, &mut opened, &mut refused);
+                }
+            }
+            for name in [OTHER, NAME] {
+                if name == NAME && saver == Saver::Running {
+                    // It has a tick more than the right one here.
+                    continue;
+                }
+                let is_accepted = desk.audit(name).is_ok();
+                let mut again = desk.open(name);
+                if settled(&mut again, &desk.graph()) != right {
+                    wrong.push(format!(
+                        "{name}: older {tables:?}, doubt {doubt:?}, by cause {by_cause}, {saver:?} saved, audit accepts {is_accepted}"
+                    ));
+                }
+            }
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{} served a refuted value in {all_cases} cases:\n{}",
+        wrong.len(),
+        wrong.join("\n")
+    );
+    // Somebody saves in 84 of the cases. In 4 the results are still those that were vouched for.
+    assert_eq!((all_cases, refused), (126, 80));
 }

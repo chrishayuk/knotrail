@@ -1,6 +1,7 @@
 //! What a session knows at one moment, and how to go back to it.
 #[cfg(feature = "sqlite")]
 use super::dirty::Written;
+use super::Refusal;
 use super::{
     budget::Work,
     dirty::Dirty,
@@ -8,6 +9,7 @@ use super::{
     index::{Base, Side},
     log::{Note, Notes},
     lost::{Lost, Ran},
+    meter::Meter,
     order::Order,
     reach::Difference,
     revisions::Revisions,
@@ -21,6 +23,7 @@ use crate::{ordered2::Graph, Error, Id, Pin};
 use std::{
     collections::{BTreeMap, BTreeSet},
     ops::Range,
+    sync::OnceLock,
 };
 
 /// Changes go through the methods, so that a trial can be taken back.
@@ -65,6 +68,9 @@ pub(super) struct State<V> {
     /// Whether results may be found by their cause outside the session. Not between
     /// a receipt that found a difference and the save that drops what is there.
     pub is_lent: bool,
+    /// Whether any result here can come from the shared ones, and which those were. See
+    /// [`super::memo::Lent::taken`].
+    pub taken: OnceLock<i64>,
     pub delays: Delays,
     /// Kept only while changes may be followed less than all the way. See
     /// [`super::Session::skip_provenance`].
@@ -254,6 +260,7 @@ impl<V> State<V> {
             dirty: Dirty::default(),
             sound: None,
             is_lent: true,
+            taken: OnceLock::new(),
             delays: Delays::default(),
             order: None,
             topics: Topics::default(),
@@ -500,13 +507,13 @@ impl<V> State<V> {
         }
     }
     /// Everyone who depends on what is under any of these.
-    pub fn watchers(
+    pub fn watchers<E>(
         &self,
-        graph: &Graph<'_>,
+        (graph, meter): (&Graph<'_>, &Meter),
         topics: &BTreeSet<Topic>,
         tick: u64,
-    ) -> Result<BTreeSet<Id>, Error> {
-        let mut watchers = self.topics.watchers(topics, tick);
+    ) -> Result<BTreeSet<Id>, Refusal<E>> {
+        let mut watchers = self.topics.watchers(topics, tick).or_ask(meter)?;
         if let Some(base) = &self.base {
             watchers.extend(base.related(graph, topics, Side::Watched)?);
         }
@@ -532,6 +539,10 @@ impl<V> State<V> {
     }
     /// Uses can read this far back.
     pub fn lengthen(&mut self, delay: u64) {
+        #[cfg(test)]
+        if super::session::known::MISSES_DELAYS.get() && self.stale.is_since_later() {
+            return;
+        }
         self.delays.longest = self.delays.longest.max(delay);
     }
     /// Note the longest delay in the row of an occurrence.

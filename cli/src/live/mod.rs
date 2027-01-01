@@ -11,6 +11,7 @@ mod view;
 
 use crate::{checked, read, Result};
 pub use change::Change;
+pub(crate) use formula::Bits;
 use knotrail::{compute::Refusal, Error};
 use serde_json::Value;
 use std::path::Path;

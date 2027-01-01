@@ -161,6 +161,27 @@ fn on_system(steps: &[Step]) -> History {
 const CREATE: [Step; 3] = [Step::Create, Step::Import, Step::Branch];
 /// The caller deletes the old packs as soon as it may.
 const COMPACT: [Step; 2] = [Step::Compact, Step::Sweep];
+/// Into the dense form, on from there and back.
+#[cfg(feature = "dense")]
+const DENSE: [Step; 6] = [
+    Step::CompactDense,
+    Step::Sweep,
+    Step::Next,
+    Step::Backup,
+    Step::Compact,
+    Step::Sweep,
+];
+/// Commits written as changes, a copy of them, and all of it into one pack.
+#[cfg(feature = "dense")]
+const CHANGES: [Step; 7] = [
+    Step::CompactDense,
+    Step::Later,
+    Step::Later,
+    Step::Backup,
+    Step::Later,
+    Step::CompactDense,
+    Step::Sweep,
+];
 /// The log is moved to the database twice, begun anew over the old one, removed
 /// and made again.
 const LIFE: [Step; 11] = [
@@ -208,6 +229,41 @@ fn a_store_that_closes_the_database_last_loses_nothing() {
 #[ignore = "by hand, before a release"]
 fn a_compaction_loses_nothing() {
     keeps_all(&on_device(&COMPACT), SOME);
+}
+#[cfg(feature = "dense")]
+#[test]
+#[ignore = "by hand, before a release"]
+fn a_dense_compaction_loses_nothing() {
+    keeps_all(&on_device(&DENSE), SOME);
+    try_all(
+        &on_system(&DENSE),
+        Device::KeepsSynced,
+        Promise::KeepsAll,
+        SOME,
+    );
+    try_all(
+        &on_system(&DENSE),
+        Device::HasCache,
+        Promise::MayGoBack,
+        SOME,
+    );
+}
+#[cfg(feature = "dense")]
+#[test]
+#[ignore = "by hand, before a release"]
+fn commits_written_as_changes_are_there_once_acknowledged() {
+    let work = on_device(&CHANGES);
+    assert!(work.has_changes());
+    keeps_all(&work, SOME);
+}
+#[cfg(feature = "dense")]
+#[test]
+#[ignore = "by hand, before a release"]
+fn commits_written_as_changes_only_go_back_without_a_sync_of_the_device() {
+    let work = on_system(&CHANGES);
+    assert!(work.has_changes());
+    try_all(&work, Device::KeepsSynced, Promise::KeepsAll, SOME);
+    try_all(&work, Device::HasCache, Promise::MayGoBack, SOME);
 }
 #[test]
 #[ignore = "by hand, before a release"]
@@ -336,4 +392,42 @@ fn a_compaction_that_can_be_undone_is_noticed() {
     .unwrap();
     println!("{unread} states without the old packs and without the compaction");
     assert!(unread > 0);
+}
+
+/// The caller may delete the packs of an index that was dropped. So that must not be undone,
+/// also where the durability promises less.
+#[cfg(feature = "dense")]
+#[test]
+fn an_index_that_was_dropped_is_not_named_again() {
+    let steps = [Step::Uses, Step::CompactDense, Step::DropIndex, Step::Sweep];
+    keeps_all(&on_device(&steps), SOME);
+    for (device, promise) in [
+        (Device::KeepsSynced, Promise::KeepsAll),
+        (Device::HasCache, Promise::MayGoBack),
+    ] {
+        try_all(&on_system(&steps), device, promise, SOME);
+    }
+}
+#[cfg(feature = "dense")]
+#[test]
+fn an_index_that_is_dropped_and_built_again_survives() {
+    // With changes of that index in segments, which are written again without it.
+    let steps = [
+        Step::Uses,
+        Step::CompactDense,
+        Step::Uses,
+        Step::DropIndex,
+        Step::Sweep,
+        // No use changes, so it can be written without the index. Otherwise building it
+        // would lead back to what was there before.
+        Step::Later,
+        Step::BuildIndex,
+    ];
+    keeps_all(&on_device(&steps), SOME);
+    try_all(
+        &on_system(&steps),
+        Device::HasCache,
+        Promise::MayGoBack,
+        SOME,
+    );
 }

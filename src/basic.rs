@@ -39,6 +39,9 @@ pub enum Error {
     /// A file or database that holds the content could not be read. This says
     /// nothing about what is in it.
     Unread,
+    /// This needs an index that the repository was told to leave out. It says nothing about
+    /// what was asked for, and nothing is lost: the index can be built again.
+    Unindexed,
 }
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -52,6 +55,7 @@ impl fmt::Display for Error {
             Self::Lost => "a result was let go or lost, and can be computed again",
             Self::Limit => "a declared bound is exceeded",
             Self::Unread => "the storage could not be read",
+            Self::Unindexed => "an index was left out and has to be built first",
         })
     }
 }

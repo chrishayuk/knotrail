@@ -1,7 +1,7 @@
 //! A session or an evolution from its log.
 use super::{
-    checkpoint::commit_at, Checkpoint, Content, Entry, Fact, Finding, Kind, Log, Receipt, Standing,
-    Standings, Subject, Unread,
+    borrowed::Borrowed, checkpoint::commit_at, Checkpoint, Content, Entry, Fact, Finding, Kind,
+    Log, Receipt, Standing, Standings, Subject, Unread,
 };
 use crate::{
     compute::{
@@ -12,7 +12,13 @@ use crate::{
     ordered2::{Graph, Store},
     Error, Hex, Id, Pin,
 };
-use std::{error, fmt, sync::Arc};
+use std::{
+    error, fmt,
+    sync::{
+        atomic::{AtomicBool, Ordering::Relaxed},
+        Arc,
+    },
+};
 
 /// Why a log did not become a session again.
 #[derive(Debug, PartialEq, Eq)]
@@ -302,7 +308,7 @@ impl Log {
         let mut evolution = match (held, fresh) {
             (Some(entry), _) => {
                 let session = self.held(entry, start, ops, codec, store, options)?;
-                Evolution::with_commits(session, store, &start.commits).map_err(refused(entry))?
+                Evolution::with_commits(session, store, start.compared()).map_err(refused(entry))?
             }
             // Everything was learned anew there, so what was learned before says nothing.
             // It can come from a wrong result and need not be what is learned now.
@@ -398,7 +404,7 @@ impl Log {
         methods: Option<Pin>,
     ) -> Result<Start, Unmade<E>> {
         let standings = self.known(methods)?;
-        let Some((entry, commits)) = self.latest(&standings, u64::MAX, is_there)? else {
+        let Some((entry, commits)) = self.latest(&standings, u64::MAX, is_there, |_| false)? else {
             return Ok(Start::default());
         };
         let counts = |s: &&Standing| {
@@ -408,6 +414,7 @@ impl Log {
         Ok(Start {
             held: held.collect(),
             commits,
+            short: None,
         })
     }
     /// The latest checkpoint before an entry that a session can go on from, with
@@ -419,12 +426,16 @@ impl Log {
         standings: &Standings,
         before: u64,
         mut is_there: impl FnMut(Pin) -> Result<bool, Error>,
+        lists: impl Fn(&Commits) -> bool,
     ) -> Result<Option<(u64, Commits)>, Unmade<E>> {
         let all = standings.all.iter().rev().map(|standing| standing.entry);
         for entry in all.filter(|entry| *entry < before) {
             let Some(commits) = self.commits_of(standings, entry) else {
                 continue;
             };
+            if lists(&commits) {
+                return Ok(Some((entry, commits)));
+            }
             let mut are_there = true;
             for (_, pin) in &commits {
                 are_there = is_there(*pin).map_err(|e| refused(entry)(e.into()))?;
@@ -473,13 +484,15 @@ impl Log {
         if evidence.ticks() != ticks {
             return Err(Unread::Damaged { entry }.into());
         }
-        let first = start.commits.first().ok_or(Unread::Damaged { entry })?;
+        let first = start.compared().first().ok_or(Unread::Damaged { entry })?;
         let graph = Graph::named(store, first.1).map_err(|e| refused(entry)(e.into()))?;
         let session = Session::resume(ops, &graph, options, evidence, None);
         let mut session = session.map_err(refused(entry))?;
-        session
-            .run_on(store, &start.commits)
-            .map_err(refused(entry))?;
+        let done = match &start.short {
+            Some(asked) => session.run_since(store, &start.commits, asked.clone()),
+            None => session.run_on(store, &start.commits),
+        };
+        done.map_err(refused(entry))?;
         self.hold(start, &mut session, codec)?;
         Ok(session)
     }
@@ -555,7 +568,7 @@ impl Log {
         O: Operations,
         C: Codec<Value = O::Value>,
     {
-        let (start, held) = self.claim(entry, store, operation::named(&ops))?;
+        let (start, held) = self.claim(entry, store, operation::named(&ops), false)?;
         let making = making(&options, budget);
         let mut session = self.session_until(entry as usize, &start, ops, codec, store, making)?;
         let open = |pin| Graph::named(store, pin).map_err(|e| refused(entry)(e.into()));
@@ -571,6 +584,19 @@ impl Log {
     /// for, and cannot be followed to the end. What the evolution was before it last
     /// started from a commit again says nothing about the checkpoint. If the evidence from
     /// before has no place on the graphs learned from there, the finding names it.
+    ///
+    /// **This does not check the graphs before the checkpoint that it starts from,** only that
+    /// the store lists them. They count by the receipt of that one. An audit of the
+    /// repository reads and compares every object.
+    ///
+    /// It first tries to do without them. If a tick from before turns out to be needed, for
+    /// example because a use with a longer delay was learned, it begins again and goes over all
+    /// of them. It also does so before it says that there is a difference, and before it
+    /// refuses, unless the caller stopped it. Each attempt has the whole budget and asks the stop
+    /// function, so the physical work can be up to twice what the budget allows. The logical work
+    /// is that of one attempt, and what is found is the same. If a commit is not in the store,
+    /// the first attempt can have learned it again. The receipt can then name a later checkpoint
+    /// that counts as the one that it started from.
     pub fn verify_evolution<O, C>(
         &self,
         entry: u64,
@@ -587,17 +613,69 @@ impl Log {
         self.checkpoints
             .get(&entry)
             .ok_or(Unread::Damaged { entry })?;
-        let end = entry as usize;
         #[cfg(feature = "sqlite")]
         let mut budget = budget;
         #[cfg(feature = "sqlite")]
-        self.mend(end, &ops, codec, store, &options, &mut budget)?;
-        let (start, held) = self.claim(entry, store, operation::named(&ops))?;
+        self.mend(entry as usize, &ops, codec, store, &options, &mut budget)?;
+        // Most often nothing asks for a tick before the checkpoint that this starts from. Only
+        // what is computed there tells, so this tries it, with all of the budget.
+        let tried = (options.clone(), budget.clone());
+        let borrowed = Borrowed(&ops);
+        let tried = self.verified(entry, borrowed, codec, store, tried, true)?;
+        if let Some(made) = tried.counts() {
+            return made;
+        }
+        match self.verified(entry, ops, codec, store, (options, budget), false)? {
+            Verified::Done(made) => made,
+            // Nothing is left out here.
+            Verified::LacksPast => Err(Unread::Damaged { entry }.into()),
+        }
+    }
+    /// Make a checkpoint again. The short way knows no tick before the one that it starts from.
+    pub(super) fn verified<O, C>(
+        &self,
+        entry: u64,
+        ops: O,
+        codec: &C,
+        store: &mut Store<'_>,
+        (options, budget): (Options, Budget),
+        is_short: bool,
+    ) -> Result<Verified<O::Error>, Unmade<O::Error>>
+    where
+        O: Evolve,
+        C: Codec<Value = O::Value>,
+    {
+        let (start, held) = self.claim(entry, store, operation::named(&ops), is_short)?;
+        let made = self.remade(entry, ops, codec, store, (options, budget), (&start, held));
+        // Whatever came of it, a refusal too, can be due to what was not there.
+        let asked = start
+            .short
+            .as_ref()
+            .is_some_and(|asked| asked.load(Relaxed));
+        Ok(match asked {
+            true => Verified::LacksPast,
+            false => Verified::Done(made),
+        })
+    }
+    fn remade<O, C>(
+        &self,
+        entry: u64,
+        ops: O,
+        codec: &C,
+        store: &mut Store<'_>,
+        (options, budget): (Options, Budget),
+        (start, held): (&Start, &Checkpoint),
+    ) -> Result<Receipt, Unmade<O::Error>>
+    where
+        O: Evolve,
+        C: Codec<Value = O::Value>,
+    {
+        let end = entry as usize;
         let making = making(&options, budget);
         let mut first = None;
         let made = self.evolution_until(
             (end, Compared::Noted(&mut first)),
-            &start,
+            start,
             ops,
             codec,
             store,
@@ -606,7 +684,7 @@ impl Log {
         let mut evolution = match (made, first) {
             (Ok(evolution), _) => evolution,
             (Err(Unmade::Refused { refusal, .. }), Some(finding)) if has_no_place(&refusal) => {
-                return Ok(receipt_of(entry, &start, held, Some(finding)));
+                return Ok(receipt_of(entry, start, held, Some(finding)));
             }
             (Err(why), _) => return Err(why),
         };
@@ -614,7 +692,7 @@ impl Log {
         let open = |pin| Graph::named(store, pin).map_err(|e| refused(entry)(e.into()));
         let graph = open(session.revision())?;
         let made = session.content(&graph, codec, 0).map_err(refused(entry))?;
-        Ok(receipt(entry, &start, held, &made))
+        Ok(receipt(entry, start, held, &made))
     }
     /// What a checkpoint says, and where verifying it can start.
     fn claim<E>(
@@ -622,6 +700,7 @@ impl Log {
         entry: u64,
         store: &Store<'_>,
         methods: Option<Pin>,
+        is_short: bool,
     ) -> Result<(Start, &Checkpoint), Unmade<E>> {
         let held = self.checkpoints.get(&entry);
         let held = held.ok_or(Unread::Damaged { entry })?;
@@ -629,12 +708,15 @@ impl Log {
             return Err(Unmade::OtherMethods { entry });
         }
         // The receipt names one checkpoint, so it must not rest on another.
-        let start = self.latest(&self.known(methods)?, entry, |pin| {
-            Graph::is_there(store, pin)
-        })?;
+        let is_there = |pin| Graph::is_there(store, pin);
+        let lists = |commits: &Commits| {
+            is_short && store.lists(commits.iter().map(|(_, pin)| *pin).collect())
+        };
+        let start = self.latest(&self.known(methods)?, entry, is_there, lists)?;
         let start = start.map_or_else(Start::default, |(entry, commits)| Start {
             held: vec![entry],
             commits,
+            short: is_short.then(Arc::default),
         });
         Ok((start, held))
     }
@@ -836,8 +918,44 @@ pub(in crate::compute) struct Start {
     pub(super) held: Vec<u64>,
     /// The commits of all ticks before that one, and of the one after it.
     pub commits: Commits,
+    /// Set if nothing before the last two of them is looked at, and then whether somebody
+    /// needed that. See [`crate::compute::past`].
+    pub short: Option<Arc<AtomicBool>>,
+}
+/// What came of making a checkpoint again.
+pub(super) enum Verified<E> {
+    Done(Result<Receipt, Unmade<E>>),
+    /// It needed a tick that this way does not know, so nothing counts that it found.
+    LacksPast,
+}
+impl<E> Verified<E> {
+    /// What counts of the way that knows no earlier tick: that there is no difference, and
+    /// that the caller stopped it. **A finding refutes a checkpoint and a refusal leaves it
+    /// without a receipt,** so neither is given out before the other way has come to it too.
+    ///
+    /// Do not let more of it count because the two ways agree in every test. If the delays that
+    /// it starts with were too short, this way would find differences that are not there, and
+    /// nothing else would hold them back.
+    pub(super) fn counts(self) -> Option<Result<Receipt, Unmade<E>>> {
+        match self {
+            Self::Done(made) => Some(made).filter(|made| match made {
+                Ok(receipt) => receipt.finding.is_none(),
+                Err(Unmade::Refused { refusal, .. }) => matches!(refusal, Refusal::Stopped),
+                Err(_) => false,
+            }),
+            Self::LacksPast => None,
+        }
+    }
 }
 impl Start {
+    /// The commits that have to be compared.
+    fn compared(&self) -> &[(u64, Pin)] {
+        let from = match self.short {
+            Some(_) => self.commits.len().saturating_sub(2),
+            None => 0,
+        };
+        &self.commits[from..]
+    }
     pub fn entry(&self) -> Option<u64> {
         self.held.last().copied()
     }

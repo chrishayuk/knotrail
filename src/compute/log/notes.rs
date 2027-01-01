@@ -104,6 +104,9 @@ pub(in crate::compute) struct Verdict {
     pub is_sound: bool,
     /// Whether another session found a result to be wrong since the last save.
     pub is_questioned: bool,
+    /// Whether the session took a result of the file, and all results were dropped since. Then
+    /// it is as if it had taken none.
+    pub had_others: bool,
     /// The entry with which an evolution had learned everything after the last
     /// refutation, and its digest.
     pub recovered: Option<(u64, Pin)>,

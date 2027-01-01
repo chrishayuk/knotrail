@@ -168,7 +168,7 @@ fn results_that_are_not_found_stay_below_the_limit() {
     let (first, end) = last(&pages[pages.len() - 1]);
     damaged.exchange(first, end);
     const ROOM: u64 = 6000;
-    let mut sizes = vec![];
+    let (mut sizes, mut kept) = (vec![], 0);
     for round in 0..60 {
         let mut repo = Repository::open(&damaged.file(), Durability::System).unwrap();
         let sessions = Arc::new(Sessions::of(&mut repo, Bytes, ROOM).unwrap());
@@ -178,13 +178,17 @@ fn results_that_are_not_found_stay_below_the_limit() {
         s.intervene(&damaged.graph(), 0, 1, value).unwrap();
         sessions.save(&mut repo, name, &mut s).unwrap();
         assert!(sessions.held(&repo).unwrap() <= ROOM);
-        let count = "SELECT 121*count(*)+sum(length(value)) FROM knotrail_result NOT INDEXED";
+        let count =
+            "SELECT 121*count(*)+coalesce(sum(length(value)),0) FROM knotrail_result NOT INDEXED";
         let Value::Integer(bytes) = rows(&damaged, count)[0][0] else {
             panic!();
         };
         assert!(bytes as u64 <= ROOM, "{bytes}");
+        kept += u32::from(bytes > 0);
         sizes.push(fs::metadata(damaged.file()).unwrap().len());
     }
+    println!("{kept} rounds with results");
+    assert!(kept > 40, "{kept}");
     // Room that is given back is used again. The rest is the log.
     assert!(sizes[59] - sizes[29] <= 30 * 1000, "{sizes:?}");
 }
