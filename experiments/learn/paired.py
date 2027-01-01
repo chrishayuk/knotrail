@@ -22,7 +22,7 @@ def main():
         target = Path(os.environ.get("CARGO_TARGET_DIR", scratch / "target")).resolve()
         os.environ["CARGO_TARGET_DIR"] = str(target)
         cargo(LIB, "package", "--allow-dirty")
-        unpack(target / "package/knotrail-learn-0.1.0.crate", scratch)
+        unpack(target / "package/knotrail-learn-0.1.1.crate", scratch)
         root = scratch / "arch007"
         root.mkdir()
         for folder in ("src", "plans", "reference", "data"):
@@ -31,7 +31,7 @@ def main():
         manifest = (base / "Cargo.toml").read_text()
         assert manifest.rstrip().splitlines()[-1].startswith("serde_json")
         (root / "Cargo.toml").write_text(
-            manifest + '\nknotrail-learn = { path = "../knotrail-learn-0.1.0" }\n'
+            manifest + '\nknotrail-learn = { path = "../knotrail-learn-0.1.1" }\n'
         )
         # Keep every consumer operation intact. Replace only coordinator wiring.
         consumer = root / "src/bin/paired.rs"
