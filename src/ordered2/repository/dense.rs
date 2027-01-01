@@ -204,6 +204,8 @@ struct Block {
     number: usize,
     /// The number of the first object of the next block.
     end: usize,
+    /// Its digest. To read it for each search took most of the time of a long check.
+    next: Option<Pin>,
     objects: Vec<Recent>,
 }
 /// A pack that is read when something of it is asked for.
@@ -260,7 +262,7 @@ impl DensePack {
         }
         // Whoever goes through a graph asks for the next one in the file, mostly.
         for block in self.recent.iter().rev() {
-            if self.dense.is_at(id, block.end)? {
+            if block.next == Some(*id) {
                 return Ok(Some(block.end));
             }
         }
@@ -345,12 +347,14 @@ impl DensePack {
             next += 1;
             Ok(())
         })?;
+        let after = self.dense.id_if_any(next)?;
         if self.recent.len() == RECENT {
             self.recent.pop_front();
         }
         self.recent.push_back(Block {
             number: block,
             end: next,
+            next: after,
             objects,
         });
         Ok(found.ok_or(Error::Damaged)?)

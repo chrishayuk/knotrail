@@ -486,3 +486,34 @@ fn damage_to_a_large_commit_is_noticed() {
     assert!(kept > 40, "{kept}");
     is_right(&repo, &all);
 }
+/// Two commits with the same edits have one list of them, and another graph each. The list
+/// names the records of one of the two, which has to stay with it.
+#[test]
+fn two_branches_can_share_a_list_of_edits() {
+    let dir = Dir::new("shared");
+    let mut repo = begin(&dir);
+    let root = repo.head(MAIN).unwrap().unwrap();
+    let mut store = repo.load(Verify::OnRead).unwrap();
+    repo.branch_at("other", root, &store).unwrap();
+    // The other branch has one commit more before it, so its graph is another one.
+    let apart = commit(&store, &[root], &[node(3, 9)]).unwrap();
+    repo.publish("other", &apart, &[]).unwrap();
+    let apart = apart.admit(&mut store).unwrap();
+    let same: Vec<_> = (50..250).map(|id| node(id, 5)).collect();
+    let mut all = vec![];
+    for (branch, parent) in [(MAIN, root), ("other", apart)] {
+        let next = commit(&store, &[parent], &same).unwrap();
+        repo.publish(branch, &next, &[]).unwrap();
+        let tip = next.admit(&mut store).unwrap();
+        all.push((tip, read(&store, tip)));
+    }
+    assert_ne!(all[0], all[1]);
+    for _ in 0..2 {
+        is_right(&repo, &all);
+        for (tip, _) in &all {
+            verify_history(&repo.load(Verify::OnRead).unwrap(), *tip, LIMIT).unwrap();
+        }
+        assert_eq!(repo.damaged_blocks().unwrap(), []);
+        compact(&mut repo);
+    }
+}

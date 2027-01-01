@@ -341,7 +341,14 @@ pub(crate) fn write<E: From<Error>>(
     r.finish()?;
     wanted.sort_unstable();
     // Each record is named once at most, so a reader never makes more than the graph has.
-    wanted.dedup_by(|next, before| next.overlaps(before));
+    // Of several edits of one thing the last one is what the graph has.
+    wanted.dedup_by(|next, before| {
+        let is_same = next.overlaps(before);
+        if is_same && next.edit > before.edit {
+            *before = *next;
+        }
+        is_same
+    });
     let found = find(&wanted, roots, fetch)?;
     drop(wanted);
     let (mut steps, mut last, mut r) = (Steps::default(), Last::default(), all);
@@ -638,6 +645,10 @@ mod tests {
         let made = Made::of(&edits);
         let short = made.short();
         assert!(short.len() * 2 < made.list.len(), "{}", short.len());
+        // Of two edits of one occurrence only the first is written out.
+        let twice = [8, 9].map(|n| Edit::PutNode(8, body(n)));
+        let (once, twice) = (Made::of(&twice[1..]), Made::of(&twice));
+        assert!(twice.short().len() < once.short().len() + once.list.len());
         assert_eq!(made.make(&short).as_deref(), Ok(&made.list[..]));
         // Each alone too, where it can stand alone.
         for edit in &edits {

@@ -280,6 +280,9 @@ fn short_body(
     let again = list::make(&short, roots, &mut fetch)?;
     Ok((again == edits).then_some(body))
 }
+/// Bytes of all directories that stay in memory while a commit is written. Its chunks are
+/// looked for one by one, in any order.
+const DIRECTORIES: usize = 64 << 20;
 /// A pack of them has to save so much at least.
 const SAVES: usize = 4 << 10;
 /// A whole segment, and what is in it.
@@ -347,6 +350,7 @@ pub(super) fn add_commit(
         return Ok(false);
     }
     let mut listing = Listing::read(tx, files, Listing::default(), |_| true)?;
+    listing.share(Some(DIRECTORIES));
     let objects: Vec<_> = commit.segment().objects()?.collect();
     let mut pins: Vec<Pin> = objects.iter().map(|(id, _)| *id).collect();
     pins.sort_unstable();
@@ -386,6 +390,7 @@ pub(super) fn add_large_commit(
     made: &mut Vec<Pack>,
 ) -> Result<bool, Failure> {
     let mut listing = Listing::read(tx, files, Listing::default(), |_| true)?;
+    listing.share(Some(DIRECTORIES));
     let objects: Vec<_> = commit.segment().objects()?.collect();
     let mut pins: Vec<Pin> = objects.iter().map(|(id, _)| *id).collect();
     pins.sort_unstable();

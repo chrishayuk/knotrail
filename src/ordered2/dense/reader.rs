@@ -151,10 +151,11 @@ impl<B: Bytes> Dense<B> {
         }
         self.bytes.pass(self.start + PIN * from, PIN * (to - from))
     }
-    /// Whether an object has this number. If not, it can have another one.
+    /// The digest of the object with this number, or None after the last one.
     #[cfg(feature = "dense")]
-    pub fn is_at(&self, id: &Pin, number: usize) -> Result<bool, Failure> {
-        Ok(number < self.objects && *self.ids(number, number + 1)? == *id)
+    pub fn id_if_any(&self, number: usize) -> Result<Option<Pin>, Failure> {
+        let is_there = number < self.objects;
+        is_there.then(|| self.id_at(number)).transpose()
     }
     /// The digest of an object while searching, which looks at the same few again and again.
     fn id(&self, number: usize) -> Result<Pin, Failure> {
