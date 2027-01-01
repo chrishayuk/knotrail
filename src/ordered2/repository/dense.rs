@@ -380,8 +380,8 @@ impl Repository {
     /// The first pack that this returns has the graphs, and each index has one of its own. An
     /// index that is left out stays so, see [`Self::drop_index`].
     ///
-    /// Everything has the identity that it had. Later commits are written as always, until
-    /// this is called again.
+    /// Everything has the identity that it had. Later commits are kept as what differs from
+    /// older chunks, and this takes them up when it is called again.
     ///
     /// Damage to such a pack takes at least one object, and at most those of one block for
     /// each byte, see [`Self::damaged_blocks`]. Nothing here repairs it. Take a backup.
@@ -397,8 +397,7 @@ impl Repository {
     /// for every segment that has changes.
     ///
     /// If the directory of a pack is damaged, nothing says what was in it. Then this is
-    /// refused as [`Error::Damaged`](crate::Error::Damaged). Packs in the usual form and segments in the database
-    /// are not read here. [`Self::load`] with [`Verify::Now`](crate::ordered2::Verify::Now) reads all.
+    /// refused as [`Error::Damaged`](crate::Error::Damaged). Packs and segments in the usual form are not read here. [`Self::load`] with [`Verify::Now`](crate::ordered2::Verify::Now) reads all.
     pub fn damaged_blocks(&self) -> Result<Vec<DamagedBlock>, Failure> {
         let mut out = vec![];
         for pack in self.packs()? {

@@ -594,3 +594,51 @@ fn later_commits_are_indexed_too() {
     assert!(!fs::read(usual.path).unwrap().starts_with(DENSE));
     assert!(!has_feature(&dir.file()));
 }
+
+/// More uses than the least limit holds are sorted in a file, and nothing tells afterwards.
+#[test]
+fn an_import_and_its_indexes_are_the_same_if_a_file_sorts_them() {
+    const MANY: u64 = 9_000;
+    let rows = || {
+        (1..=MANY).map(|id| {
+            let uses = (0..3).map(|slot| EdgeDecl {
+                id: (id * 3 + slot).wrapping_mul(0x9E37_79B9_7F4A_7C15),
+                target: 1 + (id * 7 + slot * 1_001) % MANY,
+                port: 0,
+                weight: 1.0,
+                body: Body::new("uses", 1, &[]).unwrap(),
+            });
+            Ok((id, Body::new("Op", id, &[]).unwrap(), uses.collect()))
+        })
+    };
+    let dir = Dir::new("sorted");
+    let mut packs = vec![];
+    for (n, limit) in [0, usize::MAX].into_iter().enumerate() {
+        let file = dir.0.join(format!("graph-{n}"));
+        let mut repo = Repository::create(&file, Durability::System).unwrap();
+        repo.sort_within(limit);
+        let tip = repo
+            .import_dense(MAIN, pin(b"source"), rows(), &[])
+            .unwrap();
+        for derived in Derived::ALL {
+            assert_eq!(repo.build_index(derived, LIMIT).unwrap().len(), 1);
+        }
+        assert!(is_tidy(&repo));
+        let store = repo.load(Verify::Now).unwrap();
+        audit(&store, tip).unwrap();
+        packs.push(
+            repo.packs()
+                .unwrap()
+                .iter()
+                .map(|p| p.pin)
+                .collect::<Vec<_>>(),
+        );
+        // What is wrong leaves nothing behind.
+        let twice = rows().chain(rows().take(1));
+        assert!(repo
+            .import_dense("other", pin(b"source"), twice, &[])
+            .is_err());
+        assert!(is_tidy(&repo));
+    }
+    assert_eq!(packs[0], packs[1]);
+}
