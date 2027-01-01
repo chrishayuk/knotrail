@@ -252,6 +252,7 @@ impl<W: Write> DenseWriter<W> {
         }
         self.flush_rest()?;
         // Written as it is made, since it is large where the graph is.
+        let objects = self.names.len() as u64;
         let mut directory = Directory::default();
         for pin in self.names.iter() {
             directory.put(&mut self.out, pin)?;
@@ -264,12 +265,7 @@ impl<W: Write> DenseWriter<W> {
             directory.put(&mut self.out, &at.to_le_bytes())?;
         }
         let end = self.at + directory.len + super::FOOT as u64;
-        for number in [
-            self.names.len() as u64,
-            self.blocks.len() as u64,
-            self.at,
-            end,
-        ] {
+        for number in [objects, self.blocks.len() as u64, self.at, end] {
             directory.put(&mut self.out, &number.to_le_bytes())?;
         }
         directory.put(&mut self.out, MAGIC)?;

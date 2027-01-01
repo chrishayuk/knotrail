@@ -4,11 +4,11 @@
 
 ### Added
 
-- **`Repository::import_dense_pieces` takes a new graph use by use** (feature `dense`). `import_dense` needs every row as a whole, so one row with millions of uses sets how much memory the import takes. The commit and the pack are the same.
+- **`Repository::import_dense_pieces` takes a new graph use by use** (feature `dense`). `import_dense` needs every row as a whole, so one row with millions of uses sets how much memory the import takes. The commit is the same, and both calls write the same pack.
 
 ### Changed
 
-- **`import_dense` and `build_index` hold less in memory.** The upper levels of each map are written along with the lower ones, and the digest of an object is kept once. With a graph of 40 million occurrences and 121 million uses, given use by use, the process took at most 408 MB and not 2.1 GB. Identities are the same. The chunks come in another order, so the bytes of a pack are not those that v0.11.0 wrote, and there were 0.2 percent more of them. v0.11.0 reads these packs.
+- **`import_dense` and `build_index` hold less in memory.** The upper levels of each map are written along with the lower ones, and the digest of an object is kept once. With a graph of 40 million occurrences and 121 million uses, given use by use, the process took at most 408 MB and not 2.1 GB. Identities are the same, and v0.11.0 reads the new packs. **A pack is not byte for byte the one that v0.11.0 writes from the same rows:** its chunks are in another order, and it was 0.2 percent larger.
 
 ### Fixed
 

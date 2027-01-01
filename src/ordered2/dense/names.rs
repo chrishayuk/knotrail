@@ -50,8 +50,8 @@ impl Names {
         self.len += 1;
         true
     }
-    /// All numbers in the order of their digests.
-    pub fn ascending(&mut self) -> Vec<u32> {
+    /// All numbers in the order of their digests. The last thing that is asked for.
+    pub fn ascending(mut self) -> Vec<u32> {
         // It is not needed any more, and the order takes its place.
         self.places = vec![];
         let mut order: Vec<u32> = (0..self.len as u32).collect();

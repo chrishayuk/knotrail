@@ -67,13 +67,14 @@ Graphs that keep their content in large byte values gain little: 1 to 6 percent 
 
 These are the bytes of segments and packs. The pages of SQLite add 2 to 6 percent to what is written at once.
 
-**Memory of an import.** With `sort_within` at its 64 MiB and the graph given use by use, the process that wrote the smaller graph took at most 159 MB, and 408 MB for the larger one. In v0.11.0 that was 412 MB and 2.1 GB. Both figures include reading the source. About 40 bytes for each object of the new pack stay in memory, so this still grows with the graph. `import_dense` needs each row as a whole, and the larger graph has one with about 20 million uses, so give such a graph to `import_dense_pieces`. One run each, on a busy machine.
+**Memory of an import.** With `sort_within` at its 64 MiB and the graph given use by use, the process that wrote the smaller graph took at most 159 MB, and 408 MB for the larger one. In v0.11.0 that was 412 MB and 2.1 GB. Both are for a program that reads a stored graph piece by piece and passes it on, and include that. A program that builds its graph in memory first has that in memory too. About 40 bytes for each object of the new pack stay in memory, so this still grows with the graph. `import_dense` needs each row as a whole, and the larger graph has one with about 20 million uses, so give such a graph to `import_dense_pieces`. One run each, on a busy machine.
 
 ## What it costs
 
 - **Reading takes more work** than in the usual form, because chunks are put together again. Every object is compared with its digest then, whatever the setting of `Verify`.
 - **Damage takes more with it.** One damaged byte can take a block, which is about five chunks in such a graph, and up to 64 later versions of each. Between two compactions there is no such limit. Damage is always noticed before anything of it is used, and `damaged_blocks` names what is lost. [The format](dense-format.md#damage) has the details. A damaged pack can also stop later commits, which are refused then. Nothing repairs a pack, so keep backups.
 - **An index that was left out takes time to build,** since every use has to be read and sorted.
+- **Changing a graph can take more memory** than in the usual form, and so can `Verify::Now`, because chunks that were put together again stay in memory. In one program that added to a graph of about 5 million occurrences it was 7.8 GB and not 6.4.
 - **Compacting still loads what it compacts.** Only an import is written while it arrives.
 - **Windows is [not supported](ordered2.md#on-windows),** as for every repository.
 
