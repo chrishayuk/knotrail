@@ -14,7 +14,7 @@ use crate::{
         assemble::Assembler,
         commit::finish,
         dense::{map_of, DenseWriter},
-        load::give,
+        load::{give, pieces, Piece},
         spill::Spill,
         store::Sink,
         Declared, Derived, Failure, Segment,
@@ -92,8 +92,8 @@ impl Repository {
     /// makes of the same source and rows, with the same identity.
     ///
     /// No chunk stays in memory for longer than its block needs, and the uses are sorted
-    /// within [a limit](Self::sort_within). What does stay is a row while it is written, and
-    /// up to 80 bytes for each object of the pack, which are about a sixteenth of the
+    /// within [a limit](Self::sort_within). What does stay is a row while it is written, which
+    /// [`Self::import_dense_pieces`] avoids, and up to 80 bytes for each object of the pack, which are about a sixteenth of the
     /// declarations and uses together. So the memory still grows with the graph, slowly.
     ///
     /// **Both indexes are left out,** see [`Derived`]. That goes for every graph of this
@@ -114,6 +114,20 @@ impl Repository {
         rows: impl IntoIterator<Item = Result<Declared, Error>>,
         notes: &[Note],
     ) -> Result<Pin, Failure> {
+        self.import_dense_pieces(branch, source, pieces(rows), notes)
+    }
+    /// As [`Self::import_dense`], with every occurrence and every use given by itself: an
+    /// occurrence, then its uses in order, then the next occurrence. So a row with millions of
+    /// uses is never in memory as a whole. The commit is the same, and so is the pack.
+    ///
+    /// A use that comes before any occurrence is [`Error::Invalid`].
+    pub fn import_dense_pieces(
+        &mut self,
+        branch: &str,
+        source: Pin,
+        pieces: impl IntoIterator<Item = Result<Piece, Error>>,
+        notes: &[Note],
+    ) -> Result<Pin, Failure> {
         notes::may_say(notes)?;
         self.is_writable()?;
         {
@@ -131,7 +145,7 @@ impl Repository {
         let pack = self.files.install(&mut made, |out| {
             let mut sink = Straight::new(DenseWriter::new(out)?);
             sink.without = &Derived::ALL;
-            let given = give(Assembler::within(&mut spill), &mut sink, source, rows)
+            let given = give(Assembler::within(&mut spill), &mut sink, source, pieces)
                 .map(|(roots, changes)| finish(&mut sink, &[], &roots, changes));
             let writer = sink.finish()?;
             spill.finish()?;

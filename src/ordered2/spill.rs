@@ -293,7 +293,11 @@ impl<'s, 'm> Sorted<'s, 'm> {
 mod tests {
     use super::*;
     use crate::{
-        ordered2::{assemble::Assembler, load::give, Body, Declared, EdgeDecl},
+        ordered2::{
+            assemble::Assembler,
+            load::{give, pieces},
+            Body, Declared, EdgeDecl,
+        },
         pin,
     };
     use std::{
@@ -337,7 +341,7 @@ mod tests {
     type Made = (Result<Pin, Error>, Vec<Pin>);
     fn made(graph: Assembler<'_, '_>, rows: impl Iterator<Item = Result<Declared, Error>>) -> Made {
         let mut names = Names::default();
-        let roots = give(graph, &mut names, pin(b"source"), rows);
+        let roots = give(graph, &mut names, pin(b"source"), pieces(rows));
         (roots.map(|(roots, _)| pin(&roots.encode())), names.0)
     }
     /// With every limit the same objects come in the same order.

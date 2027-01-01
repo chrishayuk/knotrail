@@ -64,6 +64,8 @@ pub use edit::Edit;
 pub use failure::Damage;
 pub use failure::Failure;
 pub use history::{compact, compact_to};
+#[cfg(feature = "dense")]
+pub use load::Piece;
 pub use load::{load, Declared};
 #[cfg(feature = "compute")]
 pub(crate) use merge::revert_if_there;
