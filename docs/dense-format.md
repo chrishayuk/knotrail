@@ -8,7 +8,7 @@ All numbers are little-endian. Only the numbers of a near, distances, shifts and
 
 ## In a repository
 
-The table `knotrail_feature` has the row `dense`, version 1, need `read`, while a dense pack is there. A dense pack without it is refused. The row without such a pack is allowed. A program that does not know the feature refuses the repository by that name. Segments in the database are never dense. Dense and usual packs can lie side by side. Row and name of a pack are as for others: `pin` is the pin below, `length` the size of the file, and `objects` the number of its objects.
+The table `knotrail_feature` has the row `dense`, version 1, need `read`, while a dense pack is there. A dense pack without it is refused. The row without such a pack is allowed. A program that does not know the feature refuses the repository by that name. Segments in the database never have this form, and can have the one [below](#segments-with-changes). Dense and usual packs can lie side by side. Row and name of a pack are as for others: `pin` is the pin below, `length` the size of the file, and `objects` the number of its objects.
 
 ### Indexes that are left out
 
@@ -73,7 +73,7 @@ A writer may take any form. Readers accept all.
 
 ## Blocks
 
-The first byte of a block is 0 or 1. A block ends exactly behind what is described here, and gives exactly as many objects as it has numbers.
+The first byte of a block is 0, 1 or 2. A block ends exactly behind what is described here, and gives exactly as many objects as it has numbers.
 
 ### 0: objects as they are
 
@@ -134,12 +134,74 @@ The values of a common property of the types 0 to 3 are one column(m). Those of 
 
 The value of an entry of `N` is the declaration: origin, label, and the properties of the record in the order in which the group describes them. In `F` the identity, the target, the weight and the port come before it, as in the format of ordered2. The rare properties of a record have to be listed in the same order in which the group describes them, each at most once. Whether names and values are allowed is judged when the object is used, as for any other.
 
+### 2: changes
+
+Chunks as what differs from older ones in the same pack.
+
+| | |
+|---|---|
+| 1 byte | Letter of the map of all of them, or 0 if they are of several. Only a hint |
+| var | `c`, how many, at most 64 |
+| 2 vars for each | `back`, at least 1, and the length of its steps |
+| | The steps of each, one after the other |
+
+The **base** of an object is the one whose number is less by `back`. It can be in the same block, and it can be a change itself. To make an object takes at most 8 others one below the other, and a reader refuses a longer chain. So the last base is in a block of the kind 0 or 1.
+
+## Steps
+
+They make the entries of a chunk out of those of its base, which has the same map and level. A reader goes through the entries of the base once, in order. Each step is a var: `5 * n + kind`, with `n` from 1 to 128. What is below follows `n` times.
+
+| Kind | For each of the `n` | What it gives |
+|---|---|---|
+| 0 | | The next entry of the base |
+| 1 | | Nothing. The next entry of the base is passed over |
+| 2 | vars `a`, `b` and `m`, then `m` bytes | The key of the next entry of the base. The value is the first `a` bytes of its value, the `m` bytes, and the last `b` bytes of its value |
+| 3 | a var for each word of the key, a var `m`, then `m` bytes | A new entry. Each word is the one of the entry before plus a folded distance, which wraps around at 64 bits. Before the first entry all words are 0. The value is the `m` bytes |
+| 4 | a var `child`, perhaps 32 bytes, a var | Only above level 0. The key of the next entry of the base. The child is the object with the number `child - 1`, or if `child` is 0, its digest follows. The count is that of the entry of the base plus a folded distance, which wraps around |
+
+Folded is `2*d`, or `-2*d - 1` if `d` is negative. An entry that was passed over is not the entry before. What the base still has at the end is not in the chunk. A chunk has at most 128 entries. Its bytes are made of them as in a block of chunks.
+
+## Segments with changes
+
+While such a segment is there, `knotrail_feature` has the row `changes`, version 1, need `read`. Without the row it is refused. Commits to a repository with the row `dense` can write them. They lie in the database like other segments, and are a pack file if they have more than 16 MiB.
+
+| Bytes | Content |
+|---|---|
+| 8 | `KTSEG005` |
+| 4 | `u32` number of objects |
+| 4 | `u32` length of the segment |
+| 37 for each object | Its digest, `u32` position of its body, and a byte `kind`. In ascending order of the digests, numbered from 0 |
+| | The bodies in the same order, without gaps or padding |
+
+The pin is the SHA-256 of everything before the bodies.
+
+A `kind` of 0 is an object as it is. Otherwise its lower four bits are the **depth**, from 1 to 8, and the upper four the place of its map among `N`, `F`, `R`, `E`, from 0. Its body is then the first 12 bytes of the digest of its base, and the steps to the end. The numbers of children are those of this segment.
+
+**The base lies anywhere in the repository.** An object can be there more than once. Only one with a lower depth counts as a base, where everything outside these segments has the depth 0. So every chain ends. If there is none, the object is lost.
+
+The writer here makes each object again from what the repository has before it writes it in this form. If the base has the depth 8 already, it takes the whole chunk at the end of that chain instead, as long as the change has less than a quarter of the bytes of the chunk. When segments are joined, of an object that several have the one with the least depth stays.
+
+`drop_index` takes the chunks of that map out of these segments. A compaction writes none of these segments and removes the row.
+
 ## Damage
 
 The pin covers the directory. A changed directory is noticed before anything counts as absent. A changed block gives an object with another digest, or none, and is noticed before anything of that object is used. A change that alters no object, for example in the unused bits at the end of a column, does no harm and is not noticed.
 
-**The most that is lost** with one damaged byte in a block are the objects of that block. The format allows 256 entries in a block of chunks. The writer here ends a block with the chunk that brings it to 128 entries or 64 KiB, or after 128 objects that are no chunks. In a graph of many small declarations that is about five chunks. Objects of the block whose digest still fits are read all the same, and so is every other block. No block depends on the bytes of another. A damaged directory can take the whole pack.
+**The most that is lost** with one damaged byte:
 
-There are no changes against older chunks in this version, so nothing here can take more than that. If a later version has them, a limit for the length of such a chain comes with it.
+| Where | What is lost |
+|---|---|
+| Directory of a pack or segment | Everything in it, and every change that rests on it. Never silently |
+| Block of objects or chunks | At most the objects of that block, and every change that rests on one of them |
+| Block of changes | At most the objects of that block, which are 64, and every change that rests on one of them |
+| Body in a segment with changes | That object, and every change that rests on it |
 
-`Repository::damaged_blocks` names the pack, the block and every object that is lost. Nothing repairs a pack. The way back is a backup, whose objects have the same identities. Only for a pack that holds nothing but an index there is another way: `drop_index` and `build_index`. The foot and the feature row leave room for a later version with parity blocks.
+A block of chunks has at most 256 entries. The writer here ends one with the chunk that brings it to 128 entries or 64 KiB, or after 128 objects that are no chunks. In a graph of many small declarations that is about five chunks.
+
+**In a pack at most 64 changes rest on one whole chunk,** directly or through others. They are later versions of that chunk. So a damaged block of five chunks can take 5 chunks and up to 320 later versions of them. All other chunks of these commits can still be read. This is a promise of the writer, not of the format.
+
+**In segments with changes there is no such limit until the next compaction.** All versions of a chunk that were written since the last one can rest on one chunk. A compaction makes every object again and writes a whole chunk after at most 64 changes.
+
+Objects whose digest still fits are read all the same, and so is everything that rests on nothing damaged.
+
+`Repository::damaged_blocks` names the pack, the block and every object that is lost. For a segment with changes it names the segment and these objects. Nothing repairs a pack. The way back is a backup, whose objects have the same identities. Only for a pack that holds nothing but an index there is another way: `drop_index` and `build_index`. The foot and the feature row leave room for a later version with parity blocks.

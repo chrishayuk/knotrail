@@ -48,7 +48,12 @@ struct Changes {
     bytes: usize,
     /// For every change, the whole chunk that its chain begins with, and its depth.
     chains: ByPin<(Pin, u8)>,
+    /// How many rest on a whole chunk, directly or not.
+    resting: ByPin<u8>,
 }
+/// So many changes rest on one whole chunk at most. They are gone if that is damaged.
+#[cfg(feature = "dense")]
+const RESTING: u8 = 64;
 impl Numbers for ByPin<u32> {
     fn number(&self, id: &Pin) -> Option<usize> {
         self.get(id).map(|n| *n as usize)
@@ -117,6 +122,11 @@ impl<W: Write> DenseWriter<W> {
             Some((first, depth)) => (*first, depth + 1),
             None => (*base, 1),
         };
+        let resting = self.later.resting.entry(first).or_default();
+        if *resting == RESTING {
+            return Ok(false);
+        }
+        *resting += 1;
         self.later.chains.insert(id, (first, depth));
         let back = self.pins.len() - before;
         self.later.bytes += steps.len();

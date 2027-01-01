@@ -239,3 +239,128 @@ fn a_backup_has_all_of_it() {
     let more = go_on(&mut copy, r, 20);
     is_right(&copy, &more);
 }
+/// The parts of all segments with changes: the number of each, and where the segment begins.
+fn parts(file: &Path) -> Vec<(i64, usize)> {
+    let db = rusqlite::Connection::open(file).unwrap();
+    let sql =
+        "SELECT s.part, s.length FROM knotrail_segment s JOIN knotrail_part p ON p.part=s.part
+        WHERE substr(p.data,1,8)=CAST('KTSEG005' AS BLOB)";
+    let mut stmt = db.prepare(sql).unwrap();
+    let rows = stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)));
+    rows.unwrap()
+        .map(Result::unwrap)
+        .flat_map(|(part, len)| (0..(len + 4031) / 4032).map(move |n| (part + n, n as usize)))
+        .collect()
+}
+/// What a repository with damage in it says: nothing that is wrong, and no silence.
+/// Returns how many commits can still be read. `may_miss` if commits themselves are gone.
+fn survives(repo: &Repository, all: &[(Pin, String)], may_miss: bool) -> usize {
+    let store = repo.load(Verify::OnRead).unwrap();
+    let mut whole = 0;
+    for (tip, text) in all {
+        let mut out = String::new();
+        let read = Graph::open(&store, *tip).and_then(|g| {
+            g.visit(0..=Id::MAX, |met| {
+                out += &format!("{met:?}\n");
+                Ok::<_, Error>(())
+            })
+        });
+        // Everything that was given is right, also before it was refused.
+        assert!(text.starts_with(&out));
+        match read {
+            Ok(()) => {
+                assert!(out == *text);
+                whole += 1;
+            }
+            Err(Error::Damaged | Error::Invalid | Error::Incomplete) => {}
+            Err(Error::Missing) if may_miss => {}
+            Err(e) => panic!("{e:?}"),
+        }
+    }
+    whole
+}
+/// A byte that changed in a segment with changes, or in a pack with them, is noticed before
+/// anything of it is used. What is lost is named, and what does not rest on it is read.
+#[test]
+fn damage_takes_what_rests_on_it_and_no_more() {
+    let dir = Dir::new("damage");
+    let (mut repo, r) = (begin(&dir), &mut Random(21));
+    let all = go_on(&mut repo, r, 24);
+    assert_eq!(repo.damaged_blocks().unwrap(), []);
+    let db = rusqlite::Connection::open(dir.file()).unwrap();
+    let (mut named, mut kept) = (0, 0);
+    let places = parts(&dir.file());
+    for round in 0..60 {
+        let (part, _) = places[round % places.len()];
+        let data: Vec<u8> = db
+            .query_row(
+                "SELECT data FROM knotrail_part WHERE part=?1",
+                [part],
+                |r| r.get(0),
+            )
+            .unwrap();
+        let mut harmed = data.clone();
+        harmed[r.below(data.len() as u64) as usize] ^= 1 << r.below(8);
+        let set = "UPDATE knotrail_part SET data=?2 WHERE part=?1";
+        db.execute(set, rusqlite::params![part, harmed]).unwrap();
+        // All at once: refused.
+        assert!(repo.load(Verify::Now).is_err());
+        kept += survives(&repo, &all, false);
+        match repo.damaged_blocks() {
+            Ok(found) => {
+                assert!(found.iter().all(|block| !block.objects.is_empty()));
+                assert!(!found.is_empty());
+                named += 1;
+            }
+            // Nothing says what a damaged directory had.
+            Err(Failure::Graph(Error::Damaged | Error::Invalid)) => {}
+            Err(e) => panic!("{e:?}"),
+        }
+        db.execute(set, rusqlite::params![part, data]).unwrap();
+    }
+    assert!(named > 10 && kept > 60, "{named} {kept}");
+    assert_eq!(repo.damaged_blocks().unwrap(), []);
+    is_right(&repo, &all);
+    // The same in a pack.
+    compact(&mut repo);
+    let pack = repo.packs().unwrap();
+    let pack = pack.iter().max_by_key(|pack| pack.length).unwrap();
+    let whole = fs::read(&pack.path).unwrap();
+    let start = whole.len() - 24;
+    let start = u64::from_le_bytes(whole[start..start + 8].try_into().unwrap());
+    kept = 0;
+    let mut most = 0;
+    for _ in 0..60 {
+        let mut harmed = whole.clone();
+        harmed[(8 + r.below(start - 8)) as usize] ^= 1 << r.below(8);
+        fs::write(&pack.path, &harmed).unwrap();
+        let found = repo.damaged_blocks().unwrap();
+        most = most.max(found.iter().map(|block| block.objects.len()).sum());
+        let now = survives(&repo, &all, false);
+        assert!(!found.is_empty() || now == all.len());
+        kept += now;
+    }
+    fs::write(&pack.path, &whole).unwrap();
+    // A block has a few chunks, and at most 64 rest on each.
+    assert!(kept > 60 && most > 1 && most < 20 * 65, "{kept} {most}");
+    is_right(&repo, &all);
+}
+/// A segment that somebody took away, with what others rest on, is missing and not wrong.
+#[test]
+fn what_rests_on_something_that_is_gone_is_refused() {
+    let dir = Dir::new("gone");
+    let (mut repo, r) = (begin(&dir), &mut Random(4));
+    let all = go_on(&mut repo, r, 10);
+    for sequence in 1..=10 {
+        let copy = repo
+            .backup(&dir.0.join(format!("copy-{sequence}")))
+            .unwrap();
+        let file = dir.0.join(format!("copy-{sequence}"));
+        let db = rusqlite::Connection::open(&file).unwrap();
+        let sql = "DELETE FROM knotrail_segment WHERE sequence=?1";
+        db.execute(sql, [sequence]).unwrap();
+        let whole = survives(&copy, &all, true);
+        assert!(whole < 10, "{sequence}: {whole}");
+    }
+    is_right(&repo, &all);
+}

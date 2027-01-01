@@ -357,14 +357,15 @@ impl DensePack {
     }
 }
 
-/// A part of a pack in which something cannot be read.
+/// A part of a pack in which something cannot be read, or a segment with changes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DamagedBlock {
-    /// The name of the pack.
+    /// The name of the pack or segment.
     pub pack: Pin,
-    /// The number of the block in it.
+    /// The number of the block in it. A segment with changes has no blocks, so this is 0.
     pub block: usize,
-    /// Every object that is lost there. All others can still be read.
+    /// Every object that is lost there, also because of damage to what it rests on. All
+    /// others can still be read.
     pub objects: Vec<Pin>,
 }
 impl Repository {
@@ -392,7 +393,8 @@ impl Repository {
     ) -> Result<Vec<Pack>, Failure> {
         self.compact_as(store, roots, limit, true)
     }
-    /// Read every dense pack, and name each block with an object that is lost.
+    /// Read every dense pack, and name each block with an object that is lost. Then the same
+    /// for every segment that has changes.
     ///
     /// If the directory of a pack is damaged, nothing says what was in it. Then this is
     /// refused as [`Error::Damaged`](crate::Error::Damaged). Packs in the usual form and segments in the database
@@ -411,6 +413,7 @@ impl Repository {
                 objects,
             }));
         }
+        out.extend(self.sealed(|db| super::changes::damaged(db, &self.files))?);
         Ok(out)
     }
 }

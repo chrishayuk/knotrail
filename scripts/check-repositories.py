@@ -32,7 +32,7 @@ FORMAT = 2
 COMPLETE = 1
 PART = 4032
 # Names of the features that this reader understands.
-KNOWN = {"dense": 1, "no-incoming": 1, "no-owners": 1}
+KNOWN = {"dense": 1, "changes": 1, "no-incoming": 1, "no-owners": 1}
 # Those that say which map a repository leaves out.
 WITHOUT = {"no-incoming": "R", "no-owners": "E"}
 # The lists that have a sum. The last one is there with the feature of that name.
@@ -140,12 +140,16 @@ def in_files(database, copy, tables):
         yield database.with_name(name).read_bytes(), pin, length, objects
 
 
+def has_feature(tables, name):
+    there = tables.execute("SELECT need FROM knotrail_feature WHERE name=?", (name,)).fetchall()
+    return there == [("read",)]
+
+
 def check_pack(tables, data, pin):
     """A pack can have the dense form, which a segment in the database never has."""
     if not data.startswith(dense.DENSE_MAGIC):
         return reader.check_segment(data, pin)
-    there = tables.execute("SELECT need FROM knotrail_feature WHERE name='dense'").fetchall()
-    require(there == [("read",)], "a dense pack without its feature")
+    require(has_feature(tables, "dense"), "a dense pack without its feature")
     return dense.check_pack(data, pin)
 
 
@@ -154,15 +158,22 @@ def read_repository(database):
     with contextlib.closing(sqlite3.connect(database)) as tables:
         copy = identity(tables)
         check_parts(tables)
-        objects = {}
+        objects, changed = {}, []
         packs = in_files(database, copy, tables), functools.partial(check_pack, tables)
         segments = in_database(tables), reader.check_segment
         for source, check in packs, segments:
             for data, pin, length, count in source:
                 require(len(data) == length, "a segment of another length")
+                if data.startswith(dense.CHANGED_MAGIC):
+                    require(has_feature(tables, "changes"), "changes without their feature")
+                    digests, bodies = dense.check_changed(data, pin)
+                    require(len(digests) == count, "another number of objects")
+                    changed.append((digests, bodies))
+                    continue
                 found = check(data, pin)
                 require(len(found) == count, "another number of objects")
                 objects.update(found)
+        dense.resolve(changed, objects)
         rows = tables.execute("SELECT branch, tip, commits FROM knotrail_head").fetchall()
         features = tables.execute("SELECT name FROM knotrail_feature").fetchall()
     left_out = "".join(WITHOUT.get(name, "") for name, in features)

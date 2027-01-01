@@ -1,7 +1,7 @@
 //! Segments of a repository in which a chunk can be a change of an older one, see
 //! [`changed`].
 use super::{
-    dense,
+    dense::{self, DamagedBlock},
     files::Files,
     levels::{add, add_pack, drop_segment, raise, LARGEST},
     seal,
@@ -343,6 +343,36 @@ pub(super) fn leave_out(
         }
     }
     Ok(())
+}
+/// The segments with an object that cannot be made, and those objects.
+pub(super) fn damaged(db: &Connection, files: &Files) -> Result<Vec<DamagedBlock>, Failure> {
+    let mut out = vec![];
+    if !are_there(db)? {
+        return Ok(out);
+    }
+    let mut listing = Listing::read(db, files, Listing::default(), |_| true)?;
+    for i in 0..listing.0.len() {
+        if !listing.0[i].is_changed {
+            continue;
+        }
+        let mut objects = vec![];
+        for place in listing.places(db, i)? {
+            match listing.body(db, (i, place)) {
+                Ok(_) => {}
+                Err(Failure::Graph(e)) if e != Error::Unread => objects.push(place.entry.pin),
+                Err(unread) => return Err(unread),
+            }
+        }
+        if !objects.is_empty() {
+            let (pack, block) = (listing.0[i].pin, 0);
+            out.push(DamagedBlock {
+                pack,
+                block,
+                objects,
+            });
+        }
+    }
+    Ok(out)
 }
 /// Give a store every segment and every pack that rests on others.
 pub(super) fn add_to(

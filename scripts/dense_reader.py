@@ -9,9 +9,9 @@ import struct
 from collections import namedtuple
 
 from ordered2_reader import (
-    BOOL, CHILD_VALUE, EDGES, FLOAT, INT, KEY_WORDS, MAP_LETTERS, MAX_CHUNK_ENTRIES, NODES,
-    PIN_SIZE, RESOURCE, REVERSE, ROWS, U8, U32, U64, U64_MAX, Cursor, Refused, digest,
-    encode_chunk, require,
+    BOOL, CHILD_VALUE, CHUNK, EDGES, FLOAT, INT, KEY_WORDS, MAP_LETTERS, MAX_CHUNK_ENTRIES,
+    NODES, OBJECT_MAGIC, PIN_SIZE, RESOURCE, REVERSE, ROWS, U8, U32, U64, U64_MAX, Cursor, Refused, digest,
+    decode_chunk, encode_chunk, require,
 )
 
 DENSE_MAGIC = b"KTSEG004"
@@ -19,7 +19,17 @@ DENSE_MAGIC = b"KTSEG004"
 FOOT = struct.Struct("<QQQQ8s")
 BLOCK_ENTRY = struct.Struct("<QQ")
 
-AS_THEY_ARE, CHUNKS = 0, 1
+AS_THEY_ARE, CHUNKS, CHANGES = 0, 1, 2
+MAX_CHANGES_IN_BLOCK = 64
+MAX_DEPTH = 8
+TAKE, PASS, CHANGE, ADD, LINK = STEP_KINDS = range(5)
+
+CHANGED_MAGIC = b"KTSEG005"
+CHANGED_HEAD = struct.Struct("<8sII")
+CHANGED_ENTRY = struct.Struct("<32sIB")
+NAME_SIZE = 12
+CHUNK_START = OBJECT_MAGIC + CHUNK.encode()
+MAP_SHIFT = 4
 MAX_OBJECTS_IN_BLOCK = 4_096
 MAX_CHUNKS_IN_BLOCK = 256
 MAX_ENTRIES_IN_BLOCK = 256
@@ -165,10 +175,14 @@ def check_blocks(blocks, count, end):
 def check_pack(data, expected_pin):
     """Return {digest: object bytes} after making and checking every object."""
     directory = check_directory(data, expected_pin)
-    objects = {}
+    objects, depths = {}, [0] * len(directory.digests)
     limits = directory.blocks + [(len(directory.digests), directory.end)]
     for (first, start), (after, end) in zip(limits, limits[1:]):
-        made = read_block(data[start:end], after - first, directory.digests)
+        raw = data[start:end]
+        if raw[0] == CHANGES:
+            check_changes(raw, first, after - first, directory.digests, objects, depths)
+            continue
+        made = read_block(raw, after - first, directory.digests)
         for pin, raw in zip(directory.digests[first:after], made):
             require(digest(raw) == pin, "wrong object digest")
             objects[pin] = raw
@@ -191,6 +205,108 @@ def read_block(raw, count, digests):
         made = read_chunks(cursor, count, digests)
     cursor.finish("a block")
     return made
+
+
+def check_changes(raw, first, count, digests, objects, depths):
+    """Add the objects of a block of changes, each made from one with a lower number."""
+    cursor = Fields(raw)
+    cursor.take(U8)
+    cursor.take(U8)
+    found = cursor.var()
+    require(found <= MAX_CHANGES_IN_BLOCK, "too many changes in a block")
+    require(found == count, "block has another number of changes")
+    sizes = [(cursor.var(), cursor.var()) for _ in range(count)]
+    for number, (back, size) in enumerate(sizes, first):
+        require(1 <= back <= number, "base that is not before its change")
+        base = number - back
+        depths[number] = depths[base] + 1
+        require(depths[number] <= MAX_DEPTH, "chain that is too long")
+        made = apply_steps(objects[digests[base]], cursor.take(size), digests)
+        require(digest(made) == digests[number], "wrong object digest")
+        objects[digests[number]] = made
+    cursor.finish("a block")
+
+
+def apply_steps(raw, steps, digests):
+    """The chunk that these steps make of another one."""
+    require(raw[:5] == CHUNK_START, "base that is no chunk")
+    old = decode_chunk(raw, raw[5:8])
+    cursor, rest = Fields(steps), iter(old.entries)
+    entries, last = [], (0,) * KEY_WORDS[old.letter]
+    while not cursor.at_end():
+        count, kind = divmod(cursor.var(), len(STEP_KINDS))
+        require(1 <= count <= MAX_CHUNK_ENTRIES, "wrong number of steps")
+        for _ in range(count):
+            if kind == ADD:
+                last = tuple(wrap(word + unfold(cursor.var())) for word in last)
+                entries.append((last, cursor.take(cursor.var())))
+                continue
+            key, value = next(rest, (None, None))
+            require(key is not None, "step beyond the base")
+            if kind == PASS:
+                continue
+            last = key
+            if kind == CHANGE:
+                start, end = cursor.var(), cursor.var()
+                require(max(start, end) <= len(value), "more than the old value")
+                middle = cursor.take(cursor.var())
+                value = value[:start] + middle + value[len(value) - end:]
+            elif kind == LINK:
+                require(old.level > 0, "child below the leaves")
+                child = cursor.var()
+                require(child <= len(digests), "child that is not there")
+                pin = digests[child - 1] if child else cursor.pin()
+                below = wrap(CHILD_VALUE.unpack(value)[1] + unfold(cursor.var()))
+                value = CHILD_VALUE.pack(pin, below)
+            entries.append((key, value))
+    require(len(entries) <= MAX_CHUNK_ENTRIES, "too many entries in a chunk")
+    return encode_chunk(old.letter, old.level, entries)
+
+
+# ---- Segments with changes ----
+
+def check_changed(data, expected_pin):
+    """Return ([digest], [(kind, body)]) of a segment whose objects can rest on others."""
+    require(len(data) >= CHANGED_HEAD.size, "segment is shorter than its header")
+    magic, count, length = CHANGED_HEAD.unpack_from(data)
+    require(magic == CHANGED_MAGIC, "wrong segment magic")
+    require(length == len(data), "wrong segment length")
+    start = CHANGED_HEAD.size + count * CHANGED_ENTRY.size
+    require(start <= length, "directory is longer than the segment")
+    require(digest(data[:start]) == expected_pin, "wrong segment pin")
+    directory = list(CHANGED_ENTRY.iter_unpack(data[CHANGED_HEAD.size:start]))
+    digests = [pin for pin, _, _ in directory]
+    require(all(a < b for a, b in zip(digests, digests[1:])), "digests are not ascending")
+    limits = [at for _, at, _ in directory] + [length]
+    require(limits[0] == start and all(a <= b for a, b in zip(limits, limits[1:])),
+            "gap or overlap between objects")
+    bodies = [data[a:b] for a, b in zip(limits, limits[1:])]
+    return digests, [(kind, body) for (_, _, kind), body in zip(directory, bodies)]
+
+
+def resolve(segments, objects):
+    """Add all objects of segments with changes to those of the whole repository."""
+    waiting = [[] for _ in range(MAX_DEPTH + 1)]
+    for digests, bodies in segments:
+        for pin, (kind, body) in zip(digests, bodies):
+            depth, place = kind % (1 << MAP_SHIFT), kind >> MAP_SHIFT
+            require(depth <= MAX_DEPTH and place < len(MAP_LETTERS), "unknown kind of object")
+            require(depth or not place, "unknown kind of object")
+            waiting[depth].append((pin, body, digests))
+    for pin, body, _ in waiting[0]:
+        require(digest(body) == pin, "wrong object digest")
+        objects[pin] = body
+    names = {pin[:NAME_SIZE]: pin for pin in objects}
+    for level in waiting[1:]:
+        made = {}
+        for pin, body, digests in level:
+            require(len(body) >= NAME_SIZE, "change without a base")
+            base = names.get(body[:NAME_SIZE])
+            require(base is not None, "base that is not there")
+            made[pin] = apply_steps(objects[base], body[NAME_SIZE:], digests)
+            require(digest(made[pin]) == pin, "wrong object digest")
+        objects.update(made)
+        names.update((pin[:NAME_SIZE], pin) for pin in made)
 
 
 def read_chunks(cursor, count, digests):
