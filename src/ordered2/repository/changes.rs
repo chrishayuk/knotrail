@@ -471,17 +471,90 @@ pub(super) fn add_commit(
     add(tx, 0, &bytes, bytes.len(), |_| Ok(()))?;
     Ok(true)
 }
-/// The same for a commit that is too large for the database: a pack of changes, and a dense
-/// pack of everything else. Whether it was written.
+/// The packs of a commit that is too large for the database. They are written, and no row
+/// names them yet.
+pub(super) struct Large {
+    packs: Vec<Pack>,
+    /// What the pack of changes needs, if there is one.
+    needs: Option<Needs>,
+}
+struct Needs {
+    has_list: bool,
+    /// The pins of all segments and packs in which the bases were found.
+    seen: HashSet<Pin>,
+    /// The beginning of the digest of each base, and the depth of what rests on it.
+    bases: Vec<(Name, u8)>,
+}
+impl Large {
+    /// Whether all that it rests on is there, for a writer that looks after others could write.
+    /// The graph of the parent has to be there too, which the caller sees.
+    ///
+    /// A segment is named by the digests of its objects. So while those that were seen are
+    /// there, nothing is gone. Otherwise somebody joined some or compacted, and every base is
+    /// looked for again.
+    fn is_sound(&self, tx: &Transaction<'_>, files: &Files) -> Result<bool, Failure> {
+        let Some(needs) = &self.needs else {
+            return Ok(true);
+        };
+        let mut listing = Listing::read(tx, files, Listing::default(), |_| true)?;
+        let now: HashSet<Pin> = listing.0.iter().map(|held| held.pin).collect();
+        if needs.seen.is_subset(&now) {
+            return Ok(true);
+        }
+        listing.share(Some(DIRECTORIES));
+        for (name, depth) in &needs.bases {
+            match listing.base(tx, name, *depth) {
+                Ok(_) => {}
+                Err(Failure::Graph(_)) => return Ok(false),
+                Err(unread) => return Err(unread),
+            }
+        }
+        Ok(true)
+    }
+    #[cfg(test)]
+    pub fn has_changes(&self) -> bool {
+        self.needs.is_some()
+    }
+    /// Name its packs, if it is sound. Whether they were named.
+    pub fn add(&self, tx: &Transaction<'_>, files: &Files) -> Result<bool, Failure> {
+        if !self.is_sound(tx, files)? {
+            return Ok(false);
+        }
+        dense::begin(tx)?;
+        if let Some(needs) = &self.needs {
+            begin(tx, needs.has_list)?;
+        }
+        self.packs.iter().try_for_each(|pack| add_pack(tx, pack))?;
+        Ok(true)
+    }
+}
+/// Write a commit that is too large for the database: a pack of changes, and a dense pack of
+/// everything else, or one dense pack if changes save nothing. This needs no lock, see
+/// [`Large::add`].
 ///
 /// A dense pack makes most chunks much smaller too, so a change has to be smaller than that.
-pub(super) fn add_large_commit(
-    tx: &Transaction<'_>,
+pub(super) fn write_large(
+    db: &Connection,
     files: &Files,
     commit: &Commit,
     made: &mut Vec<Pack>,
-) -> Result<bool, Failure> {
-    let mut listing = Listing::read(tx, files, Listing::default(), |_| true)?;
+) -> Result<Large, Failure> {
+    if let Some(large) = write_changed(db, files, commit, made)? {
+        return Ok(large);
+    }
+    let write = |out: &mut _| super::import::write_segment(commit.segment(), out);
+    Ok(Large {
+        packs: vec![files.install(made, write)?],
+        needs: None,
+    })
+}
+fn write_changed(
+    db: &Connection,
+    files: &Files,
+    commit: &Commit,
+    made: &mut Vec<Pack>,
+) -> Result<Option<Large>, Failure> {
+    let mut listing = Listing::read(db, files, Listing::default(), |_| true)?;
     listing.share(Some(DIRECTORIES));
     let objects: Vec<_> = commit.segment().objects()?.collect();
     let mut pins: Vec<Pin> = objects.iter().map(|(id, _)| *id).collect();
@@ -492,8 +565,8 @@ pub(super) fn add_large_commit(
         let Some(change) = change.filter(|change| change.is_below(WORTH_LARGE, body)) else {
             continue;
         };
-        let mut make = || match listing.find(tx, &change.base)? {
-            Some(found) => listing.choose(tx, (change, found), (body, &pins)),
+        let mut make = || match listing.find(db, &change.base)? {
+            Some(found) => listing.choose(db, (change, found), (body, &pins)),
             None => Ok(None),
         };
         if let Some(chosen) = or_whole(make())? {
@@ -502,7 +575,7 @@ pub(super) fn add_large_commit(
     }
     // In the order in which their bases lie, so that each block is read once.
     wanted.sort_unstable_by_key(|(id, _, Chosen { base: (i, at), .. })| (*i, at.entry.offset, *id));
-    let list = listing.short_list(tx, commit, &objects)?;
+    let list = listing.short_list(db, commit, &objects)?;
     let named = |n: usize| pins.get(n).copied();
     // The numbers of children follow from what is in the pack. So each is made again with the
     // numbers that are written, and if one is not right, all are numbered anew without it.
@@ -516,7 +589,7 @@ pub(super) fn add_large_commit(
                 let change = Body::Change(&chosen.change, chosen.depth);
                 let (kind, bytes) = (change.kind(), change.bytes());
                 let moved = changed::moved((kind, &bytes), &named, &kept)?;
-                let base = listing.body(tx, chosen.base)?;
+                let base = listing.body(db, chosen.base)?;
                 let steps = changed::split(&moved)?.1;
                 let again = changed::apply(&base, steps, &|n| kept.get(n).copied())?;
                 Ok::<_, Failure>((again == *body).then_some((kind, moved)))
@@ -531,7 +604,7 @@ pub(super) fn add_large_commit(
         wanted.retain(|(id, ..)| changes.contains_key(id));
     };
     if changes.is_empty() && list.is_none() {
-        return Ok(false);
+        return Ok(None);
     }
     let is_list = |id: &Pin| list.as_ref().is_some_and(|(edits, _)| edits == id);
     let bodies =
@@ -539,7 +612,7 @@ pub(super) fn add_large_commit(
     let edits = list.iter().map(|(id, short)| (*id, Body::List(short)));
     let bytes = match changed::seal(bodies.chain(edits).collect()) {
         // Its positions have 32 bits, and those of a dense pack do not.
-        Err(Error::Limit) => return Ok(false),
+        Err(Error::Limit) => return Ok(None),
         sealed => sealed?,
     };
     let rest = objects
@@ -547,11 +620,19 @@ pub(super) fn add_large_commit(
         .filter(|(id, _)| !changes.contains_key(id) && !is_list(id));
     let rest = rest.map(|(id, body)| (*id, *body));
     let rest = files.install(made, |out| super::import::write_objects(rest, out))?;
-    dense::begin(tx)?;
-    add_pack(tx, &rest)?;
-    begin(tx, list.is_some())?;
-    put(tx, files, (None, &bytes), made)?;
-    Ok(true)
+    let changed = install(files, &bytes, made)?;
+    let bases = wanted.iter().map(|(.., chosen)| {
+        let name = changed::name(&chosen.change.base);
+        (name, chosen.depth)
+    });
+    Ok(Some(Large {
+        packs: vec![rest, changed],
+        needs: Some(Needs {
+            has_list: list.is_some(),
+            seen: listing.0.iter().map(|held| held.pin).collect(),
+            bases: bases.collect(),
+        }),
+    }))
 }
 /// What became of some segments.
 enum Joined {

@@ -55,6 +55,13 @@ fn install(files: &Files, segment: &Segment, made: &mut Vec<Pack>) -> Result<Pac
         Ok(segment.pin())
     })
 }
+/// What was written for a commit before the transaction that publishes it.
+#[derive(Default)]
+struct Ready {
+    #[cfg(feature = "dense")]
+    large: Option<super::changes::Large>,
+    made: Vec<Pack>,
+}
 /// Every write begins here, and ends with a new seal and another look at the files.
 fn begin<'d>(
     db: &'d mut Connection,
@@ -563,9 +570,9 @@ impl Repository {
     /// Like [`Repository::publish`], with the segment written straight to a pack
     /// file. Use it for a first import, or whenever a segment is many
     /// megabytes, which SQLite would write twice. A repository with dense packs gets
-    /// another one, so its name is not the pin of the segment. There the changes of a commit
-    /// that has a parent are tried while this holds the write lock. Others who want to write
-    /// wait for it, and are refused as busy after five seconds.
+    /// another one, so its name is not the pin of the segment. Others can write while
+    /// the packs are written. Only if somebody compacts or drops an index meanwhile, they can
+    /// have to be written again under the write lock.
     pub fn publish_packed(
         &mut self,
         branch: &str,
@@ -584,8 +591,45 @@ impl Repository {
         more: impl FnOnce(&Transaction<'_>) -> Result<T, Failure>,
     ) -> Result<T, Failure> {
         notes::may_say(notes)?;
+        #[cfg(feature = "dense")]
+        let ready = self.prepare(branch, commit, is_packed);
+        #[cfg(not(feature = "dense"))]
+        let ready = Ready::default();
+        self.publish_ready(branch, commit, notes, (is_packed, ready), more)
+    }
+    /// Write the packs of a large commit as changes before others have to wait. **If that
+    /// fails for any reason, nothing is ready.** Then all of it is done under the lock, which
+    /// says what is wrong.
+    #[cfg(feature = "dense")]
+    fn prepare(&self, branch: &str, commit: &Commit, is_packed: bool) -> Ready {
+        let mut ready = Ready::default();
+        let Some(parent) = commit.parents().first().filter(|_| is_packed) else {
+            return ready;
+        };
+        if self.is_writable().is_err() || self.place.check().is_err() {
+            return ready;
+        }
+        let made = &mut ready.made;
+        let written = self.sealed(|db| {
+            let is_there = heads::tip(db, branch)?.is_some_and(|(tip, _)| tip == *parent);
+            if !is_there || !super::dense::is_allowed(db)? {
+                return Ok(None);
+            }
+            super::changes::write_large(db, &self.files, commit, made).map(Some)
+        });
+        ready.large = written.ok().flatten();
+        ready
+    }
+    fn publish_ready<T>(
+        &mut self,
+        branch: &str,
+        commit: &Commit,
+        notes: &[Note],
+        (is_packed, ready): (bool, Ready),
+        more: impl FnOnce(&Transaction<'_>) -> Result<T, Failure>,
+    ) -> Result<T, Failure> {
         let segment = commit.segment();
-        let mut made = vec![];
+        let mut made = ready.made;
         #[cfg(feature = "dense")]
         let is_dense = is_packed && super::dense::is_allowed(&self.db)?;
         #[cfg(not(feature = "dense"))]
@@ -593,6 +637,9 @@ impl Repository {
         // The first one has no changes, and its pack can be written before others have to wait.
         #[cfg(feature = "dense")]
         let is_changed = is_dense && !commit.parents().is_empty();
+        // Somebody can have compacted into the usual form meanwhile, which this keeps to.
+        #[cfg(feature = "dense")]
+        let mut is_left = !made.is_empty() && (ready.large.is_none() || !is_changed);
         #[cfg(not(feature = "dense"))]
         let is_changed = false;
         let pack = (is_packed && !is_changed)
@@ -609,7 +656,7 @@ impl Repository {
             if let Some(lacking) = lacking(tx, &files, commit)? {
                 add_segment(tx, &lacking)?;
             }
-            // Said before the work of a large commit, for which others have to wait.
+            // Said before the work that can be left of a large commit.
             #[cfg(feature = "dense")]
             if let Some(parent) = commit.parents().first().filter(|_| is_changed) {
                 let now = heads::tip(tx, branch)?;
@@ -625,9 +672,16 @@ impl Repository {
                 Some(pack) => add_pack(tx, pack)?,
                 #[cfg(feature = "dense")]
                 None if is_changed => {
-                    if !super::changes::add_large_commit(tx, &files, commit, &mut made)? {
-                        let write = |out: &mut _| super::import::write_segment(segment, out);
-                        add_pack(tx, &files.install(&mut made, write)?)?;
+                    let is_named = match &ready.large {
+                        Some(large) => large.add(tx, &files)?,
+                        None => false,
+                    };
+                    if !is_named {
+                        // Somebody compacted meanwhile, or it could not be made ready.
+                        is_left = !made.is_empty();
+                        let large = super::changes::write_large(tx, &files, commit, &mut made)?;
+                        let is_named = large.add(tx, &files)?;
+                        is_named.then_some(()).ok_or(Error::Invalid)?;
                     }
                 }
                 None => add_commit(tx, &files, commit)?,
@@ -649,6 +703,11 @@ impl Repository {
             settle(tx, &files, exact, &mut made)?;
             more(tx)
         });
+        // Packs that were made ready in vain are named nowhere.
+        #[cfg(feature = "dense")]
+        if is_left && out.is_ok() {
+            self.discard(&made);
+        }
         out.inspect_err(|_| self.discard(&made))
     }
     /// Remove packs that a failed write has made itself, see [`Files::install`]. Best
@@ -1052,6 +1111,126 @@ mod tests {
             verify_history(&now, tip, 9).unwrap();
         }
         repo.check_heads(&now, 9).unwrap();
+    }
+    /// Somebody else does something after a large commit was made ready, and before it is
+    /// published. Gives what became of it, with whether what was ready could be used.
+    #[cfg(feature = "dense")]
+    fn race_large(
+        name: &str,
+        act: impl FnOnce(&mut Repository, &Store<'_>, Pin, &[Pack]),
+    ) -> (Result<(), Failure>, bool) {
+        use crate::ordered2::EdgeDecl;
+        const LIMIT: usize = 1_000;
+        const ALL: u64 = 400;
+        let scratch = Scratch::new(name);
+        let file = scratch.0.join("graph");
+        let mut repo = Repository::create(&file, Durability::System).unwrap();
+        let of = |id: u64, n: u64| EdgeDecl {
+            id: id + 1_000,
+            target: 1 + (id * 7 + n) % ALL,
+            port: 0,
+            weight: 1.0,
+            body: Body::new("Use", 1, &[]).unwrap(),
+        };
+        let nodes = (1..=ALL).map(put);
+        let uses = (1..=ALL).map(|id| Edit::SetRow(id, vec![of(id, 0)]));
+        let first = commit(&Store::new(), &[], &nodes.chain(uses).collect::<Vec<_>>()).unwrap();
+        repo.publish("main", &first, &[]).unwrap();
+        let store = repo.load(Verify::Now).unwrap();
+        repo.compact_dense(&store, &[], LIMIT).unwrap();
+        let store = repo.load(Verify::Now).unwrap();
+        let edits: Vec<_> = (1..=ALL)
+            .step_by(40)
+            .map(|id| Edit::ReplaceEdge(of(id, 1)))
+            .collect();
+        let next = commit(&store, &[first.pin()], &edits).unwrap();
+
+        let ready = repo.prepare("main", &next, true);
+        let made = ready.made.clone();
+        let large = ready.large.as_ref().unwrap();
+        assert!(large.has_changes() && made.len() == 2);
+        // Nobody has to wait for it, and nothing is named yet.
+        let mut other = Repository::open(&file, Durability::System).unwrap();
+        other.transact(|_| Ok(())).unwrap();
+        assert_eq!(repo.head("main").unwrap(), Some(first.pin()));
+        act(&mut other, &store, first.pin(), &made);
+
+        let out = repo.publish_ready("main", &next, &[], (true, ready), |_| Ok(()));
+        let named = repo.packs().unwrap();
+        let is_named = |pack: &Pack| named.iter().any(|named| named.pin == pack.pin);
+        // What was made in vain is not left.
+        assert!(made
+            .iter()
+            .all(|pack| is_named(pack) || !pack.path.exists()));
+        let now = repo.load(Verify::Now).unwrap();
+        for (_, tip) in repo.branches().unwrap() {
+            verify_history(&now, tip, LIMIT).unwrap();
+        }
+        assert!(repo.damaged_blocks().unwrap().is_empty());
+        if out.is_ok() {
+            assert_eq!(repo.head("main").unwrap(), Some(next.pin()));
+        }
+        (out, made.iter().all(is_named))
+    }
+    #[cfg(feature = "dense")]
+    #[test]
+    fn a_large_commit_is_ready_before_others_have_to_wait() {
+        let (out, is_used) = race_large("ready", |_, _, _, _| ());
+        assert!(out.is_ok() && is_used);
+    }
+    #[cfg(feature = "dense")]
+    #[test]
+    fn others_can_write_while_a_large_commit_is_made_ready() {
+        let (out, is_used) = race_large("branch", |other, store, tip, _| {
+            other.branch("side", "main").unwrap();
+            let edits = [put(900)];
+            let side = commit(store, &[tip], &edits).unwrap();
+            other.publish("side", &side, &[]).unwrap();
+        });
+        assert!(out.is_ok() && is_used);
+    }
+    #[cfg(feature = "dense")]
+    #[test]
+    fn a_compaction_while_a_large_commit_is_made_ready_loses_nothing() {
+        for is_dense in [true, false] {
+            let (out, is_used) = race_large("compacted", |other, store, _, _| {
+                match is_dense {
+                    true => other.compact_dense(store, &[], 9).map(drop),
+                    false => other.compact(store, &[], 9).map(drop),
+                }
+                .unwrap();
+            });
+            // The graph of its parent is still there, in other packs. In the usual form there
+            // is no place for what was ready, and it is written again.
+            assert!(out.is_ok() && is_used == is_dense, "{out:?}");
+        }
+    }
+    /// Its changes of that index rest on chunks that are gone, so it is made again.
+    #[cfg(feature = "dense")]
+    #[test]
+    fn an_index_that_goes_while_a_large_commit_is_made_ready() {
+        let (out, is_used) = race_large("dropped", |other, _, _, _| {
+            assert_eq!(other.drop_index(Derived::Incoming).unwrap().len(), 1);
+        });
+        assert!(out.is_ok() && !is_used, "{out:?}");
+    }
+    #[cfg(feature = "dense")]
+    #[test]
+    fn a_large_commit_that_came_too_late_leaves_nothing() {
+        let (out, is_used) = race_large("late", |other, store, tip, _| {
+            let edits = [put(900)];
+            let first = commit(store, &[tip], &edits).unwrap();
+            other.publish("main", &first, &[]).unwrap();
+        });
+        assert!(matches!(out, Err(Failure::Graph(Error::Stale))) && !is_used);
+    }
+    #[cfg(feature = "dense")]
+    #[test]
+    fn a_pack_that_was_made_ready_and_is_gone_is_not_named() {
+        let (out, is_used) = race_large("gone", |_, _, _, made| {
+            fs::remove_file(&made[1].path).unwrap();
+        });
+        assert!(out.is_err() && !is_used, "{out:?}");
     }
     /// It is found in the transaction that would drop the rest, and not only before.
     #[test]

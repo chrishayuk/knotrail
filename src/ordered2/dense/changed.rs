@@ -60,6 +60,9 @@ const MAP: u32 = 4;
 pub(crate) const LIST: u8 = 4 << MAP;
 
 pub(crate) type Name = [u8; NAME];
+pub(crate) fn name(id: &Pin) -> Name {
+    *id.first_chunk().unwrap_or(&[0; NAME])
+}
 /// The smallest digest with this beginning.
 pub(crate) fn least(name: &Name) -> Pin {
     let mut id = [0; PIN];
