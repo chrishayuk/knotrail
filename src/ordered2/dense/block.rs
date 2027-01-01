@@ -196,27 +196,30 @@ pub(super) fn chunks(
     }
     Ok(out.0)
 }
-/// Make the objects of a block again and give each to `each`, in order.
+/// Make the objects of a block again, which has so many, and give each to `each`, in order.
 ///
 /// **Nothing says yet that they are right.** Whoever gets them compares their digests.
 pub(super) fn read(
-    bytes: &[u8],
+    (bytes, objects): (&[u8], usize),
     named: Named<'_>,
     mut each: impl FnMut(Vec<u8>) -> Result<(), Error>,
 ) -> Result<(), Error> {
     let mut r = In::new(bytes);
     match r.byte()? {
         form::PLAIN => {
-            let count = r.limited(PLAIN)?;
-            let sizes: Vec<_> = (0..count)
+            if r.limited(PLAIN)? != objects {
+                return Err(Error::Invalid);
+            }
+            let sizes: Vec<_> = (0..objects)
                 .map(|_| r.limited(bytes.len()))
                 .collect::<Result<_, _>>()?;
-            for size in sizes {
-                each(r.raw(size)?.to_vec())?;
-            }
-            r.finish()
+            let all = sizes.into_iter().map(|size| r.raw(size));
+            let all = all.collect::<Result<Vec<_>, _>>()?;
+            // Nothing is given before it is known that the block ends there.
+            r.finish()?;
+            all.into_iter().try_for_each(|bytes| each(bytes.to_vec()))
         }
-        form::CHUNKS => read_chunks(r, named, each),
+        form::CHUNKS => read_chunks((r, objects), named, each),
         _ => Err(Error::Unsupported),
     }
 }
@@ -228,7 +231,7 @@ enum Rest<'a> {
     Owners(Vec<u64>),
 }
 fn read_chunks(
-    mut r: In<'_>,
+    (mut r, objects): (In<'_>, usize),
     named: Named<'_>,
     mut each: impl FnMut(Vec<u8>) -> Result<(), Error>,
 ) -> Result<(), Error> {
@@ -236,6 +239,9 @@ fn read_chunks(
     let map = Map::ALL.into_iter().find(|m| m.shape().tag == tag);
     let map = map.ok_or(Error::Invalid)?;
     let (count, room) = (r.limited(MOST)?, r.limited(LARGEST)?);
+    if count != objects {
+        return Err(Error::Invalid);
+    }
     let mut lens = vec![];
     for len in r.numbers(count, &[])? {
         let len = usize::try_from(len).ok().filter(|n| *n <= MAX_ENTRIES);
@@ -248,7 +254,7 @@ fn read_chunks(
     let mut keys = vec![Key::default(); all];
     let rest = read_rest(&mut r, (map, level), &mut keys, room, named)?;
     r.finish()?;
-    let (mut at, mut value, mut made) = (0, vec![], 0);
+    let (mut at, mut value, mut made, mut given) = (0, vec![], 0, 0);
     let mut rest = rest;
     for len in lens {
         let mut entries = Entries::default();
@@ -271,7 +277,12 @@ fn read_chunks(
             entries.push(*key, &value)?;
             at += 1;
         }
-        each(entries.encode(map.shape(), level))?;
+        let object = entries.encode(map.shape(), level);
+        given += object.len();
+        if given > room {
+            return Err(Error::Invalid);
+        }
+        each(object)?;
     }
     Ok(())
 }

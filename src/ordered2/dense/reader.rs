@@ -199,7 +199,7 @@ impl<B: Bytes> Dense<B> {
         // What a chunk refers to was mostly written in the same order.
         let named = self.named(&unread);
         let (mut left, mut ended) = (ids.iter(), Ok(()));
-        let read = block::read(&bytes, &named, |bytes| {
+        let read = block::read((&bytes, ids.len()), &named, |bytes| {
             let id = left.next().ok_or(Error::Damaged)?;
             let is_right = pin(&bytes) == *id;
             ended = each(*id, is_right.then_some(bytes).ok_or(Error::Damaged));
@@ -258,22 +258,31 @@ impl<B: Bytes> Dense<B> {
         let all = block::read_later(bytes).ok().flatten();
         let all = all.filter(|all| all.len() == ids.len()).unwrap_or_default();
         // Many of them rest on one before them.
-        let mut made: Vec<Option<Vec<u8>>> = vec![];
+        let mut made: Vec<Option<(Vec<u8>, u8)>> = vec![];
         for (i, id) in ids.iter().enumerate() {
-            let make = || -> Result<Vec<u8>, Failure> {
+            let make = || -> Result<(Vec<u8>, u8), Failure> {
                 let change = all.get(i).ok_or(Error::Damaged)?;
                 let base = (first + i).checked_sub(change.back).ok_or(Error::Damaged)?;
-                let old = match base.checked_sub(first).filter(|_| change.back > 0) {
+                let (old, depth) = match base.checked_sub(first).filter(|_| change.back > 0) {
                     Some(near) => made.get(near).cloned().flatten().ok_or(Error::Damaged)?,
                     None => self.object(base, DEEPEST)?,
                 };
-                self.apply(id, change, &old)
+                if depth >= DEEPEST {
+                    return Err(Error::Damaged.into());
+                }
+                Ok((self.apply(id, change, &old)?, depth + 1))
             };
             let found = match make() {
                 Err(Failure::Graph(e)) if e != Error::Unread => None,
                 found => Some(found?),
             };
-            each(*id, found.clone().ok_or(Error::Damaged))?;
+            each(
+                *id,
+                found
+                    .as_ref()
+                    .map(|(made, _)| made.clone())
+                    .ok_or(Error::Damaged),
+            )?;
             made.push(found);
         }
         Ok(())
@@ -297,7 +306,7 @@ impl<B: Bytes> Dense<B> {
     }
     /// An object by its number, which needs at most so many others.
     #[cfg(feature = "dense")]
-    fn object(&self, number: usize, left: u8) -> Result<Vec<u8>, Failure> {
+    fn object(&self, number: usize, left: u8) -> Result<(Vec<u8>, u8), Failure> {
         let (block, first) = self.block_of(number)?;
         let id = self.id_at(number)?;
         if let Some(bytes) = self.changes(block)? {
@@ -306,8 +315,8 @@ impl<B: Bytes> Dense<B> {
             let base = number
                 .checked_sub(change.back)
                 .filter(|base| *base < number);
-            let old = self.object(base.ok_or(Error::Damaged)?, left)?;
-            return self.apply(&id, &change, &old);
+            let (old, depth) = self.object(base.ok_or(Error::Damaged)?, left)?;
+            return Ok((self.apply(&id, &change, &old)?, depth + 1));
         }
         let mut found = None;
         self.read_block(block, |is, bytes| {
@@ -316,7 +325,7 @@ impl<B: Bytes> Dense<B> {
             }
             Ok(())
         })?;
-        Ok(found.ok_or(Error::Damaged)?)
+        Ok((found.ok_or(Error::Damaged)?, 0))
     }
     /// The digest of an object by its number, for whoever goes through them in order.
     #[cfg(feature = "dense")]
@@ -389,7 +398,7 @@ impl<B: Bytes> Dense<B> {
         };
         #[cfg(feature = "dense")]
         if self.changes(self.block_of(number)?.0)?.is_some() {
-            return self.object(number, DEEPEST).map(Some);
+            return self.object(number, DEEPEST).map(|made| Some(made.0));
         }
         let mut found = None;
         self.read_block(self.block_of(number)?.0, |is, bytes| {

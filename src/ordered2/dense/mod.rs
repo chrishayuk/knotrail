@@ -33,6 +33,8 @@ pub(crate) mod changed;
 mod column;
 #[cfg(feature = "dense")]
 mod delta;
+#[cfg(all(test, feature = "dense"))]
+mod forged;
 #[cfg(feature = "dense")]
 pub mod lab;
 mod reader;

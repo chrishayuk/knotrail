@@ -6,7 +6,7 @@ use std::{
     sync::atomic::{AtomicBool, AtomicU64, Ordering},
 };
 
-const MAGIC: &[u8; 8] = b"KTSEG003";
+pub(super) const MAGIC: &[u8; 8] = b"KTSEG003";
 /// Magic, object count, total length and one reserved word.
 pub(crate) const HEADER: usize = MAGIC.len() + 3 * WORD;
 /// Digest, offset and length.

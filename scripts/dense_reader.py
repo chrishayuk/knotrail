@@ -27,7 +27,8 @@ TAKE, PASS, CHANGE, ADD, LINK = STEP_KINDS = range(5)
 CHANGED_MAGIC = b"KTSEG005"
 CHANGED_HEAD = struct.Struct("<8sII")
 CHANGED_ENTRY = struct.Struct("<32sIB")
-NAME_SIZE = 12
+NAME_SIZE = 16
+MAX_STEP_VALUES = 128 * (72 << 10)
 CHUNK_START = OBJECT_MAGIC + CHUNK.encode()
 MAP_SHIFT = 4
 MAX_OBJECTS_IN_BLOCK = 4_096
@@ -248,7 +249,7 @@ def apply_steps(raw, steps, digests):
             last = key
             if kind == CHANGE:
                 start, end = cursor.var(), cursor.var()
-                require(max(start, end) <= len(value), "more than the old value")
+                require(start + end <= len(value), "more than the old value")
                 middle = cursor.take(cursor.var())
                 value = value[:start] + middle + value[len(value) - end:]
             elif kind == LINK:
@@ -260,6 +261,7 @@ def apply_steps(raw, steps, digests):
                 value = CHILD_VALUE.pack(pin, below)
             entries.append((key, value))
     require(len(entries) <= MAX_CHUNK_ENTRIES, "too many entries in a chunk")
+    require(sum(len(value) for _, value in entries) <= MAX_STEP_VALUES, "values are too long")
     return encode_chunk(old.letter, old.level, entries)
 
 
@@ -292,17 +294,18 @@ def resolve(segments, objects):
             depth, place = kind % (1 << MAP_SHIFT), kind >> MAP_SHIFT
             require(depth <= MAX_DEPTH and place < len(MAP_LETTERS), "unknown kind of object")
             require(depth or not place, "unknown kind of object")
-            waiting[depth].append((pin, body, digests))
-    for pin, body, _ in waiting[0]:
+            waiting[depth].append((pin, body, digests, MAP_LETTERS[place]))
+    for pin, body, *_ in waiting[0]:
         require(digest(body) == pin, "wrong object digest")
         objects[pin] = body
     names = {pin[:NAME_SIZE]: pin for pin in objects}
     for level in waiting[1:]:
         made = {}
-        for pin, body, digests in level:
+        for pin, body, digests, letter in level:
             require(len(body) >= NAME_SIZE, "change without a base")
             base = names.get(body[:NAME_SIZE])
             require(base is not None, "base that is not there")
+            require(objects[base][5:6] == letter.encode(), "base of another map")
             made[pin] = apply_steps(objects[base], body[NAME_SIZE:], digests)
             require(digest(made[pin]) == pin, "wrong object digest")
         objects.update(made)

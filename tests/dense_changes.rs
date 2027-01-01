@@ -340,6 +340,14 @@ fn damage_takes_what_rests_on_it_and_no_more() {
         assert!(!found.is_empty() || now == all.len());
         kept += now;
     }
+    // Its first bytes say what it is.
+    for at in 0..8 {
+        let mut harmed = whole.clone();
+        harmed[at] ^= 1;
+        fs::write(&pack.path, &harmed).unwrap();
+        assert!(repo.damaged_blocks().is_err());
+        assert!(repo.load(Verify::Now).is_err());
+    }
     fs::write(&pack.path, &whole).unwrap();
     // A block has a few chunks, and at most 64 rest on each.
     assert!(kept > 60 && most > 1 && most < 20 * 65, "{kept} {most}");

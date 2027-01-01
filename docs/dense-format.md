@@ -86,7 +86,7 @@ A var with the number of objects, at most 4,096. A var for the length of each. T
 | 1 byte | Letter of the map: `N`, `F`, `R` or `E` |
 | 1 byte | Level of the chunks |
 | var | `c`, how many chunks, at most 256 |
-| var | `room`, at least the lengths of all these objects together, at most 18,948,096. A smaller one is refused. The writer here gives the exact sum |
+| var | `room`, at least the lengths of all these objects together, at most 18,948,096. A smaller one is refused. Every property of a record counts for at least its name and 3 bytes, so a reader can refuse too many before it makes them. The writer here gives the exact sum |
 | column(c) | The number of entries of each chunk, from 0 to 128. Their sum is `n`, from 1 to 256 |
 | | The keys and values of all `n` entries, see below |
 
@@ -155,11 +155,11 @@ They make the entries of a chunk out of those of its base, which has the same ma
 |---|---|---|
 | 0 | | The next entry of the base |
 | 1 | | Nothing. The next entry of the base is passed over |
-| 2 | vars `a`, `b` and `m`, then `m` bytes | The key of the next entry of the base. The value is the first `a` bytes of its value, the `m` bytes, and the last `b` bytes of its value |
+| 2 | vars `a`, `b` and `m`, then `m` bytes | The key of the next entry of the base. The value is the first `a` bytes of its value, the `m` bytes, and the last `b` bytes of its value. `a + b` is at most the length of its value |
 | 3 | a var for each word of the key, a var `m`, then `m` bytes | A new entry. Each word is the one of the entry before plus a folded distance, which wraps around at 64 bits. Before the first entry all words are 0. The value is the `m` bytes |
 | 4 | a var `child`, perhaps 32 bytes, a var | Only above level 0. The key of the next entry of the base. The child is the object with the number `child - 1`, or if `child` is 0, its digest follows. The count is that of the entry of the base plus a folded distance, which wraps around |
 
-Folded is `2*d`, or `-2*d - 1` if `d` is negative. An entry that was passed over is not the entry before. What the base still has at the end is not in the chunk. A chunk has at most 128 entries. Its bytes are made of them as in a block of chunks.
+Folded is `2*d`, or `-2*d - 1` if `d` is negative. An entry that was passed over is not the entry before. What the base still has at the end is not in the chunk. A chunk has at most 128 entries, and their values at most 9,437,184 bytes together. Its bytes are made of them as in a block of chunks.
 
 ## Segments with changes
 
@@ -175,9 +175,9 @@ While such a segment is there, `knotrail_feature` has the row `changes`, version
 
 The pin is the SHA-256 of everything before the bodies.
 
-A `kind` of 0 is an object as it is. Otherwise its lower four bits are the **depth**, from 1 to 8, and the upper four the place of its map among `N`, `F`, `R`, `E`, from 0. Its body is then the first 12 bytes of the digest of its base, and the steps to the end. The numbers of children are those of this segment.
+A `kind` of 0 is an object as it is. Otherwise its lower four bits are the **depth**, from 1 to 8, and the upper four the place of its map among `N`, `F`, `R`, `E`, from 0. The base has to be a chunk of that map. Its body is then the first 16 bytes of the digest of its base, and the steps to the end. The numbers of children are those of this segment.
 
-**The base lies anywhere in the repository.** An object can be there more than once. Only one with a lower depth counts as a base, where everything outside these segments has the depth 0. So every chain ends. If there is none, the object is lost.
+**The base lies anywhere in the repository.** An object can be there more than once. Only one with a lower depth counts as a base, where everything outside these segments has the depth 0. So every chain ends. If there is none, the object is lost. Nobody is known to be able to make two objects that agree in 16 bytes. If two did, either could be taken, and the digest of the object that is made decides.
 
 The writer here makes each object again from what the repository has before it writes it in this form. If the base has the depth 8 already, it takes the whole chunk at the end of that chain instead, as long as the change has less than a quarter of the bytes of the chunk. When segments are joined, of an object that several have the one with the least depth stays.
 

@@ -5,7 +5,7 @@ use crate::{
     ordered2::{
         dense::{self, changed, Bytes, Dense, DEEPEST, FOOT},
         schema::Map,
-        segment::Segment,
+        segment::{self, Segment},
         store::Store,
         Damage, Failure,
     },
@@ -396,13 +396,17 @@ impl Repository {
     /// Read every dense pack, and name each block with an object that is lost. Then the same
     /// for every segment that has changes.
     ///
-    /// If the directory of a pack is damaged, nothing says what was in it. Then this is
+    /// If the directory or the first bytes of one are damaged, nothing says what was in it. Then this is
     /// refused as [`Error::Damaged`](crate::Error::Damaged). Packs and segments in the usual form are not read here. [`Self::load`] with [`Verify::Now`](crate::ordered2::Verify::Now) reads all.
     pub fn damaged_blocks(&self) -> Result<Vec<DamagedBlock>, Failure> {
         let mut out = vec![];
         for pack in self.packs()? {
             let bytes = fs::read(&pack.path).map_err(|e| unread(&e, &pack.path))?;
             if !bytes.starts_with(dense::MAGIC) {
+                let others = [segment::MAGIC, changed::MAGIC];
+                if !others.iter().any(|magic| bytes.starts_with(*magic)) {
+                    return Err(Error::Damaged.into());
+                }
                 continue;
             }
             let found = Dense::open(&bytes[..], pack.pin)?.damaged()?;

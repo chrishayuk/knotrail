@@ -219,6 +219,13 @@ struct Column<'a> {
     /// None if only some records have it.
     common: Option<Values<'a>>,
 }
+/// Take so many properties with this name from what the values may still have.
+fn take(left: &mut usize, count: usize, name: &[u8]) -> Result<(), Error> {
+    // The name, its length, a type and a value of one byte.
+    let size = count.checked_mul(name.len() + 3).ok_or(Error::Invalid)?;
+    *left = left.checked_sub(size).ok_or(Error::Invalid)?;
+    Ok(())
+}
 /// What is behind one label, with a place in each list for whoever reads it in order.
 struct Group<'a> {
     label: &'a [u8],
@@ -239,7 +246,7 @@ impl<'a> Group<'a> {
         r: &mut In<'a>,
         names: &[&'a [u8]],
         (label, keys): (&'a [u8], &[u64]),
-        (is_use, room): (bool, usize),
+        (is_use, room, left): (bool, usize, &mut usize),
     ) -> Result<Self, Error> {
         let len = keys.len();
         let origins = r.numbers(len, &[keys])?;
@@ -262,6 +269,9 @@ impl<'a> Group<'a> {
         }
         let mut columns = Vec::with_capacity(count);
         for (name, kind) in listed {
+            if kind & COMMON != 0 {
+                take(left, len, name)?;
+            }
             let common = (kind & COMMON != 0).then(|| values(r, kind & !COMMON, len));
             columns.push(Column {
                 name,
@@ -285,14 +295,19 @@ impl<'a> Group<'a> {
         };
         if !rare.is_empty() {
             group.counts = r.numbers(len, &[])?;
+            if group.counts.iter().any(|n| *n > rare.len() as u64) {
+                return Err(Error::Invalid);
+            }
             let all = group.counts.iter().try_fold(0u64, |n, c| n.checked_add(*c));
             let all = all.and_then(|n| usize::try_from(n).ok());
             let all = all
-                .filter(|n| *n <= room / PROPERTY)
+                .filter(|n| *n <= *left / (PROPERTY - 1))
                 .ok_or(Error::Invalid)?;
             for place in r.numbers(all, &[])? {
                 let place = usize::try_from(place).ok().and_then(|i| rare.get(i));
-                group.which.push(*place.ok_or(Error::Invalid)?);
+                let place = *place.ok_or(Error::Invalid)?;
+                take(left, 1, group.columns[place].name)?;
+                group.which.push(place);
             }
             let is_number = |i: &&usize| is_number(group.columns[**i].kind);
             let numbers = group.which.iter().filter(is_number).count();
@@ -377,12 +392,17 @@ impl<'a> Records<'a> {
             members.entry(*label).or_default().push(*key);
         }
         let mut groups = Vec::with_capacity(members.len());
-        let mut places = HashMap::new();
+        let (mut places, mut left) = (HashMap::new(), room);
         for (label, keys) in &members {
             let name = usize::try_from(*label).ok().and_then(|i| names.get(i));
             let name = *name.ok_or(Error::Invalid)?;
             places.insert(*label, groups.len());
-            groups.push(Group::read(r, &names, (name, keys), (is_use, room))?);
+            groups.push(Group::read(
+                r,
+                &names,
+                (name, keys),
+                (is_use, room, &mut left),
+            )?);
         }
         let order = labels.iter().map(|label| places[label]).collect();
         Ok(Self {

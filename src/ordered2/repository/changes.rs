@@ -106,6 +106,10 @@ impl Listing {
         let (name, steps) = changed::split(&bytes)?;
         let base = self.base(db, name, depth)?;
         let base = self.body(db, base)?;
+        // The steps are numbered again by the map that the kind says.
+        if map_of(&base) != changed::map(kind) {
+            return Err(Error::Damaged.into());
+        }
         self.with_names(db, i, |named| changed::apply(&base, steps, named))
     }
     /// Where the base of something of this depth is.
@@ -255,7 +259,17 @@ fn joined(
                 let moved = |named: &dyn Fn(usize) -> Option<Pin>| {
                     changed::moved((kind, &body), named, &pins)
                 };
-                Body::Moved(kind, listing.with_names(db, i, moved)?)
+                let moved = listing.with_names(db, i, moved)?;
+                // What it comes from is dropped after this, so it has to give the same.
+                let (name, steps) = changed::split(&moved)?;
+                let depth = changed::depth(kind).ok_or(Error::Invalid)?;
+                let base = listing.base(db, name, depth)?;
+                let base = listing.body(db, base)?;
+                let again = changed::apply(&base, steps, &|n| pins.get(n).copied())?;
+                if pin(&again) != id {
+                    return Err(Error::Invalid.into());
+                }
+                Body::Moved(kind, moved)
             }
         };
         objects.push((id, body));
@@ -352,7 +366,12 @@ pub(super) fn damaged(db: &Connection, files: &Files) -> Result<Vec<DamagedBlock
     }
     let mut listing = Listing::read(db, files, Listing::default(), |_| true)?;
     for i in 0..listing.0.len() {
-        if !listing.0[i].is_changed {
+        let held = &mut listing.0[i];
+        if !held.is_changed {
+            // One whose first bytes are damaged looks like this, and is not passed over.
+            if held.row.is_some() && held.range(db, 0, segment::MAGIC.len())? != segment::MAGIC {
+                return Err(Error::Damaged.into());
+            }
             continue;
         }
         let mut objects = vec![];
@@ -395,4 +414,81 @@ pub(super) fn add_to(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ordered2::{
+        dense::changed::{seal, Body},
+        repository::segments::PART,
+        segment::Segment,
+        tree::chunk::{Entries, Link},
+    };
+
+    fn put(db: &Connection, number: i64, bytes: &[u8]) {
+        const ROOM: i64 = 1_000;
+        let (objects, start) = measure(bytes, bytes.len()).unwrap();
+        for (i, part) in bytes.chunks(PART).enumerate() {
+            let add = "INSERT INTO knotrail_part VALUES(?1,?2)";
+            db.execute(add, params![number * ROOM + i as i64, part])
+                .unwrap();
+        }
+        let (id, len) = (pin(&bytes[..start]), bytes.len() as i64);
+        let add = "INSERT INTO knotrail_segment VALUES(?1,0,?2,?3,?4,?5)";
+        let row = params![number, id, len, objects as i64, number * ROOM];
+        db.execute(add, row).unwrap();
+    }
+    /// The map that a kind says decides how its steps are numbered again when segments are
+    /// joined. So a wrong one is refused before, although the object could be made.
+    #[test]
+    fn a_change_that_names_another_map_is_refused() {
+        let link = |n: u8| Link::<3> {
+            last: [0; 3],
+            pin: [n; 32],
+            count: 5,
+        };
+        let chunk = |links: &[(u64, u8)]| {
+            let mut all = Entries::default();
+            for (key, n) in links {
+                all.push([*key, 1, 0], &link(*n).encode()).unwrap();
+            }
+            all.encode(Map::Forward.shape(), 1)
+        };
+        let old = chunk(&[(5, 1), (900, 2)]);
+        let new = chunk(&[(5, 1), (6, 3), (900, 4)]);
+        let change = Change::of((pin(&old), &old), &new, &[pin(&new)]).unwrap();
+        let good = seal(vec![(pin(&new), Body::Change(&change, 1))]).unwrap();
+        // The kind is the last byte of the only entry. Its upper four bits say the map.
+        let kind = changed::HEADER + changed::ENTRY - 1;
+        assert_eq!(good[kind], 0x11);
+        for map in 0..=4 {
+            let mut bytes = good.clone();
+            bytes[kind] = map << 4 | 1;
+            let db = Connection::open_in_memory().unwrap();
+            let tables = "CREATE TABLE knotrail_segment(sequence INTEGER PRIMARY KEY,
+                    level INTEGER, pin BLOB, length INTEGER, objects INTEGER, part INTEGER);
+                CREATE TABLE knotrail_part(part INTEGER PRIMARY KEY, data BLOB);
+                CREATE TABLE knotrail_pack(pin BLOB PRIMARY KEY, length INTEGER, objects INTEGER);
+                CREATE TABLE knotrail_feature(name TEXT PRIMARY KEY, version INTEGER, need TEXT);
+                INSERT INTO knotrail_feature VALUES('changes', 1, 'read');";
+            db.execute_batch(tables).unwrap();
+            put(
+                &db,
+                1,
+                Segment::seal(vec![(pin(&old), old.clone())]).bytes(),
+            );
+            put(&db, 2, &bytes);
+            let files = Files {
+                file: "/nowhere/graph".into(),
+                copy: [0; 32],
+            };
+            let all = Listing::read(&db, &files, Listing::default(), |_| true);
+            let read = all.and_then(|mut all| all.read_object(&db, &pin(&new)));
+            match map {
+                1 => assert_eq!(read.unwrap(), Some(new.clone())),
+                _ => assert!(read.is_err()),
+            }
+        }
+    }
 }

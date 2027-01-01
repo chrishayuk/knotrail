@@ -214,7 +214,7 @@ impl<W: Write> DenseWriter<W> {
     fn gives(&self, made: &[u8], bodies: &[&[u8]]) -> bool {
         let mut left = bodies.iter();
         let named = |n: usize| self.pins.get(n).copied();
-        let read = block::read(made, &named, |bytes| match left.next() {
+        let read = block::read((made, bodies.len()), &named, |bytes| match left.next() {
             Some(body) if **body == bytes => Ok(()),
             _ => Err(Error::Invalid),
         });

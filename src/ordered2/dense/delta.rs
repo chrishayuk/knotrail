@@ -221,8 +221,9 @@ pub(super) fn apply(old: &[u8], change: &[u8], named: Named<'_>) -> Result<Vec<u
                 step::CHANGE => {
                     let (key, before) = next()?;
                     last = key;
-                    let first = before.get(..r.limited(before.len())?);
-                    let end = r.limited(before.len())?;
+                    let first = r.limited(before.len())?;
+                    let end = r.limited(before.len() - first)?;
+                    let first = before.get(..first);
                     let end = before.get(before.len() - end..).ok_or(Error::Invalid)?;
                     let len = r.limited(change.len())?;
                     value.extend(first.ok_or(Error::Invalid)?);
@@ -232,6 +233,9 @@ pub(super) fn apply(old: &[u8], change: &[u8], named: Named<'_>) -> Result<Vec<u
                 step::LINK => {
                     let (key, before) = next()?;
                     last = key;
+                    if level == 0 {
+                        return Err(Error::Invalid);
+                    }
                     let before = Link::decode(key, before)?;
                     let pin: Pin = match r.var()?.checked_sub(1) {
                         Some(n) => {

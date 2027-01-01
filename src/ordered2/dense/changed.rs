@@ -36,8 +36,9 @@ pub(crate) const ENTRY: usize = PIN + size_of::<u32>() + 1;
 /// How many objects are made, at most, to make one: itself and those below it that are
 /// written as changes. The last base is whole.
 pub(crate) const DEEPEST: u8 = 8;
-/// Bytes of a digest that name a base. Nobody can find two objects that agree in them.
-pub(crate) const NAME: usize = 12;
+/// Bytes of a digest that name a base. To find two objects that agree in them takes about
+/// 2^64 digests. Even then the object that is made is refused, since its own digest is whole.
+pub(crate) const NAME: usize = 16;
 /// A change of more than three quarters saves too little for the reading of a base.
 pub(crate) const WORTH: (usize, usize) = (3, 4);
 /// At the end of a chain, the first chunk of it is the base of a new one until the change has
