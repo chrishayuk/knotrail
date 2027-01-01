@@ -18,6 +18,8 @@
 //! | `backup` | Copies, and files that nobody needs |
 mod backup;
 #[cfg(feature = "dense")]
+mod changes;
+#[cfg(feature = "dense")]
 mod dense;
 #[cfg(feature = "dense")]
 mod derived;
@@ -125,6 +127,24 @@ pub struct Repository {
     checked: Cell<Option<i64>>,
     #[cfg(feature = "compute")]
     seen: seen::Seen,
+}
+/// Give a store every segment of the database, the oldest first, and every pack that rests on
+/// others.
+fn add_segments(
+    db: &Connection,
+    files: &Files,
+    store: &mut Store<'_>,
+    verify: Verify,
+) -> Result<(), Failure> {
+    #[cfg(feature = "dense")]
+    if changes::are_there(db)? {
+        return changes::add_to(db, files, store, verify);
+    }
+    let mut listing = Listing::read(db, files, Listing::default(), |_| false)?;
+    for held in listing.0.iter_mut().rev() {
+        store.attach(held.whole(db)?, held.pin, verify)?;
+    }
+    Ok(())
 }
 /// Let everything here be of one moment. Inside a look or a transaction it is.
 fn at_once<T>(
@@ -512,7 +532,8 @@ impl Repository {
     {
         let mut store = Store::new();
         let mount = |store: &mut Store<'static>, pack: &Pack| {
-            if pack.is_dense()? {
+            #[cfg(feature = "dense")]
+            if pack.form()? != dense::Form::Usual {
                 let bytes = fs::read(&pack.path).map_err(|e| unread(&e, &pack.path))?;
                 return pack.attach_to(store, bytes, Verify::Now);
             }
@@ -524,9 +545,11 @@ impl Repository {
             // A dense one is read block by block, like what is in the database.
             let mut packs = vec![];
             for pack in self.packs()? {
-                if !pack.is_dense()? {
-                    packs.push(pack);
+                #[cfg(feature = "dense")]
+                if pack.form()? != dense::Form::Usual {
+                    continue;
                 }
+                packs.push(pack);
             }
             packs.iter().try_for_each(|pack| mount(&mut store, pack))?;
             self.lend(&mut store, &packs)?;
@@ -546,6 +569,10 @@ impl Repository {
         store.read_from(Outside::new(shelf));
         #[cfg(feature = "dense")]
         store.leave_out(self.without()?);
+        #[cfg(feature = "dense")]
+        if self.sealed(dense::is_allowed)? {
+            store.keep_changes();
+        }
         Ok(())
     }
     /// Bring every segment into memory.
@@ -559,20 +586,21 @@ impl Repository {
         self.sealed(|db| {
             #[cfg(feature = "dense")]
             store.leave_out(derived::left_out(db)?);
+            #[cfg(feature = "dense")]
+            if dense::is_allowed(db)? {
+                store.keep_changes();
+            }
             for pack in packs(db, &self.files)? {
                 #[cfg(feature = "dense")]
-                if pack.is_dense()? {
-                    dense::expect(db)?;
+                match pack.form()? {
+                    dense::Form::Usual => {}
+                    dense::Form::Dense => dense::expect(db)?,
+                    // It may need all of the others.
+                    dense::Form::Changed => continue,
                 }
                 add(store, &pack)?;
             }
-            let mut listing = Listing::read(db, &self.files, Listing::default(), |_| false)?;
-            let mut read = || -> Result<(), Failure> {
-                for held in listing.0.iter_mut().rev() {
-                    store.attach(held.whole(db)?, held.pin, verify)?;
-                }
-                Ok(())
-            };
+            let mut read = || add_segments(db, &self.files, store, verify);
             // If they are out of order, there is a way out, so say that.
             read().or_else(|e| check_order(db).and(Err(e)))
         })

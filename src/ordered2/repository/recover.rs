@@ -307,14 +307,15 @@ fn check_whole(db: &Connection, files: &Files, lineage: &Pin) -> Result<(), Fail
     sessions::check(db)?;
     let mut store = Store::new();
     for pack in packs(db, files)? {
+        #[cfg(feature = "dense")]
+        if pack.form()? == super::dense::Form::Changed {
+            continue;
+        }
         let attached = pack.attach_to(&mut store, fs::read(&pack.path)?, Verify::Now);
         attached.map_err(|e| at(InvalidData, format!("a pack is damaged ({e})"), &pack.path))?;
     }
-    let mut listing = Listing::to_write(db)?;
-    listing.check_parts(db)?;
-    for held in &mut listing.0 {
-        store.attach(held.whole(db)?, held.pin, Verify::Now)?;
-    }
+    Listing::to_write(db)?.check_parts(db)?;
+    super::add_segments(db, files, &mut store, Verify::Now)?;
     for (_, tip, commits) in heads::all(db)? {
         let found = ancestry(&store, &[tip], usize::MAX)?.len();
         if i64::try_from(found) != Ok(commits) {

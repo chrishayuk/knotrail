@@ -93,6 +93,8 @@ pub const DROP_SEGMENT: &str =
     "DELETE FROM knotrail_segment WHERE sequence=?1 AND pin=?2 AND part=?3";
 pub const LAST_PART: &str = "SELECT coalesce(max(part),0) FROM knotrail_part";
 pub const PART: &str = "SELECT data FROM knotrail_part WHERE part=?1";
+#[cfg(feature = "dense")]
+pub const FIRST_BYTES: &str = "SELECT substr(data,1,8) FROM knotrail_part WHERE part=?1";
 pub const ADD_PART: &str = "INSERT INTO knotrail_part(part,data) VALUES(?1,?2)";
 pub const IS_PART: &str = "SELECT data=?2 FROM knotrail_part WHERE part=?1";
 /// One at a time. A range goes on from where it begins, over whatever lies there.

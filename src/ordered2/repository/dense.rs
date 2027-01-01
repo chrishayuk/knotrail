@@ -3,7 +3,7 @@
 use super::{files::unread, segments::PART, sql, Pack, Repository};
 use crate::{
     ordered2::{
-        dense::{self, Bytes, Dense, FOOT},
+        dense::{self, changed, Bytes, Dense, FOOT},
         schema::Map,
         segment::Segment,
         store::Store,
@@ -56,12 +56,24 @@ fn is_said(db: &Connection, expected: bool) -> Result<(), Failure> {
 pub(super) fn expect(db: &Connection) -> Result<(), Failure> {
     is_said(db, true)
 }
-/// Whether a file begins like such a pack. Its foot has to say the same.
-pub(super) fn is_dense(file: &mut File) -> std::io::Result<bool> {
+/// How the file of a pack is written.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Form {
+    Usual,
+    Dense,
+    /// Its objects can rest on those of other packs and segments.
+    Changed,
+}
+/// What the first bytes of a file say. The rest of it has to say the same.
+pub(super) fn form(file: &mut File) -> std::io::Result<Form> {
     let mut magic = [0; dense::MAGIC.len()];
     file.seek(SeekFrom::Start(0))?;
     file.read_exact(&mut magic)?;
-    Ok(magic == *dense::MAGIC)
+    Ok(match &magic {
+        dense::MAGIC => Form::Dense,
+        changed::MAGIC => Form::Changed,
+        _ => Form::Usual,
+    })
 }
 /// How many objects a complete one has.
 pub(super) fn count(file: &mut File, length: usize) -> Result<usize, Failure> {
@@ -253,6 +265,10 @@ impl DensePack {
             }
         }
         self.dense.find(id)
+    }
+    /// The object with this digest or the next greater one, and its number.
+    pub fn find_from(&self, id: &Pin) -> Result<Option<(Pin, usize)>, Failure> {
+        self.dense.find_from(id)
     }
     pub fn is_checked(&self) -> bool {
         !self.dense.bytes().windows.borrow().checked.is_empty()

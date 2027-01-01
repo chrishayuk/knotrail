@@ -1,0 +1,344 @@
+//! Segments of a repository in which a chunk can be a change of an older one, see
+//! [`changed`].
+use super::{
+    dense,
+    files::Files,
+    levels::{add, add_pack, drop_segment, raise, LARGEST},
+    seal,
+    segments::{packs, Exact, Listing, Place},
+    sql, Pack,
+};
+use crate::{
+    ordered2::{
+        dense::{
+            changed::{self, Body, DEEPEST},
+            map_of,
+        },
+        schema::Map,
+        segment::{self, Segment},
+        store::{ByPin, Store},
+        Commit, Damage, Failure, Verify,
+    },
+    pin, Error, Pin,
+};
+use rusqlite::{params, Connection, OptionalExtension, Transaction};
+use std::{
+    borrow::Cow,
+    cell::{Cell, RefCell},
+    collections::BTreeMap,
+    fs::File,
+    io::{Read, Seek, Write},
+};
+
+/// The feature of a repository that has such segments.
+pub(super) const CHANGES: &str = "changes";
+pub(super) const VERSION: i64 = 1;
+
+/// Whether there can be such segments.
+pub(super) fn are_there(db: &Connection) -> Result<bool, Failure> {
+    Ok(db.query_row(sql::MUST_BE_READ, [CHANGES], |r| r.get(0))?)
+}
+/// Refuse one without its feature, as for a dense pack.
+pub(super) fn expect(db: &Connection) -> Result<(), Failure> {
+    is_said(db, true)
+}
+fn is_said(db: &Connection, expected: bool) -> Result<(), Failure> {
+    (are_there(db)? == expected)
+        .then_some(())
+        .ok_or(Failure::Damaged(Damage::Repository))
+}
+fn begin(tx: &Transaction<'_>) -> Result<(), Failure> {
+    tx.execute(sql::ADD_FEATURE, params![CHANGES, VERSION, "read"])?;
+    is_said(tx, true)
+}
+/// The last of them is gone.
+pub(super) fn end(tx: &Transaction<'_>) -> Result<(), Failure> {
+    tx.execute(sql::DROP_FEATURE, [CHANGES])?;
+    is_said(tx, false)
+}
+/// Whether the segment that begins with this part is one. If that cannot be read, whoever
+/// reads the segment says why.
+pub(super) fn is_changed(db: &Connection, part: i64) -> Result<bool, Failure> {
+    let mut stmt = db.prepare_cached(sql::FIRST_BYTES)?;
+    let found: Option<Vec<u8>> = stmt.query_row([part], |r| r.get(0)).optional()?;
+    Ok(found.is_some_and(|magic| magic == changed::MAGIC))
+}
+/// As [`segment::measure`], for both forms.
+pub(super) fn measure(head: &[u8], length: usize) -> Result<(usize, usize), Error> {
+    match head.starts_with(changed::MAGIC) {
+        true => changed::measure(head, length),
+        false => segment::measure(head, length),
+    }
+}
+/// How many objects a file of this length has.
+pub(super) fn count(file: &mut File, length: usize) -> Result<usize, Failure> {
+    let mut head = [0; changed::HEADER];
+    file.rewind()?;
+    file.read_exact(&mut head)?;
+    Ok(changed::measure(&head, length)?.0)
+}
+
+impl Listing {
+    /// An object of such a segment, made from its base and compared with its digest. Each
+    /// base is less deep, so this ends.
+    pub(super) fn make(
+        &mut self,
+        db: &Connection,
+        (i, place): (usize, Place),
+    ) -> Result<Vec<u8>, Failure> {
+        let made = self.make_any(db, (i, place));
+        let made = made.and_then(|bytes| match pin(&bytes) == place.entry.pin {
+            true => Ok(bytes),
+            false => Err(Error::Damaged.into()),
+        });
+        made.inspect_err(|_| self.0[i].forget())
+    }
+    fn make_any(
+        &mut self,
+        db: &Connection,
+        (i, Place { entry, kind }): (usize, Place),
+    ) -> Result<Vec<u8>, Failure> {
+        let bytes = self.0[i].range(db, entry.offset, entry.len)?;
+        let depth = changed::depth(kind).ok_or(Error::Damaged)?;
+        if depth == 0 {
+            return Ok(bytes);
+        }
+        let (name, steps) = changed::split(&bytes)?;
+        let base = self.search_surely(db, &|held| {
+            let found = held.find_name(db, name)?;
+            // It can be there more than once.
+            Ok(found.filter(|found| changed::depth(found.kind).is_some_and(|is| is < depth)))
+        })?;
+        let base = self.body(db, base.ok_or(Error::Incomplete)?)?;
+        self.with_names(db, i, |named| changed::apply(&base, steps, named))
+    }
+    /// Do something that asks for objects of a segment by their numbers.
+    fn with_names<T>(
+        &mut self,
+        db: &Connection,
+        i: usize,
+        act: impl FnOnce(&dyn Fn(usize) -> Option<Pin>) -> Result<T, Error>,
+    ) -> Result<T, Failure> {
+        let (held, unread) = (RefCell::new(&mut self.0[i]), Cell::new(None));
+        let named = |n: usize| {
+            let held = &mut *held.borrow_mut();
+            if n >= held.objects {
+                return None;
+            }
+            let found = held.entry(db, n).map(|place| place.entry.pin);
+            found.map_err(|failure| unread.set(Some(failure))).ok()
+        };
+        let done = act(&named);
+        match unread.take() {
+            Some(failure) => Err(failure),
+            None => Ok(done?),
+        }
+    }
+    /// The whole directory of a segment, compared with its pin.
+    fn places(&mut self, db: &Connection, i: usize) -> Result<Vec<Place>, Failure> {
+        let held = &mut self.0[i];
+        held.compare(db)?;
+        (0..held.objects).map(|n| held.entry(db, n)).collect()
+    }
+}
+/// Add a commit with its chunks as changes, if this repository has the dense form and that
+/// saves something. Whether it did.
+///
+/// **Each of them is made again from what the repository has** before it counts. What cannot
+/// be made is written whole.
+pub(super) fn add_commit(
+    tx: &Transaction<'_>,
+    files: &Files,
+    commit: &Commit,
+) -> Result<bool, Failure> {
+    if commit.changes().is_empty() || !dense::is_allowed(tx)? {
+        return Ok(false);
+    }
+    let mut listing = Listing::read(tx, files, Listing::default(), |_| true)?;
+    let objects: Vec<_> = commit.segment().objects()?.collect();
+    let mut pins: Vec<Pin> = objects.iter().map(|(id, _)| *id).collect();
+    pins.sort_unstable();
+    // Many chunks of one commit can have the same base, and nothing else is read twice.
+    let mut depths = ByPin::default();
+    for (id, body) in &objects {
+        let Some(change) = commit.changes().get(id) else {
+            continue;
+        };
+        let found = match listing.find(tx, &change.base) {
+            Ok(Some(found)) => found,
+            Ok(None) | Err(Failure::Graph(_)) => continue,
+            Err(unread) => return Err(unread),
+        };
+        let depth = changed::depth(found.1.kind).filter(|depth| *depth < DEEPEST);
+        let Some(depth) = depth else { continue };
+        let is_right = match listing.body(tx, found) {
+            Ok(base) => change.apply(&base, &pins).as_deref() == Ok(*body),
+            Err(Failure::Graph(_)) => false,
+            Err(unread) => return Err(unread),
+        };
+        if is_right {
+            depths.insert(*id, depth + 1);
+        }
+    }
+    if depths.is_empty() {
+        return Ok(false);
+    }
+    let body = |(id, body)| match (commit.changes().get(&id), depths.get(&id)) {
+        (Some(change), Some(depth)) => (id, Body::Change(change, *depth)),
+        _ => (id, Body::Whole(Cow::Borrowed(body))),
+    };
+    let bytes = changed::seal(objects.into_iter().map(body).collect())?;
+    begin(tx)?;
+    add(tx, 0, &bytes, bytes.len(), |_| Ok(()))?;
+    Ok(true)
+}
+/// One segment of these, without the chunks of a map. Of an object that several have, the
+/// least deep stays, since another one can rest on it. Every object is made once, so damage
+/// is refused and never spreads.
+fn joined(
+    db: &Connection,
+    listing: &mut Listing,
+    members: &[usize],
+    without: Option<Map>,
+) -> Result<Option<Vec<u8>>, Failure> {
+    let mut found: BTreeMap<Pin, (usize, Place)> = BTreeMap::new();
+    for &i in members {
+        for place in listing.places(db, i)? {
+            let depth = changed::depth(place.kind).ok_or(Error::Invalid)?;
+            let is = found.entry(place.entry.pin).or_insert((i, place));
+            if changed::depth(is.1.kind).is_some_and(|is| depth < is) {
+                *is = (i, place);
+            }
+        }
+    }
+    let mut kept = vec![];
+    for (id, (i, place)) in found {
+        let bytes = listing.body(db, (i, place))?;
+        if without.is_none() || map_of(&bytes) != without {
+            kept.push((id, i, place, if place.kind == 0 { bytes } else { vec![] }));
+        }
+    }
+    if kept.is_empty() {
+        return Ok(None);
+    }
+    let pins: Vec<Pin> = kept.iter().map(|(id, ..)| *id).collect();
+    let mut objects = Vec::with_capacity(kept.len());
+    for (id, i, Place { entry, kind }, bytes) in kept {
+        let body = match kind {
+            0 => Body::Whole(Cow::Owned(bytes)),
+            _ => {
+                let body = listing.0[i].range(db, entry.offset, entry.len)?;
+                let moved = |named: &dyn Fn(usize) -> Option<Pin>| {
+                    changed::moved((kind, &body), named, &pins)
+                };
+                Body::Moved(kind, listing.with_names(db, i, moved)?)
+            }
+        };
+        objects.push((id, body));
+    }
+    Ok(Some(changed::seal(objects)?))
+}
+/// The pin of a whole segment.
+fn name_of(bytes: &[u8]) -> Result<Pin, Error> {
+    Ok(pin(&bytes[..changed::measure(bytes, bytes.len())?.1]))
+}
+/// Put it into the database at a level, or beside it if it has none or is too long.
+fn put(
+    tx: &Transaction<'_>,
+    files: &Files,
+    (level, bytes): (Option<i64>, &[u8]),
+    made: &mut Vec<Pack>,
+) -> Result<(), Failure> {
+    if let Some(level) = level.filter(|_| bytes.len() <= LARGEST) {
+        return add(tx, level, bytes, bytes.len(), |_| Ok(()));
+    }
+    let id = name_of(bytes)?;
+    let pack = files.install(made, |out| {
+        out.write_all(bytes)?;
+        Ok(id)
+    })?;
+    add_pack(tx, &pack)
+}
+/// As the joining of other segments, if one of these has changes.
+pub(super) fn join(
+    tx: &Transaction<'_>,
+    files: &Files,
+    level: i64,
+    (pins, exact): (&[Pin], &Exact),
+    made: &mut Vec<Pack>,
+) -> Result<(), Failure> {
+    let mut listing = Listing::read(tx, files, Listing::default(), |_| true)?;
+    let is_member = |i: &usize| listing.0[*i].row.is_some() && pins.contains(&listing.0[*i].pin);
+    let members: Vec<usize> = (0..listing.0.len()).filter(is_member).collect();
+    let bytes = joined(tx, &mut listing, &members, None)?.ok_or(Error::Invalid)?;
+    let id = name_of(&bytes)?;
+    let all = members.iter().map(|i| &listing.0[*i]);
+    if raise(tx, all.clone(), &id, (level, exact))? {
+        return Ok(());
+    }
+    put(tx, files, (Some(level), &bytes), made)?;
+    all.into_iter()
+        .try_for_each(|held| drop_segment(tx, held, exact))
+}
+/// Write every segment that has changes again without the chunks of a map, while all that
+/// they rest on is still there. Packs that this replaces are given in `dropped`.
+pub(super) fn leave_out(
+    tx: &Transaction<'_>,
+    files: &Files,
+    map: Map,
+    (dropped, made): (&mut Vec<Pack>, &mut Vec<Pack>),
+) -> Result<(), Failure> {
+    if !are_there(tx)? {
+        return Ok(());
+    }
+    let mut listing = Listing::read(tx, files, Listing::default(), |_| true)?;
+    let exact = Listing::to_write(tx)?.check_parts(tx)?;
+    let mut new = vec![];
+    for i in (0..listing.0.len()).rev() {
+        if listing.0[i].is_changed {
+            let bytes = joined(tx, &mut listing, &[i], Some(map))?;
+            let id = bytes.as_ref().map(|bytes| name_of(bytes)).transpose()?;
+            if id != Some(listing.0[i].pin) {
+                new.push((i, bytes));
+            }
+        }
+    }
+    let mut packs = packs(tx, files)?;
+    for (i, _) in &new {
+        let held = &listing.0[*i];
+        drop_segment(tx, held, &exact)?;
+        if let Some(at) = packs.iter().position(|pack| pack.pin == held.pin) {
+            seal::one_row(tx.execute(sql::DROP_PACK, [held.pin])?, Damage::Repository)?;
+            dropped.push(packs.swap_remove(at));
+        }
+    }
+    for (i, bytes) in &new {
+        if let Some(bytes) = bytes {
+            let level = listing.0[*i].row.map(|row| row.level);
+            put(tx, files, (level, bytes), made)?;
+        }
+    }
+    Ok(())
+}
+/// Give a store every segment and every pack that rests on others.
+pub(super) fn add_to(
+    db: &Connection,
+    files: &Files,
+    store: &mut Store<'_>,
+    verify: Verify,
+) -> Result<(), Failure> {
+    let mut listing = Listing::read(db, files, Listing::default(), |_| true)?;
+    for i in (0..listing.0.len()).rev() {
+        if listing.0[i].is_changed {
+            let mut objects = vec![];
+            for place in listing.places(db, i)? {
+                objects.push((place.entry.pin, listing.body(db, (i, place))?));
+            }
+            store.admit(Segment::seal(objects))?;
+        } else if listing.0[i].row.is_some() {
+            let held = &mut listing.0[i];
+            store.attach(held.whole(db)?, held.pin, verify)?;
+        }
+    }
+    Ok(())
+}

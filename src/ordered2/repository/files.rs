@@ -176,8 +176,13 @@ impl Pack {
         let length = file.metadata()?.len();
         let size = usize::try_from(length).map_err(|_| Error::Limit)?;
         #[cfg(feature = "dense")]
-        if super::dense::is_dense(&mut file)? {
-            let objects = super::dense::count(&mut file, size)? as u64;
+        let form = super::dense::form(&mut file)?;
+        #[cfg(feature = "dense")]
+        if form != super::dense::Form::Usual {
+            let objects = match form {
+                super::dense::Form::Dense => super::dense::count(&mut file, size)?,
+                _ => super::changes::count(&mut file, size)?,
+            } as u64;
             return Ok(Self {
                 pin,
                 path,
@@ -196,15 +201,10 @@ impl Pack {
             objects: objects as u64,
         })
     }
-    /// Whether it has the experimental form, which only the feature `dense` reads.
-    pub(super) fn is_dense(&self) -> Result<bool, Failure> {
-        #[cfg(feature = "dense")]
-        let is_dense = File::open(&self.path)
-            .and_then(|mut file| super::dense::is_dense(&mut file))
-            .map_err(|e| unread(&e, &self.path))?;
-        #[cfg(not(feature = "dense"))]
-        let is_dense = false;
-        Ok(is_dense)
+    #[cfg(feature = "dense")]
+    pub(super) fn form(&self) -> Result<super::dense::Form, Failure> {
+        let form = File::open(&self.path).and_then(|mut file| super::dense::form(&mut file));
+        Ok(form.map_err(|e| unread(&e, &self.path))?)
     }
     /// Give a store what these bytes of the file hold.
     pub(super) fn attach_to(

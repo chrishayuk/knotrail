@@ -1,4 +1,6 @@
 //! Object lookup across immutable segments, and staging of new objects.
+#[cfg(feature = "dense")]
+use super::dense::changed::{changes, Change};
 use super::{
     failure::Failure,
     outside::Outside,
@@ -96,6 +98,9 @@ pub struct Store<'b> {
     behind: Option<&'b Store<'b>>,
     /// Indexes that its repository leaves out.
     lacks: Vec<Derived>,
+    /// See [`Store::keep_changes`].
+    #[cfg(feature = "dense")]
+    has_changes: bool,
 }
 impl fmt::Debug for Store<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -411,6 +416,15 @@ impl Objects for Store<'_> {
     }
 }
 impl Store<'_> {
+    /// Say that its repository can keep a chunk as what differs from an older one.
+    #[cfg(feature = "dense")]
+    pub(crate) fn keep_changes(&mut self) {
+        self.has_changes = true;
+    }
+    #[cfg(feature = "dense")]
+    pub(crate) fn keeps_changes(&self) -> bool {
+        self.has_changes || self.behind.is_some_and(Self::keeps_changes)
+    }
     /// Say which indexes need not be there.
     #[cfg(feature = "dense")]
     pub(crate) fn leave_out(&mut self, lacks: Vec<Derived>) {
@@ -515,9 +529,14 @@ impl<'s> Stage<'s> {
             self.bases.insert(new, old);
         }
     }
+    /// The new chunks as what differs from older ones, for a repository that keeps them so.
     #[cfg(feature = "dense")]
-    pub fn take_bases(&mut self) -> ByPin<Pin> {
-        std::mem::take(&mut self.bases)
+    pub fn changes(&self) -> ByPin<Change> {
+        if !self.store.keeps_changes() {
+            return ByPin::default();
+        }
+        let read = |id: &Pin| self.store.get(id).ok();
+        changes(&self.new, &self.bases, read)
     }
     /// Take back an object that nothing refers to after all. A segment holds
     /// only what its commit needs, so compaction never drops part of one.

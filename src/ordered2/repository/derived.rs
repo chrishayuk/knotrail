@@ -1,6 +1,7 @@
 //! Leaving out the indexes that follow from the rows of a graph, and building them again.
 use super::{
-    dense::{self, holds_only},
+    changes,
+    dense::{self, holds_only, Form},
     heads,
     import::Straight,
     levels::add_pack,
@@ -140,13 +141,20 @@ impl Repository {
     /// Only [`Self::compact_dense`] and [`Self::build_index`] write packs that can go. If
     /// there is none, this does nothing.
     pub fn drop_index(&mut self, derived: Derived) -> Result<Vec<Pack>, Failure> {
-        let files = self.files.clone();
-        self.transact(|tx| {
+        let (files, mut made) = (self.files.clone(), vec![]);
+        let done = self.transact(|tx| {
             let mut dropped = vec![];
             for pack in packs(tx, &files)? {
-                if pack.is_dense()? && holds_only(&pack, derived.map())? {
-                    seal::one_row(tx.execute(sql::DROP_PACK, [pack.pin])?, Damage::Repository)?;
+                if pack.form()? == Form::Dense && holds_only(&pack, derived.map())? {
                     dropped.push(pack);
+                }
+            }
+            if !dropped.is_empty() {
+                let gone: Vec<Pin> = dropped.iter().map(|pack| pack.pin).collect();
+                // What is left of the index could rest on what goes.
+                changes::leave_out(tx, &files, derived.map(), (&mut dropped, &mut made))?;
+                for pin in gone {
+                    seal::one_row(tx.execute(sql::DROP_PACK, [pin])?, Damage::Repository)?;
                 }
             }
             if !dropped.is_empty() {
@@ -157,7 +165,8 @@ impl Repository {
                 say(tx, &without)?;
             }
             Ok(dropped)
-        })
+        });
+        done.inspect_err(|_| self.discard(&made))
     }
     /// The indexes that this repository leaves out.
     pub fn without(&self) -> Result<Vec<Derived>, Failure> {

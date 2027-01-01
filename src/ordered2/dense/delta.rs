@@ -74,7 +74,11 @@ impl Steps {
     }
 }
 /// What makes `new` out of `old`. None if they are no chunks of one map and level.
-pub(super) fn between(old: &[u8], new: &[u8], numbers: &impl Numbers) -> Option<Vec<u8>> {
+pub(super) fn between(
+    old: &[u8],
+    new: &[u8],
+    numbers: &(impl Numbers + ?Sized),
+) -> Option<Vec<u8>> {
     let (map, level) = block::place(new)?;
     if block::place(old)? != (map, level) {
         return None;
@@ -85,7 +89,7 @@ fn write(
     old: &[u8],
     new: &[u8],
     (map, level): (Map, u8),
-    numbers: &impl Numbers,
+    numbers: &(impl Numbers + ?Sized),
 ) -> Result<Vec<u8>, Error> {
     let shape = map.shape();
     let (old, new) = (Chunk::open(old, shape)?, Chunk::open(new, shape)?);
@@ -105,11 +109,7 @@ fn write(
             } else if level > 0 {
                 let (before, link) = (Link::decode(key, before)?, Link::decode(key, value)?);
                 let out = steps.add(step::LINK);
-                let child = numbers.number(&link.pin);
-                out.var(child.map_or(0, |n| n as u64 + 1));
-                if child.is_none() {
-                    out.raw(&link.pin);
-                }
+                put_child(out, &link.pin, numbers);
                 out.var(fold(link.count.wrapping_sub(before.count)));
             } else {
                 let (first, end) = common(before, value);
@@ -132,6 +132,59 @@ fn write(
     }
     steps.end();
     Ok(steps.out.0)
+}
+/// The same change with other numbers for the chunks that it names.
+pub(super) fn renumber(
+    change: &[u8],
+    map: Map,
+    named: Named<'_>,
+    numbers: &(impl Numbers + ?Sized),
+) -> Result<Vec<u8>, Error> {
+    let (mut r, mut out) = (In::new(change), Out::default());
+    while !r.is_empty() {
+        let next = r.var()?;
+        out.var(next);
+        let (count, step) = (next / STEPS, next % STEPS);
+        if matches!(step, step::TAKE | step::PASS) {
+            continue;
+        }
+        if count > MAX_ENTRIES as u64 {
+            return Err(Error::Invalid);
+        }
+        for _ in 0..count {
+            let vars = match step {
+                step::LINK => {
+                    let pin = match r.var()?.checked_sub(1) {
+                        Some(n) => {
+                            let n = usize::try_from(n).map_err(|_| Error::Invalid)?;
+                            named(n).ok_or(Error::Invalid)?
+                        }
+                        None => r.raw(size_of::<Pin>())?.try_into().unwrap_or_default(),
+                    };
+                    put_child(&mut out, &pin, numbers);
+                    out.var(r.var()?);
+                    continue;
+                }
+                step::CHANGE => 2,
+                _ => map.shape().width,
+            };
+            for _ in 0..vars {
+                out.var(r.var()?);
+            }
+            let len = r.limited(change.len())?;
+            out.var(len as u64);
+            out.raw(r.raw(len)?);
+        }
+    }
+    Ok(out.0)
+}
+/// The number of a chunk plus one, or 0 and its digest.
+fn put_child(out: &mut Out, pin: &Pin, numbers: &(impl Numbers + ?Sized)) {
+    let child = numbers.number(pin);
+    out.var(child.map_or(0, |n| n as u64 + 1));
+    if child.is_none() {
+        out.raw(pin);
+    }
 }
 /// Make the new chunk from the old one. Nothing says yet that it is right.
 pub(super) fn apply(old: &[u8], change: &[u8], named: Named<'_>) -> Result<Vec<u8>, Error> {

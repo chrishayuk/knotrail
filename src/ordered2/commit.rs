@@ -1,6 +1,4 @@
 //! Publications: parents, recorded changes and a graph state.
-#[cfg(feature = "dense")]
-use super::store::ByPin;
 use super::{
     apply::apply,
     assemble::Assembler,
@@ -11,6 +9,8 @@ use super::{
     store::{Objects, Shared, Sink, Stage, Store},
     view::Graph,
 };
+#[cfg(feature = "dense")]
+use super::{dense::changed::Change, store::ByPin};
 use crate::{Error, Pin};
 
 /// A new publication. Persist the segment, then retain the commit pin.
@@ -23,9 +23,9 @@ pub struct Commit {
     /// Objects it needs that are in no parent for certain and not in the segment.
     #[cfg_attr(not(feature = "sqlite"), allow(dead_code))]
     shared: Vec<Shared>,
-    /// New chunks, each with an old one that it can be written against.
+    /// New chunks as what differs from older ones.
     #[cfg(feature = "dense")]
-    bases: ByPin<Pin>,
+    changes: ByPin<Change>,
 }
 impl Commit {
     /// Record a finished state and everything staged for it.
@@ -37,11 +37,11 @@ impl Commit {
     ) -> Self {
         let pin = finish(&mut stage, parents, roots, changes);
         #[cfg(feature = "dense")]
-        let bases = stage.take_bases();
+        let changes = stage.changes();
         let (segment, shared) = stage.seal();
         Self {
             #[cfg(feature = "dense")]
-            bases,
+            changes,
             pin,
             parents: parents.to_vec(),
             segment,
@@ -62,8 +62,8 @@ impl Commit {
         &self.segment
     }
     #[cfg(feature = "dense")]
-    pub(crate) fn bases(&self) -> &ByPin<Pin> {
-        &self.bases
+    pub(crate) fn changes(&self) -> &ByPin<Change> {
+        &self.changes
     }
     /// Whether the store that prepared this commit had all of it already. That its
     /// root can be read does not say so: a store that reads on use keeps what it

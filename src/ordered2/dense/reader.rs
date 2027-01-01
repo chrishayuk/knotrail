@@ -229,6 +229,23 @@ impl<B: Bytes> Dense<B> {
         })?;
         Ok(found.map(|_| number))
     }
+    /// The object with this digest or the next greater one, and its number.
+    #[cfg(feature = "dense")]
+    pub fn find_from(&self, id: &Pin) -> Result<Option<(Pin, usize)>, Failure> {
+        let mut from = (0, 0);
+        segment::search_from(&mut from, self.objects, id, |place| {
+            Ok::<_, Failure>(segment::Entry {
+                pin: self.id(self.ordered(place)?)?,
+                offset: 0,
+                len: 0,
+            })
+        })?;
+        if from.0 >= self.objects {
+            return Ok(None);
+        }
+        let number = self.ordered(from.0)?;
+        Ok(Some((self.id(number)?, number)))
+    }
     /// Whether every object is a chunk of this map.
     #[cfg(feature = "dense")]
     pub fn holds_only(&self, map: Map) -> Result<bool, Failure> {

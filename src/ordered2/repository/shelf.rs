@@ -146,8 +146,13 @@ impl Shelf {
                 if *version != Some(now) {
                     *version = None;
                     let before = mem::take(listing);
-                    *listing =
-                        Listing::read(&tx, &self.files, before, |pin| !self.held.contains(pin))?;
+                    // What is here can rest on something in a pack that the store has.
+                    #[cfg(feature = "dense")]
+                    let needs_all = super::changes::are_there(&tx)?;
+                    #[cfg(not(feature = "dense"))]
+                    let needs_all = false;
+                    let is_wanted = |pin: &Pin| needs_all || !self.held.contains(pin);
+                    *listing = Listing::read(&tx, &self.files, before, is_wanted)?;
                     listing.share(*room);
                     *version = Some(now);
                 }
@@ -178,8 +183,7 @@ impl Source for Shelf {
     fn length(&self, id: &Pin) -> Result<Option<usize>, Error> {
         self.with(|db, listing| {
             let found = listing.find(db, id)?;
-            let length = |(i, entry): (usize, _)| listing.0[i].length(db, &entry);
-            found.map(length).transpose()
+            found.map(|found| listing.length(db, found)).transpose()
         })
         .map_err(told)
     }

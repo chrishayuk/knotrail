@@ -96,6 +96,15 @@ impl<'t> Contents<'t> {
         Ok(seen.len() as i64)
     }
 }
+/// Add what is new in a commit, in the form that this repository has for it.
+fn add_commit(tx: &Transaction<'_>, files: &Files, commit: &Commit) -> Result<(), Failure> {
+    #[cfg(feature = "dense")]
+    if super::changes::add_commit(tx, files, commit)? {
+        return Ok(());
+    }
+    let _ = files;
+    add_segment(tx, commit.segment())
+}
 /// What a commit needs beyond its segment and its first parent, and nobody
 /// published here. Refuses a merge with a parent that is not published.
 fn lacking(
@@ -189,7 +198,7 @@ fn write_commits(
         if let Some(lacking) = lacking(tx, files, commit)? {
             add_segment(tx, &lacking)?;
         }
-        add_segment(tx, commit.segment())?;
+        add_commit(tx, files, commit)?;
         added.insert(commit.pin());
     }
     for pin in named {
@@ -592,7 +601,7 @@ impl Repository {
             }
             match &pack {
                 Some(pack) => add_pack(tx, pack)?,
-                None => add_segment(tx, segment)?,
+                None => add_commit(tx, &files, commit)?,
             }
             notes::add(tx, notes)?;
             let pin = commit.pin();
@@ -822,9 +831,13 @@ impl Repository {
                 seal::one_row(dropped, Damage::Repository)?;
             }
             #[cfg(feature = "dense")]
-            match is_dense {
-                true => super::dense::begin(tx)?,
-                false => super::dense::end(tx)?,
+            {
+                match is_dense {
+                    true => super::dense::begin(tx)?,
+                    false => super::dense::end(tx)?,
+                }
+                // Every chunk was written whole.
+                super::changes::end(tx)?;
             }
             #[cfg(feature = "dense")]
             super::derived::say(tx, &without)?;

@@ -28,6 +28,8 @@
 //! block depends on the bytes of another one. An inner chunk takes the digests of its children
 //! from the directory.
 mod block;
+#[cfg(feature = "dense")]
+pub(crate) mod changed;
 mod column;
 #[cfg(feature = "dense")]
 mod delta;
