@@ -288,20 +288,27 @@ impl Steps {
         }
     }
 }
-/// Where each use is that stands in one of these objects, if that is the only place.
-pub(crate) fn slots<'a>(
-    objects: impl Iterator<Item = &'a [u8]>,
-) -> Result<HashMap<Id, (Id, u64)>, Error> {
-    let mut out = HashMap::new();
-    for bytes in objects.filter(|bytes| map_of(bytes) == Some(Map::Forward)) {
-        let c = Chunk::open(bytes, Map::Forward.shape())?;
-        for i in (0..c.len).filter(|_| c.level == 0) {
-            let id = c.value(i)?.first_chunk().ok_or(Error::Invalid)?;
-            let [owner, slot, _] = c.key(i)?;
-            out.insert(Id::from_le_bytes(*id), (owner, slot));
-        }
+/// Owner and slot of a use, by its identity.
+pub(crate) type Slots = HashMap<Id, (Id, u64)>;
+/// Where each use is that stands in one of these objects.
+pub(crate) fn slots<'a>(objects: impl Iterator<Item = &'a [u8]>) -> Result<Slots, Error> {
+    let mut out = Slots::new();
+    for bytes in objects {
+        add_slots(&mut out, bytes)?;
     }
     Ok(out)
+}
+pub(crate) fn add_slots(out: &mut Slots, bytes: &[u8]) -> Result<(), Error> {
+    if map_of(bytes) != Some(Map::Forward) {
+        return Ok(());
+    }
+    let c = Chunk::open(bytes, Map::Forward.shape())?;
+    for i in (0..c.len).filter(|_| c.level == 0) {
+        let id = c.value(i)?.first_chunk().ok_or(Error::Invalid)?;
+        let [owner, slot, _] = c.key(i)?;
+        out.insert(Id::from_le_bytes(*id), (owner, slot));
+    }
+    Ok(())
 }
 fn begin(list: &[u8]) -> Result<(usize, Reader<'_>), Error> {
     let mut r = Reader::object(list, Kind::Edits)?;
@@ -312,7 +319,7 @@ fn begin(list: &[u8]) -> Result<(usize, Reader<'_>), Error> {
 pub(crate) fn write<E: From<Error>>(
     list: &[u8],
     roots: [Pin; 2],
-    slots: &HashMap<Id, (Id, u64)>,
+    slots: &Slots,
     fetch: impl Fetch<E>,
 ) -> Result<Vec<u8>, E> {
     let (count, all) = begin(list)?;
@@ -530,4 +537,173 @@ pub(crate) fn make<E: From<Error>>(
         }
     }
     Ok(out.finish())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ordered2::{
+        commit, edit, header::Header, schema::Roots, store::Objects, Body, EdgeDecl, Edit, Store,
+        Value,
+    };
+
+    fn body(n: u64) -> Body {
+        Body::new("Op", 1, &[("n", Value::Uint(n))]).unwrap()
+    }
+    fn edge(id: Id, target: Id) -> EdgeDecl {
+        EdgeDecl {
+            id,
+            target,
+            port: 0,
+            weight: 1.0,
+            body: body(id),
+        }
+    }
+    /// A store with the graph that some edits make, its roots and its list of edits.
+    struct Made {
+        store: Store<'static>,
+        roots: [Pin; 2],
+        list: Vec<u8>,
+        slots: Slots,
+    }
+    impl Made {
+        fn of(edits: &[Edit]) -> Self {
+            let mut store = Store::new();
+            let first: Vec<_> = (1..=900)
+                .map(|id| Edit::PutNode(id, body(id)))
+                .chain((1..=300).map(|id| {
+                    let uses = (0..3).map(|n| edge(id * 10 + n, id + 300 * n));
+                    Edit::SetRow(id, uses.collect())
+                }))
+                .collect();
+            let first = commit(&store, &[], &first).unwrap();
+            let first = first.admit(&mut store).unwrap();
+            let next = commit(&store, &[first], edits).unwrap();
+            let bodies: Vec<_> = next.segment().objects().unwrap().collect();
+            let slots = slots(bodies.iter().map(|o| o.1)).unwrap();
+            let tip = next.admit(&mut store).unwrap();
+            let header = Header::load(&store, &tip).unwrap();
+            let roots = Roots::load(&store, &header.state).unwrap();
+            let list = store.get(&header.changes).unwrap().to_vec();
+            assert_eq!(edit::decode(&list).unwrap(), edits);
+            Self {
+                roots: [roots[Map::Nodes], roots[Map::Forward]],
+                store,
+                list,
+                slots,
+            }
+        }
+        fn fetch(&self) -> impl Fetch<Error> + '_ {
+            |id: &Pin| Ok(self.store.get(id)?.to_vec())
+        }
+        fn short(&self) -> Vec<u8> {
+            write(&self.list, self.roots, &self.slots, self.fetch()).unwrap()
+        }
+        fn make(&self, short: &[u8]) -> Result<Vec<u8>, Error> {
+            make(short, self.roots, self.fetch())
+        }
+    }
+    fn every_kind() -> Vec<Edit> {
+        let put = |id, n| Edit::PutNode(id, body(n));
+        vec![
+            put(7, 70),
+            // The second one is what the graph has.
+            put(8, 80),
+            put(8, 81),
+            // As it was before.
+            put(9, 9),
+            Edit::SetRow(5, vec![]),
+            Edit::SetRow(900, vec![]),
+            Edit::SetRow(11, vec![edge(5_000, 1), edge(5_001, 2)]),
+            // The first use moves on, so its slot is another one at the end.
+            Edit::InsertEdge(12, 0, edge(5_002, 3)),
+            Edit::InsertEdge(12, 0, edge(5_003, 4)),
+            // Replaced and removed again by later ones.
+            Edit::InsertEdge(13, 1, edge(5_004, 5)),
+            Edit::ReplaceEdge(edge(5_004, 6)),
+            Edit::InsertEdge(14, 3, edge(5_005, 5)),
+            Edit::RemoveEdge(5_005),
+            Edit::ReplaceEdge(edge(200, 8)),
+            Edit::RemoveEdge(210),
+            Edit::SetRow(30, vec![edge(5_006, 1)]),
+            Edit::SetRow(30, vec![edge(5_007, 1), edge(5_008, 1)]),
+            put(2_000, 1),
+            Edit::RemoveNode(2_000),
+            put(u64::MAX, 3),
+        ]
+    }
+    #[test]
+    fn every_kind_of_edit_comes_back() {
+        let edits = every_kind();
+        let made = Made::of(&edits);
+        let short = made.short();
+        assert!(short.len() * 2 < made.list.len(), "{}", short.len());
+        assert_eq!(made.make(&short).as_deref(), Ok(&made.list[..]));
+        // Each alone too, where it can stand alone.
+        for edit in &edits {
+            let store = std::panic::catch_unwind(|| Made::of(std::slice::from_ref(edit)));
+            if let Ok(made) = store {
+                assert_eq!(made.make(&made.short()).as_deref(), Ok(&made.list[..]));
+            }
+        }
+        // Nobody knows where uses are: they are written out.
+        let unknown = Slots::new();
+        let long = write(&made.list, made.roots, &unknown, made.fetch()).unwrap();
+        assert!(long.len() > short.len());
+        assert_eq!(made.make(&long).as_deref(), Ok(&made.list[..]));
+    }
+    /// The graph of another commit gives a refusal or another list, which the digest tells.
+    #[test]
+    fn the_wrong_graph_is_noticed() {
+        let (made, other) = (
+            Made::of(&every_kind()),
+            Made::of(&[Edit::PutNode(7, body(1))]),
+        );
+        let wrong = make(&made.short(), other.roots, other.fetch());
+        assert!(wrong.is_err_and(|e: Error| e == Error::Invalid));
+    }
+    /// Whatever somebody writes there ends, and never gives the list with another content.
+    #[test]
+    fn any_other_bytes_are_refused_or_differ() {
+        let made = Made::of(&every_kind());
+        let short = made.short();
+        for len in 0..short.len() {
+            assert!(made.make(&short[..len]).is_err());
+        }
+        for at in 0..short.len() {
+            for bit in 0..8 {
+                let mut harmed = short.clone();
+                harmed[at] ^= 1 << bit;
+                if let Ok(list) = made.make(&harmed) {
+                    assert!(list != made.list || harmed == short, "{at} {bit}");
+                }
+            }
+        }
+    }
+    /// A record can be named once. So a few bytes cannot ask for the same long row again and
+    /// again, and what is made has at most the bytes of the graph and of the short form.
+    #[test]
+    fn a_short_list_cannot_ask_for_more_than_there_is() {
+        let made = Made::of(&[Edit::PutNode(7, body(70))]);
+        let of = |steps: &[(u64, &[u64])], count: u64| {
+            let mut out = Out::default();
+            out.var(count);
+            for (step, vars) in steps {
+                out.var(STEPS + step);
+                vars.iter().for_each(|v| out.var(*v));
+            }
+            out.0
+        };
+        let row = |id: u64, len| (step::SET_ROW, [fold(id), len]);
+        let (a, again) = (row(20, 3), row(0, 3));
+        assert!(made.make(&of(&[(a.0, &a.1)], 1)).is_ok());
+        let twice = of(&[(a.0, &a.1), (again.0, &again.1)], 2);
+        assert_eq!(made.make(&twice), Err(Error::Invalid));
+        for len in [0, 4, 1 << 40, u64::MAX] {
+            let (step, vars) = row(20, len);
+            assert!(made.make(&of(&[(step, &vars)], 1)).is_err(), "{len}");
+        }
+        // More edits than there are, without a step for them.
+        assert_eq!(made.make(&of(&[], u64::MAX)), Err(Error::Invalid));
+    }
 }

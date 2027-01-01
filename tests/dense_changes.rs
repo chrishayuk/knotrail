@@ -163,14 +163,22 @@ fn changed(file: &Path) -> (i64, i64) {
 fn every_commit_reads_as_it_was_made() {
     let dir = Dir::new("history");
     let (mut repo, r) = (begin(&dir), &mut Random(5));
-    assert_eq!(ask(&dir.file(), FEATURE), 0);
+    assert_eq!(
+        (changed(&dir.file()), changed_packs(&repo).len()),
+        ((0, -1), 1)
+    );
     let mut all = go_on(&mut repo, r, 300);
     assert_eq!(ask(&dir.file(), FEATURE), 1);
     let (segments, level) = changed(&dir.file());
     assert!(level >= 2 && segments < 48, "{segments} up to {level}");
     is_right(&repo, &all);
     compact(&mut repo);
-    assert_eq!(ask(&dir.file(), FEATURE), 0);
+    // Only the edits still rest on others.
+    assert_eq!(changed(&dir.file()), (0, -1));
+    assert_eq!(
+        (ask(&dir.file(), FEATURE), changed_packs(&repo).len()),
+        (1, 1)
+    );
     is_right(&repo, &all);
     all.extend(go_on(&mut repo, r, 20));
     is_right(&repo, &all);
@@ -423,7 +431,7 @@ fn large_commits_are_changes_too() {
     is_right(&copy, &all);
     assert!(repo.unreferenced().unwrap().is_empty());
     compact(&mut repo);
-    assert!(changed_packs(&repo).is_empty());
+    assert_eq!(changed_packs(&repo).len(), 1);
     is_right(&repo, &all);
 }
 fn is_right_bare(repo: &Repository, all: &[(Pin, String)]) {

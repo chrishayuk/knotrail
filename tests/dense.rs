@@ -81,11 +81,14 @@ fn dense_pack(repo: &Repository) -> Pack {
     assert_eq!(packs.len(), 1);
     packs.remove(0)
 }
-/// The pack of the graphs comes first, then one for each index.
+/// The pack of the graphs comes first, then one for each index. The edits have one of their
+/// own at the end, if there are any.
 fn compact_dense(repo: &mut Repository) -> Vec<Pack> {
     let store = repo.load(Verify::OnRead).unwrap();
     let packs = repo.compact_dense(&store, &[], LIMIT).unwrap();
-    assert_eq!(packs.len(), 3);
+    let has_edits = |pack: &Pack| fs::read(&pack.path).unwrap().starts_with(b"KTSEG005");
+    assert!(!packs[..3].iter().any(has_edits));
+    assert!(packs[3..].len() <= 1 && packs[3..].iter().all(has_edits));
     packs
 }
 fn sum(packs: &[Pack]) -> (u64, u64) {
@@ -175,28 +178,33 @@ fn later_commits_and_a_backup_stand_on_it() {
 fn damage_is_named_and_stays_where_it_is() {
     let dir = Dir::new("damage");
     let (mut repo, tip) = begin(&dir);
-    let pack = compact_dense(&mut repo).remove(0);
+    let packs = compact_dense(&mut repo);
+    let (pack, edit_pack) = (&packs[0], &packs[3]);
     let expected = read(&repo.load(Verify::Now).unwrap(), tip);
     let backup = repo.backup(&dir.0.join("backup")).unwrap();
     assert_eq!(repo.damaged_blocks().unwrap(), []);
     let whole = fs::read(&pack.path).unwrap();
     let start = whole.len() - 24;
     let start = u64::from_le_bytes(whole[start..start + 8].try_into().unwrap()) as usize;
-    let (mut lost, mut most) = (0, 0);
+    let (mut lost, mut most, mut lists) = (0, 0, 0);
     for at in (8..start).step_by(start / 60) {
         let mut bytes = whole.clone();
         bytes[at] ^= 16;
         fs::write(&pack.path, &bytes).unwrap();
         let repo = Repository::open(&dir.file(), Durability::System).unwrap();
         let damaged = repo.damaged_blocks().unwrap();
-        let [block] = &damaged[..] else {
-            assert!(damaged.is_empty());
+        // Edits that name something of it are lost with it, and named too.
+        let Some((block, others)) = damaged.split_first() else {
             assert!(read(&repo.load(Verify::Now).unwrap(), tip) == expected);
             continue;
         };
         lost += 1;
         most = most.max(block.objects.len());
         assert_eq!(block.pack, pack.pin);
+        // So are changes in the same pack that rest on it.
+        let packs = [pack.pin, edit_pack.pin];
+        assert!(others.iter().all(|other| packs.contains(&other.pack)));
+        lists += usize::from(others.iter().any(|other| other.pack == edit_pack.pin));
         assert!(!block.objects.is_empty());
         assert!(matches!(
             repo.load(Verify::Now),
@@ -222,7 +230,10 @@ fn damage_is_named_and_stays_where_it_is() {
         let is_inner = refused as Id > NODES / 14;
         assert!(!is_inner || block.objects.len() < 30, "{refused}");
     }
-    assert!(lost > 40 && most <= 128, "{lost} {most}");
+    assert!(
+        lost > 40 && most <= 128 && lists > 10,
+        "{lost} {most} {lists}"
+    );
     // In the directory it takes everything, and is never taken for something absent.
     for at in (start..whole.len()).step_by(997) {
         let mut bytes = whole.clone();
@@ -443,7 +454,7 @@ fn a_large_commit_is_dense_where_others_are() {
     repo.publish_packed(MAIN, &next, &[]).unwrap();
     let packs = repo.packs().unwrap();
     // What changed is in a pack of its own, if that takes less.
-    assert!([4, 5].contains(&packs.len()));
+    assert!([5, 6].contains(&packs.len()));
     let is_dense = |pack: &&Pack| fs::read(&pack.path).unwrap().starts_with(DENSE);
     assert_eq!(packs.iter().filter(is_dense).count(), 4);
     let mut whole = repo.load(Verify::Now).unwrap();
@@ -599,9 +610,9 @@ fn later_commits_are_indexed_too() {
     let store = repo.load(Verify::OnRead).unwrap();
     let put = commit(&store, &[tip], &[node(1, 77), node(NODES + 1, 1)]).unwrap();
     repo.publish(MAIN, &put, &[]).unwrap();
-    // It stays left out in a compaction.
+    // It stays left out in a compaction. The other pack has the edits.
     let store = repo.load(Verify::OnRead).unwrap();
-    assert_eq!(repo.compact_dense(&store, &[], LIMIT).unwrap().len(), 1);
+    assert_eq!(repo.compact_dense(&store, &[], LIMIT).unwrap().len(), 2);
     assert_eq!(repo.without().unwrap(), Derived::ALL);
     for derived in Derived::ALL {
         repo.build_index(derived, LIMIT).unwrap();

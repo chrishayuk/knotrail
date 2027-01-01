@@ -787,13 +787,23 @@ impl Repository {
         let mut made = vec![];
         let mut packed = vec![];
         #[cfg(feature = "dense")]
+        let mut lists = None;
+        #[cfg(feature = "dense")]
         if is_dense {
+            lists = match super::changes::short_lists(store, &order.edits) {
+                // A list is written whole if the graph behind it cannot be read.
+                Err(Failure::Graph(e)) if e != Error::Unread => None,
+                lists => lists?,
+            };
             // Each index has a pack of its own, so that it can go.
             for part in [None].into_iter().chain(Derived::ALL.map(Some)) {
                 if part.is_some_and(|derived| without.contains(&derived)) {
                     continue;
                 }
-                let ids = order.of(part);
+                let mut ids = order.of(part);
+                if let (None, Some((_, lists))) = (part, &lists) {
+                    ids.retain(|id| !lists.contains(id));
+                }
                 let pack = (self.files)
                     .install(&mut made, |out| store.pack_dense(&ids, &order.bases, out));
                 match pack {
@@ -802,6 +812,18 @@ impl Repository {
                         self.discard(&made);
                         return Err(e);
                     }
+                }
+            }
+        }
+        #[cfg(feature = "dense")]
+        let has_lists = lists.is_some();
+        #[cfg(feature = "dense")]
+        if let Some((bytes, _)) = lists {
+            match super::changes::install(&self.files, &bytes, &mut made) {
+                Ok(pack) => packed.push(pack),
+                Err(e) => {
+                    self.discard(&made);
+                    return Err(e);
                 }
             }
         }
@@ -860,8 +882,11 @@ impl Repository {
                     true => super::dense::begin(tx)?,
                     false => super::dense::end(tx)?,
                 }
-                // Every chunk was written whole.
+                // No chunk needs another segment any more.
                 super::changes::end(tx)?;
+                if has_lists {
+                    super::changes::begin(tx, true)?;
+                }
             }
             #[cfg(feature = "dense")]
             super::derived::say(tx, &without)?;

@@ -27,7 +27,7 @@ use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use std::{
     borrow::Cow,
     cell::{Cell, RefCell},
-    collections::BTreeMap,
+    collections::{BTreeMap, HashSet},
     fs::File,
     io::{Read, Seek, Write},
 };
@@ -55,7 +55,7 @@ fn is_said(db: &Connection, expected: bool) -> Result<(), Failure> {
         .then_some(())
         .ok_or(Failure::Damaged(Damage::Repository))
 }
-fn begin(tx: &Transaction<'_>, has_list: bool) -> Result<(), Failure> {
+pub(super) fn begin(tx: &Transaction<'_>, has_list: bool) -> Result<(), Failure> {
     for feature in [CHANGES, LISTS].iter().take(1 + usize::from(has_list)) {
         tx.execute(sql::ADD_FEATURE, params![feature, VERSION, "read"])?;
         let is_said = is_there(tx, feature)?;
@@ -172,20 +172,13 @@ impl Listing {
         if edit::decode(edits).is_err() {
             return Ok(None);
         }
-        let roots = Roots::decode(state)?;
-        let roots = [roots[Map::Nodes], roots[Map::Forward]];
         let slots = list::slots(objects.iter().map(|o| o.1))?;
-        let mut fetch = |id: &Pin| match here(id) {
+        let fetch = |id: &Pin| match here(id) {
             Some(body) => Ok(body.to_vec()),
             None => Ok::<_, Failure>(self.read_object(db, id)?.ok_or(Error::Incomplete)?),
         };
-        let short = list::write(edits, roots, &slots, &mut fetch)?;
-        let body = [&header.state[..changed::NAME], &short].concat();
-        if !changed::is_below(body.len(), WORTH, edits) {
-            return Ok(None);
-        }
-        let again = list::make(&short, roots, &mut fetch)?;
-        Ok((again == edits).then_some((header.changes, body)))
+        let body = short_body(edits, (&header.state, state), &slots, fetch)?;
+        Ok(body.map(|body| (header.changes, body)))
     }
     /// The same, where a graph that cannot be read only means that nothing is saved.
     fn short_list(
@@ -268,6 +261,77 @@ impl Listing {
         held.compare(db)?;
         (0..held.objects).map(|n| held.entry(db, n)).collect()
     }
+}
+/// The body of a list in the short form, for the graph with this state. None if that saves
+/// too little or does not give the same again.
+fn short_body(
+    edits: &[u8],
+    (id, state): (&Pin, &[u8]),
+    slots: &list::Slots,
+    mut fetch: impl FnMut(&Pin) -> Result<Vec<u8>, Failure>,
+) -> Result<Option<Vec<u8>>, Failure> {
+    let roots = Roots::decode(state)?;
+    let roots = [roots[Map::Nodes], roots[Map::Forward]];
+    let short = list::write(edits, roots, slots, &mut fetch)?;
+    let body = [&id[..changed::NAME], &short].concat();
+    if !changed::is_below(body.len(), WORTH, edits) {
+        return Ok(None);
+    }
+    let again = list::make(&short, roots, &mut fetch)?;
+    Ok((again == edits).then_some(body))
+}
+/// A pack of them has to save so much at least.
+const SAVES: usize = 4 << 10;
+/// A whole segment, and what is in it.
+type Filled = (Vec<u8>, HashSet<Pin>);
+/// A segment with the short lists of a whole history, for a compaction that writes all else
+/// into other packs. `all` has the edits and the state of each commit, and the chunks of its
+/// uses that no commit before it has. Gives the lists that are in it too.
+pub(super) fn short_lists(
+    store: &Store<'_>,
+    all: &[(Pin, Pin, Vec<Pin>)],
+) -> Result<Option<Filled>, Failure> {
+    let once = |id: &Pin| -> Result<Vec<u8>, Failure> {
+        let body = store.once(&[*id]).remove(0)?;
+        let is_right = pin(&body) == *id;
+        Ok(is_right.then(|| body.into_owned()).ok_or(Error::Damaged)?)
+    };
+    let (mut made, mut saved, mut total) = (BTreeMap::new(), 0, 0);
+    for (edits, state, uses) in all {
+        let list = once(edits)?;
+        // An import has none. Two commits can have the same.
+        if made.contains_key(edits) || edit::decode(&list).is_err() {
+            continue;
+        }
+        let mut slots = list::Slots::new();
+        for id in uses {
+            list::add_slots(&mut slots, &once(id)?)?;
+        }
+        let Some(body) = short_body(&list, (state, &once(state)?), &slots, once)? else {
+            continue;
+        };
+        let takes = body.len() + changed::ENTRY;
+        // Its positions have 32 bits.
+        if list.len() > takes && total + takes < u32::MAX as usize - changed::HEADER {
+            saved += list.len() - takes;
+            total += takes;
+            made.insert(*edits, body);
+        }
+    }
+    if saved < SAVES {
+        return Ok(None);
+    }
+    let bodies = made.iter().map(|(id, body)| (*id, Body::List(body)));
+    let bytes = changed::seal(bodies.collect())?;
+    Ok(Some((bytes, made.into_keys().collect())))
+}
+/// Write such a segment as a pack.
+pub(super) fn install(files: &Files, bytes: &[u8], made: &mut Vec<Pack>) -> Result<Pack, Failure> {
+    let id = name_of(bytes)?;
+    files.install(made, |out| {
+        out.write_all(bytes)?;
+        Ok(id)
+    })
 }
 /// Add a commit with its chunks as changes, if this repository has the dense form and that
 /// saves something. Whether it did.
@@ -450,12 +514,7 @@ fn put(
     if let Some(level) = level.filter(|_| bytes.len() <= LARGEST) {
         return add(tx, level, bytes, bytes.len(), |_| Ok(()));
     }
-    let id = name_of(bytes)?;
-    let pack = files.install(made, |out| {
-        out.write_all(bytes)?;
-        Ok(id)
-    })?;
-    add_pack(tx, &pack)
+    add_pack(tx, &install(files, bytes, made)?)
 }
 /// As the joining of other segments, if one of these has changes.
 pub(super) fn join(
