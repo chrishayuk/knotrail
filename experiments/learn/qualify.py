@@ -49,7 +49,7 @@ def prepare(tmp):
     target = Path(os.environ.get("CARGO_TARGET_DIR", tmp / "target")).resolve()
     os.environ["CARGO_TARGET_DIR"] = str(target)
     cargo(LIB, "package", "--allow-dirty")
-    name = "knotrail-learn-0.1.1"
+    name = "knotrail-learn-0.1.2"
     unpack(target / "package" / (name + ".crate"), tmp)
     crate = tmp / "crates/knotrail-learn"
     crate.parent.mkdir()
