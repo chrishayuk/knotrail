@@ -4,7 +4,7 @@ use super::{
     edit::Edit,
     record::Body,
     schema::{edge_key, node_key, slot_key, use_key, Map, Roots},
-    store::Stage,
+    store::{Objects, Stage},
     tree::{self, Changes, MapBuilder},
     view::Graph,
 };
@@ -74,7 +74,13 @@ pub(crate) fn begin(
                 }
             }
         }
-        out.finish(stage)
+        let root = out.finish(stage)?;
+        // The store can have this chunk already, and then its own copy is what counts. If
+        // that is damaged, a commit that names it could never be read.
+        if root != empty.roots()[map] {
+            stage.get(&root)?;
+        }
+        Ok(root)
     })
 }
 /// Every use of the final rows with its owner.
@@ -242,7 +248,17 @@ fn drop_unchanged(base: &Graph<'_>, map: Map, changes: &mut Changes<'_>) -> Resu
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ordered2::{assemble::Assembler, commit::Commit, edit, store::Store};
+    use crate::{
+        ordered2::{
+            assemble::Assembler,
+            commit::Commit,
+            edit,
+            segment::Segment,
+            store::{Shared, Sink, Store},
+            Value, Verify,
+        },
+        Pin,
+    };
 
     /// A small generator, so that a failure can be repeated.
     struct Random(u64);
@@ -257,9 +273,9 @@ mod tests {
             EdgeDecl {
                 id: self.below(60),
                 target: 1 + self.below(ids),
-                port: 0,
-                weight: 1.0,
-                body: Body::new("USES", 1, &[]).unwrap(),
+                port: self.below(3) as u32,
+                weight: [1.0, -0.0, 0.0, -2.5][self.below(4) as usize],
+                body: Body::new("USES", 1, &[("n", Value::Int(self.below(9) as i64))]).unwrap(),
             }
         }
         fn edit(&mut self, ids: u64) -> Edit {
@@ -274,38 +290,120 @@ mod tests {
             }
         }
     }
+    /// An empty graph in a store of its own, which is what a first commit begins with.
+    fn nothing(scratch: &mut Store<'static>) -> Pin {
+        let origin = Store::new();
+        let mut stage = Stage::new(&origin);
+        let roots = Assembler::new().finish(&mut stage).unwrap();
+        let none = edit::encode(&[]).unwrap();
+        let commit = Commit::seal(stage, &[], &roots, none);
+        commit.admit(scratch).unwrap()
+    }
+    type Made = Result<(Roots, Segment, Vec<Shared>), Error>;
+    /// The first graph in both ways: as it is built, and as the changes of an empty one.
+    fn both(store: &Store<'_>, empty: &Graph<'_>, edits: &[Edit]) -> [Made; 2] {
+        let mut stage = Stage::new(store);
+        let first = begin(&mut stage, empty, edits).map(|roots| (roots, stage));
+        let mut stage = Stage::new(store);
+        let later = apply(&mut stage, empty, edits).map(|roots| {
+            // What stays empty is still only in the store of the empty graph.
+            for map in Map::ALL {
+                if roots[map] == empty.roots()[map] {
+                    stage.put(empty.store().get(&roots[map]).unwrap().to_vec());
+                }
+            }
+            (roots, stage)
+        });
+        [first, later].map(|made| {
+            made.map(|(roots, stage)| {
+                let (segment, shared) = stage.seal();
+                (roots, segment, shared)
+            })
+        })
+    }
+    fn assert_same([first, later]: [Made; 2], what: &str) -> Result<(), Error> {
+        match (first, later) {
+            (Ok(first), Ok(later)) => {
+                assert_eq!(first.0, later.0, "{what}");
+                assert!(first.1.bytes() == later.1.bytes(), "{what}");
+                let pins = |all: &[Shared]| all.iter().map(|s| s.pin).collect::<Vec<_>>();
+                assert_eq!(pins(&first.2), pins(&later.2), "{what}");
+                Ok(())
+            }
+            (Err(first), Err(later)) => {
+                assert_eq!(first, later, "{what}");
+                Err(first)
+            }
+            (first, later) => panic!("{:?} {:?}: {what}", first.err(), later.err()),
+        }
+    }
     /// The first graph is built another way than later ones, and has to be the same graph
-    /// or the same refusal, made of the same objects.
+    /// or the same refusal, made of the same objects. Also if the store has some of them.
     #[test]
     fn a_first_graph_is_what_the_same_edits_make_of_an_empty_one() {
         let mut scratch = Store::new();
-        let mut stage = Stage::new(&scratch);
-        let nothing = Assembler::new().finish(&mut stage).unwrap();
-        let none = edit::encode(&[]).unwrap();
-        let origin = Commit::seal(stage, &[], &nothing, none)
-            .admit(&mut scratch)
-            .unwrap();
+        let origin = nothing(&mut scratch);
         let empty = Graph::open(&scratch, origin).unwrap();
-        let (mut random, mut good, mut refused) = (Random(42), 0, 0);
-        for _ in 0..4000 {
-            let ids = 1 + random.below(8);
+        let (mut store, mut random) = (Store::new(), Random(42));
+        let (mut good, mut refused) = (0, 0);
+        for round in 0..4000 {
+            // Now and then a graph of many chunks.
+            let ids = match round % 400 {
+                0 => 2000,
+                _ => 1 + random.below(8),
+            };
             let mut edits: Vec<_> = (1..=ids)
                 .map(|id| Edit::PutNode(id, Body::new("Op", id, &[]).unwrap()))
                 .collect();
             edits.extend((0..random.below(6)).map(|_| random.edit(ids)));
-            let mut stages = [Stage::new(&scratch), Stage::new(&scratch)];
-            let [first, later] = &mut stages;
-            let made = begin(first, &empty, &edits);
-            assert_eq!(made, apply(later, &empty, &edits), "{edits:?}");
-            match made {
-                Ok(_) => good += 1,
-                Err(_) => refused += 1,
+            let what = match ids {
+                2000 => format!("round {round}"),
+                _ => format!("{edits:?}"),
+            };
+            let made = both(&store, &empty, &edits);
+            if let (Ok((_, segment, _)), 0) = (&made[0], round % 50) {
+                let bytes = segment.bytes().to_vec();
+                store.attach(bytes, segment.pin(), Verify::Now).unwrap();
             }
-            let [first, later] = stages.map(|stage| stage.seal().0);
-            if made.is_ok() {
-                assert_eq!(first, later, "{edits:?}");
+            match assert_same(made, &what) {
+                Ok(()) => good += 1,
+                Err(_) => refused += 1,
             }
         }
         assert!(good > 500 && refused > 500, "{good} {refused}");
+    }
+    /// A first commit can share its chunks with a store that is damaged. Nothing else
+    /// would notice that what it names there cannot be read.
+    #[test]
+    fn a_first_graph_is_not_built_on_a_damaged_root() {
+        let mut scratch = Store::new();
+        let origin = nothing(&mut scratch);
+        let empty = Graph::open(&scratch, origin).unwrap();
+        let node = |id| Edit::PutNode(id, Body::new("Op", id, &[]).unwrap());
+        let mut edits: Vec<_> = (1..=5).map(node).collect();
+        let whole = both(&Store::new(), &empty, &edits);
+        let [Ok((_, segment, _)), _] = &whole else {
+            panic!("a good graph")
+        };
+        // Another graph with the same nodes.
+        let row = vec![Random(7).edge(5)];
+        edits.push(Edit::SetRow(1, row));
+        let (mut damaged, mut good) = (0, 0);
+        for at in 0..segment.bytes().len() {
+            let mut bytes = segment.bytes().to_vec();
+            bytes[at] ^= 1;
+            let mut store = Store::new();
+            if store.attach(bytes, segment.pin(), Verify::OnRead).is_err() {
+                continue;
+            }
+            match assert_same(both(&store, &empty, &edits), &format!("byte {at}")) {
+                Ok(()) => good += 1,
+                Err(e) => {
+                    assert_eq!(e, Error::Damaged);
+                    damaged += 1;
+                }
+            }
+        }
+        assert!(damaged > 50 && good > 50, "{damaged} {good}");
     }
 }
