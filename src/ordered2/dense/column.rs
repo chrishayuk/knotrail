@@ -154,6 +154,7 @@ fn table(values: &[u64]) -> Option<Vec<u64>> {
 }
 
 /// Bounds-checked reader of what [`Out`] wrote.
+#[derive(Clone, Copy)]
 pub(super) struct In<'a>(&'a [u8]);
 impl<'a> In<'a> {
     pub fn new(bytes: &'a [u8]) -> Self {
@@ -187,6 +188,11 @@ impl<'a> In<'a> {
     #[cfg(feature = "dense")]
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
+    }
+    /// What was read since this one was copied.
+    #[cfg(feature = "dense")]
+    pub fn until(self, later: &Self) -> &'a [u8] {
+        &self.0[..self.0.len() - later.0.len()]
     }
     /// A number that is at most this.
     pub fn limited(&mut self, most: usize) -> Result<usize, Error> {

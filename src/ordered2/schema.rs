@@ -91,7 +91,10 @@ impl Roots {
         w.finish()
     }
     pub fn load(store: &impl Objects, state: &Pin) -> Result<Self, Error> {
-        let mut r = Reader::object(store.get(state)?, Kind::State)?;
+        Self::decode(store.get(state)?)
+    }
+    pub fn decode(bytes: &[u8]) -> Result<Self, Error> {
+        let mut r = Reader::object(bytes, Kind::State)?;
         let roots = Self::try_from_fn(|_| r.pin())?;
         r.finish()?;
         Ok(roots)

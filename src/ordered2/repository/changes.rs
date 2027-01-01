@@ -11,10 +11,12 @@ use super::{
 use crate::{
     ordered2::{
         dense::{
-            changed::{self, Body, Change, Name, DEEPEST, WORTH_AGAIN, WORTH_LARGE},
-            map_of,
+            changed::{self, Body, Change, Name, DEEPEST, WORTH, WORTH_AGAIN, WORTH_LARGE},
+            list, map_of,
         },
-        schema::Map,
+        edit,
+        header::Header,
+        schema::{Map, Roots},
         segment::{self, Segment},
         store::{ByPin, Store},
         Commit, Damage, Failure, Verify,
@@ -33,10 +35,16 @@ use std::{
 /// The feature of a repository that has such segments.
 pub(super) const CHANGES: &str = "changes";
 pub(super) const VERSION: i64 = 1;
+/// The feature of a repository where one of them has a list of edits without the records of
+/// the graph. Only together with the one above.
+pub(super) const LISTS: &str = "lists";
 
 /// Whether there can be such segments.
 pub(super) fn are_there(db: &Connection) -> Result<bool, Failure> {
-    Ok(db.query_row(sql::MUST_BE_READ, [CHANGES], |r| r.get(0))?)
+    is_there(db, CHANGES)
+}
+fn is_there(db: &Connection, feature: &str) -> Result<bool, Failure> {
+    Ok(db.query_row(sql::MUST_BE_READ, [feature], |r| r.get(0))?)
 }
 /// Refuse one without its feature, as for a dense pack.
 pub(super) fn expect(db: &Connection) -> Result<(), Failure> {
@@ -47,13 +55,20 @@ fn is_said(db: &Connection, expected: bool) -> Result<(), Failure> {
         .then_some(())
         .ok_or(Failure::Damaged(Damage::Repository))
 }
-fn begin(tx: &Transaction<'_>) -> Result<(), Failure> {
-    tx.execute(sql::ADD_FEATURE, params![CHANGES, VERSION, "read"])?;
-    is_said(tx, true)
+fn begin(tx: &Transaction<'_>, has_list: bool) -> Result<(), Failure> {
+    for feature in [CHANGES, LISTS].iter().take(1 + usize::from(has_list)) {
+        tx.execute(sql::ADD_FEATURE, params![feature, VERSION, "read"])?;
+        let is_said = is_there(tx, feature)?;
+        is_said
+            .then_some(())
+            .ok_or(Failure::Damaged(Damage::Repository))?;
+    }
+    Ok(())
 }
 /// The last of them is gone.
 pub(super) fn end(tx: &Transaction<'_>) -> Result<(), Failure> {
     tx.execute(sql::DROP_FEATURE, [CHANGES])?;
+    tx.execute(sql::DROP_FEATURE, [LISTS])?;
     is_said(tx, false)
 }
 /// Whether the segment that begins with this part is one. If that cannot be read, whoever
@@ -108,6 +123,9 @@ impl Listing {
     ) -> Result<Vec<u8>, Failure> {
         let bytes = self.0[i].range(db, entry.offset, entry.len)?;
         let depth = changed::depth(kind).ok_or(Error::Damaged)?;
+        if kind == changed::LIST {
+            return self.make_list(db, &bytes);
+        }
         if depth == 0 {
             return Ok(bytes);
         }
@@ -119,6 +137,69 @@ impl Listing {
             return Err(Error::Damaged.into());
         }
         self.with_names(db, i, |named| changed::apply(&base, steps, named))
+    }
+    /// A list of edits, with the records that the graph behind it has.
+    fn make_list(&mut self, db: &Connection, body: &[u8]) -> Result<Vec<u8>, Failure> {
+        if !is_there(db, LISTS)? {
+            return Err(Failure::Damaged(Damage::Repository));
+        }
+        let (name, short) = changed::split(body)?;
+        let state = self.search_surely(db, &|held| held.find_name(db, name))?;
+        let state = self.body(db, state.ok_or(Error::Incomplete)?)?;
+        let roots = Roots::decode(&state)?;
+        list::make(short, [roots[Map::Nodes], roots[Map::Forward]], |id| {
+            let found = self.read_object(db, id)?;
+            Ok::<_, Failure>(found.ok_or(Error::Incomplete)?)
+        })
+    }
+    /// The edits of a commit in the short form, if that saves something. What the
+    /// repository does not have is in `objects`, in ascending order.
+    fn shorten(
+        &mut self,
+        db: &Connection,
+        commit: &Commit,
+        objects: &[(Pin, &[u8])],
+    ) -> Result<Option<(Pin, Vec<u8>)>, Failure> {
+        let here = |id: &Pin| {
+            let at = objects.binary_search_by_key(id, |o| o.0).ok()?;
+            Some(objects[at].1)
+        };
+        let header = Header::decode(here(&commit.pin()).ok_or(Error::Invalid)?)?;
+        // Another commit can have the same one. An import has none.
+        let (Some(edits), Some(state)) = (here(&header.changes), here(&header.state)) else {
+            return Ok(None);
+        };
+        if edit::decode(edits).is_err() {
+            return Ok(None);
+        }
+        let roots = Roots::decode(state)?;
+        let roots = [roots[Map::Nodes], roots[Map::Forward]];
+        let slots = list::slots(objects.iter().map(|o| o.1))?;
+        let mut fetch = |id: &Pin| match here(id) {
+            Some(body) => Ok(body.to_vec()),
+            None => Ok::<_, Failure>(self.read_object(db, id)?.ok_or(Error::Incomplete)?),
+        };
+        let short = list::write(edits, roots, &slots, &mut fetch)?;
+        let body = [&header.state[..changed::NAME], &short].concat();
+        if !changed::is_below(body.len(), WORTH, edits) {
+            return Ok(None);
+        }
+        let again = list::make(&short, roots, &mut fetch)?;
+        Ok((again == edits).then_some((header.changes, body)))
+    }
+    /// The same, where a graph that cannot be read only means that nothing is saved.
+    fn short_list(
+        &mut self,
+        db: &Connection,
+        commit: &Commit,
+        objects: &[(Pin, &[u8])],
+    ) -> Result<Option<(Pin, Vec<u8>)>, Failure> {
+        let mut sorted = objects.to_vec();
+        sorted.sort_unstable_by_key(|o| o.0);
+        match self.shorten(db, commit, &sorted) {
+            Err(Failure::Graph(_)) => Ok(None),
+            done => done,
+        }
     }
     /// Where the base of something of this depth is.
     fn base(&mut self, db: &Connection, name: &Name, depth: u8) -> Result<(usize, Place), Failure> {
@@ -198,7 +279,7 @@ pub(super) fn add_commit(
     files: &Files,
     commit: &Commit,
 ) -> Result<bool, Failure> {
-    if commit.changes().is_empty() || !dense::is_allowed(tx)? {
+    if !dense::is_allowed(tx)? {
         return Ok(false);
     }
     let mut listing = Listing::read(tx, files, Listing::default(), |_| true)?;
@@ -216,15 +297,17 @@ pub(super) fn add_commit(
             Err(unread) => return Err(unread),
         }
     }
-    if changes.is_empty() {
+    let list = listing.short_list(tx, commit, &objects)?;
+    if changes.is_empty() && list.is_none() {
         return Ok(false);
     }
-    let body = |(id, body)| match changes.get(&id) {
-        Some((change, depth)) => (id, Body::Change(change, *depth)),
-        None => (id, Body::Whole(Cow::Borrowed(body))),
+    let body = |(id, body)| match (changes.get(&id), &list) {
+        (Some((change, depth)), _) => (id, Body::Change(change, *depth)),
+        (_, Some((edits, short))) if *edits == id => (id, Body::List(short)),
+        _ => (id, Body::Whole(Cow::Borrowed(body))),
     };
     let bytes = changed::seal(objects.into_iter().map(body).collect())?;
-    begin(tx)?;
+    begin(tx, list.is_some())?;
     add(tx, 0, &bytes, bytes.len(), |_| Ok(()))?;
     Ok(true)
 }
@@ -263,10 +346,13 @@ pub(super) fn add_large_commit(
             Err(unread) => return Err(unread),
         }
     }
-    if changes.is_empty() {
+    let list = listing.short_list(tx, commit, &objects)?;
+    if changes.is_empty() && list.is_none() {
         return Ok(false);
     }
+    let is_list = |id: &Pin| list.as_ref().is_some_and(|(edits, _)| edits == id);
     let mut kept: Vec<Pin> = changes.keys().copied().collect();
+    kept.extend(list.iter().map(|(edits, _)| *edits));
     kept.sort_unstable();
     let named = |n: usize| pins.get(n).copied();
     let bodies = changes.iter().map(|(id, (change, depth))| {
@@ -274,17 +360,21 @@ pub(super) fn add_large_commit(
         let moved = changed::moved((body.kind(), &body.bytes()), &named, &kept)?;
         Ok((*id, Body::Moved(body.kind(), moved)))
     });
+    let edits = list.iter().map(|(id, short)| Ok((*id, Body::List(short))));
+    let bodies = bodies.chain(edits);
     let bytes = match changed::seal(bodies.collect::<Result<_, Error>>()?) {
         // Its positions have 32 bits, and those of a dense pack do not.
         Err(Error::Limit) => return Ok(false),
         sealed => sealed?,
     };
-    let rest = objects.iter().filter(|(id, _)| !changes.contains_key(id));
+    let rest = objects
+        .iter()
+        .filter(|(id, _)| !changes.contains_key(id) && !is_list(id));
     let rest = rest.map(|(id, body)| (*id, *body));
     let rest = files.install(made, |out| super::import::write_objects(rest, out))?;
     dense::begin(tx)?;
     add_pack(tx, &rest)?;
-    begin(tx)?;
+    begin(tx, list.is_some())?;
     put(tx, files, (None, &bytes), made)?;
     Ok(true)
 }
@@ -322,6 +412,8 @@ fn joined(
     for (id, i, Place { entry, kind }, bytes) in kept {
         let body = match kind {
             0 => Body::Whole(Cow::Owned(bytes)),
+            // It was made above. What it names stays in the repository.
+            changed::LIST => Body::Moved(kind, listing.0[i].range(db, entry.offset, entry.len)?),
             _ => {
                 let body = listing.0[i].range(db, entry.offset, entry.len)?;
                 let moved = |named: &dyn Fn(usize) -> Option<Pin>| {

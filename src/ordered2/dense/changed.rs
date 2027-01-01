@@ -49,6 +49,9 @@ pub(crate) const WORTH_AGAIN: (usize, usize) = (1, 4);
 pub(crate) const WORTH_LARGE: (usize, usize) = (1, 4);
 const DEPTH: u8 = 15;
 const MAP: u32 = 4;
+/// The kind of a list of edits that leaves out what the graph has, see
+/// [`list`](super::list). Its body begins with the name of the state of that graph.
+pub(crate) const LIST: u8 = 4 << MAP;
 
 pub(crate) type Name = [u8; NAME];
 /// The smallest digest with this beginning.
@@ -117,6 +120,8 @@ pub(crate) enum Body<'a> {
     Whole(Cow<'a, [u8]>),
     /// The change of a commit, and its depth. Its links have the numbers of that segment.
     Change(&'a Change, u8),
+    /// Edits without what the graph has.
+    List(&'a [u8]),
     /// As it lies in another segment of this kind, with its kind. Its links are right here.
     Moved(u8, Vec<u8>),
 }
@@ -128,6 +133,7 @@ impl Body<'_> {
         match self {
             Self::Whole(_) => 0,
             Self::Change(change, depth) => depth | (number(change.map) << MAP),
+            Self::List(_) => LIST,
             Self::Moved(kind, _) => *kind,
         }
     }
@@ -135,6 +141,7 @@ impl Body<'_> {
         match self {
             Self::Whole(bytes) => [bytes, &[]],
             Self::Change(change, _) => [&change.base[..NAME], &change.steps],
+            Self::List(bytes) => [bytes, &[]],
             Self::Moved(_, bytes) => [bytes, &[]],
         }
     }
@@ -186,7 +193,8 @@ pub(crate) fn entry(bytes: &[u8]) -> Result<(Pin, usize, u8), Error> {
 /// How deep an object of this kind is, or None if there is no such kind.
 pub(crate) fn depth(kind: u8) -> Option<u8> {
     let depth = kind & DEPTH;
-    (kind == 0 || ((1..=DEEPEST).contains(&depth) && map(kind).is_some())).then_some(depth)
+    ([0, LIST].contains(&kind) || ((1..=DEEPEST).contains(&depth) && map(kind).is_some()))
+        .then_some(depth)
 }
 /// The map of a change.
 pub(crate) fn map(kind: u8) -> Option<Map> {

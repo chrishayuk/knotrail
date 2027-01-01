@@ -1,0 +1,533 @@
+//! The edits of a commit, without the records that its graph has.
+//!
+//! A commit keeps its edits with every new record in full, and the graph that it makes has
+//! nearly all of them too. Here such a record is only said to be the one in the graph.
+//! **Nothing here has to be believed:** whoever makes a list again compares its digest.
+use super::{
+    column::{In, Out},
+    map_of,
+};
+use crate::{
+    ordered2::{
+        edit::op,
+        schema::{node_key, slot_key, Map},
+        tree::{chunk::Chunk, Key},
+        wire::{Kind, Reader, Writer, WORD},
+    },
+    Error, Id, Pin,
+};
+use std::{collections::HashMap, ops::Range};
+
+/// The first steps are the kinds of edits, with their records. These say that the graph has
+/// the record.
+mod step {
+    pub const PUT_NODE: u64 = 6;
+    pub const INSERT_EDGE: u64 = 7;
+    pub const REPLACE_EDGE: u64 = 8;
+    pub const SET_ROW: u64 = 9;
+}
+const STEPS: u64 = 10;
+
+fn fold(distance: u64) -> u64 {
+    (distance << 1) ^ ((distance as i64 >> 63) as u64)
+}
+fn unfold(folded: u64) -> u64 {
+    (folded >> 1) ^ (folded & 1).wrapping_neg()
+}
+/// Records of the graph that stand together: one occurrence, or uses of one owner.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct Wanted {
+    is_use: bool,
+    id: Id,
+    slot: u64,
+    len: u64,
+    /// Which edit asks.
+    edit: usize,
+}
+impl Wanted {
+    fn node(id: Id, edit: usize) -> Self {
+        Self {
+            is_use: false,
+            id,
+            slot: 0,
+            len: 1,
+            edit,
+        }
+    }
+    fn uses(id: Id, slot: u64, len: u64, edit: usize) -> Self {
+        Self {
+            is_use: true,
+            id,
+            slot,
+            len,
+            edit,
+        }
+    }
+    fn key(&self, n: u64) -> Result<Key, Error> {
+        let slot = self.slot.checked_add(n).ok_or(Error::Invalid)?;
+        let slot = usize::try_from(slot).map_err(|_| Error::Limit)?;
+        Ok(match self.is_use {
+            true => slot_key(self.id, slot),
+            false => node_key(self.id),
+        })
+    }
+    /// Whether this one begins before the other has ended. They are in order.
+    fn overlaps(&self, before: &Self) -> bool {
+        (self.is_use, self.id) == (before.is_use, before.id)
+            && self.slot < before.slot.saturating_add(before.len)
+    }
+}
+/// Where the objects of the graph come from.
+pub(crate) trait Fetch<E>: FnMut(&Pin) -> Result<Vec<u8>, E> {}
+impl<E, F: FnMut(&Pin) -> Result<Vec<u8>, E>> Fetch<E> for F {}
+
+/// The records that were asked for, each behind its length as in a list of edits.
+struct Found {
+    bytes: Vec<u8>,
+    /// Edit and place, in ascending order of the edits. Not all are there.
+    places: Vec<(usize, Range<usize>)>,
+}
+impl Found {
+    fn of(&self, edit: usize) -> Option<&[u8]> {
+        let i = self.places.binary_search_by_key(&edit, |p| p.0).ok()?;
+        Some(&self.bytes[self.places[i].1.clone()])
+    }
+}
+/// A walk through one map for what is wanted of it, which is in order.
+struct Walk<'w, F> {
+    fetch: F,
+    map: Map,
+    wanted: &'w [Wanted],
+    /// How many records of the first one are there, and where they begin.
+    have: (u64, usize),
+    found: &'w mut Found,
+}
+impl<F> Walk<'_, F> {
+    fn key(&self) -> Result<Option<Key>, Error> {
+        let first = self.wanted.first();
+        first.map(|wanted| wanted.key(self.have.0)).transpose()
+    }
+    fn next(&mut self) {
+        self.wanted = &self.wanted[1..];
+        self.have = (0, self.found.bytes.len());
+    }
+    fn down<E: From<Error>>(
+        &mut self,
+        pin: &Pin,
+        expected: Option<(u8, Key)>,
+        after: Option<Key>,
+    ) -> Result<(), E>
+    where
+        F: Fetch<E>,
+    {
+        let bytes = (self.fetch)(pin)?;
+        let c = Chunk::open(&bytes, self.map.shape())?;
+        if let Some((level, last)) = expected {
+            let is_right = c.level == level
+                && c.len > 0
+                && c.key(c.len - 1)? == last
+                && after < Some(c.key(0)?);
+            is_right.then_some(()).ok_or(Error::Invalid)?;
+        }
+        let mut i = 0;
+        while let Some(key) = self.key()? {
+            // The next one is mostly what comes next.
+            if i >= c.len || c.key(i)? != key {
+                i = c.lower(&key)?;
+            }
+            if i >= c.len {
+                return Ok(());
+            }
+            if c.level > 0 {
+                let link = c.link(i)?;
+                let after = match i.checked_sub(1) {
+                    Some(before) => Some(c.key(before)?),
+                    None => after,
+                };
+                self.down(&link.pin, Some((c.level - 1, link.last)), after)?;
+                // It had the key or showed that nobody has it.
+                let is_further = self.key()?.is_none_or(|now| now > key);
+                is_further.then_some(()).ok_or(Error::Invalid)?;
+                continue;
+            }
+            if c.key(i)? != key {
+                // The graph has no such record.
+                self.found.bytes.truncate(self.have.1);
+                self.next();
+                continue;
+            }
+            let value = c.value(i)?;
+            self.found.bytes.extend((value.len() as u64).to_le_bytes());
+            self.found.bytes.extend(value);
+            self.have.0 += 1;
+            i += 1;
+            if self.have.0 == self.wanted[0].len {
+                let place = self.have.1..self.found.bytes.len();
+                self.found.places.push((self.wanted[0].edit, place));
+                self.next();
+            }
+        }
+        Ok(())
+    }
+}
+/// Look for records in order, so that every chunk is read once.
+fn find<E: From<Error>>(
+    wanted: &[Wanted],
+    [nodes, uses]: [Pin; 2],
+    mut fetch: impl Fetch<E>,
+) -> Result<Found, E> {
+    let mut found = Found {
+        bytes: vec![],
+        places: Vec::with_capacity(wanted.len()),
+    };
+    let (of_nodes, of_uses) = wanted.split_at(wanted.partition_point(|w| !w.is_use));
+    for (map, root, wanted) in [(Map::Nodes, nodes, of_nodes), (Map::Forward, uses, of_uses)] {
+        if wanted.is_empty() {
+            continue;
+        }
+        let mut walk = Walk {
+            fetch: &mut fetch,
+            map,
+            wanted,
+            have: (0, found.bytes.len()),
+            found: &mut found,
+        };
+        walk.down(&root, None, None)?;
+        // Part of a row can be left over at the end of the map.
+        let end = walk.have.1;
+        found.bytes.truncate(end);
+    }
+    found.places.sort_unstable_by_key(|place| place.0);
+    Ok(found)
+}
+
+/// One edit of a list as it is written there.
+#[derive(Clone, Copy)]
+struct Item<'a> {
+    op: u8,
+    /// The occurrence, owner or use that it names first.
+    id: Id,
+    slot: u64,
+    /// How many records it has, and their bytes, each behind its length.
+    len: u64,
+    records: &'a [u8],
+}
+impl<'a> Item<'a> {
+    fn read(r: &mut Reader<'a>) -> Result<Self, Error> {
+        let op = r.byte()?;
+        let id = if op == op::REPLACE_EDGE { 0 } else { r.u64()? };
+        let slot = if op == op::INSERT_EDGE { r.u64()? } else { 0 };
+        let len = match op {
+            op::PUT_NODE | op::INSERT_EDGE | op::REPLACE_EDGE => 1,
+            op::SET_ROW => r.u64()?,
+            op::REMOVE_NODE | op::REMOVE_EDGE => 0,
+            _ => return Err(Error::Unsupported),
+        };
+        let before = r.rest();
+        for _ in 0..len {
+            r.blob()?;
+        }
+        let records = &before[..before.len() - r.rest().len()];
+        Ok(Self {
+            op,
+            id,
+            slot,
+            len,
+            records,
+        })
+    }
+    /// The identity of the use in the only record.
+    fn used(&self) -> Option<Id> {
+        let id = self.records.get(WORD..)?.first_chunk()?;
+        Some(Id::from_le_bytes(*id))
+    }
+}
+/// The last numbers of both kinds, since the next one is mostly near.
+#[derive(Clone, Copy, Default)]
+struct Last {
+    node: Id,
+    edge: Id,
+}
+impl Last {
+    fn of(&mut self, op: u8) -> &mut Id {
+        match op {
+            op::REMOVE_EDGE => &mut self.edge,
+            _ => &mut self.node,
+        }
+    }
+    fn put(&mut self, op: u8, id: Id, out: &mut Out) {
+        let last = self.of(op);
+        out.var(fold(id.wrapping_sub(*last)));
+        *last = id;
+    }
+    fn get(&mut self, op: u8, from: &mut In<'_>) -> Result<Id, Error> {
+        let last = self.of(op);
+        *last = last.wrapping_add(unfold(from.var()?));
+        Ok(*last)
+    }
+}
+/// Steps of one kind are written together.
+#[derive(Default)]
+struct Steps {
+    out: Out,
+    now: Option<(u64, u64, Out)>,
+}
+impl Steps {
+    fn add(&mut self, step: u64) -> &mut Out {
+        if self.now.as_ref().is_none_or(|(is, ..)| *is != step) {
+            self.end();
+        }
+        let now = self.now.get_or_insert_with(|| (step, 0, Out::default()));
+        now.1 += 1;
+        &mut now.2
+    }
+    fn end(&mut self) {
+        if let Some((step, count, what)) = self.now.take() {
+            self.out.var(count * STEPS + step);
+            self.out.raw(&what.0);
+        }
+    }
+}
+/// Where each use is that stands in one of these objects, if that is the only place.
+pub(crate) fn slots<'a>(
+    objects: impl Iterator<Item = &'a [u8]>,
+) -> Result<HashMap<Id, (Id, u64)>, Error> {
+    let mut out = HashMap::new();
+    for bytes in objects.filter(|bytes| map_of(bytes) == Some(Map::Forward)) {
+        let c = Chunk::open(bytes, Map::Forward.shape())?;
+        for i in (0..c.len).filter(|_| c.level == 0) {
+            let id = c.value(i)?.first_chunk().ok_or(Error::Invalid)?;
+            let [owner, slot, _] = c.key(i)?;
+            out.insert(Id::from_le_bytes(*id), (owner, slot));
+        }
+    }
+    Ok(out)
+}
+fn begin(list: &[u8]) -> Result<(usize, Reader<'_>), Error> {
+    let mut r = Reader::object(list, Kind::Edits)?;
+    Ok((r.size()?, r))
+}
+/// The short form of a list, for a graph with these roots of occurrences and uses. `slots`
+/// tells where the graph has a use, as far as that is known.
+pub(crate) fn write<E: From<Error>>(
+    list: &[u8],
+    roots: [Pin; 2],
+    slots: &HashMap<Id, (Id, u64)>,
+    fetch: impl Fetch<E>,
+) -> Result<Vec<u8>, E> {
+    let (count, all) = begin(list)?;
+    let mut wanted = vec![];
+    let mut r = all;
+    for edit in 0..count {
+        let item = Item::read(&mut r)?;
+        let place = || slots.get(&item.used()?).copied();
+        wanted.extend(match item.op {
+            op::PUT_NODE => Some(Wanted::node(item.id, edit)),
+            op::SET_ROW if item.len > 0 => Some(Wanted::uses(item.id, 0, item.len, edit)),
+            op::INSERT_EDGE => place()
+                .filter(|(owner, _)| *owner == item.id)
+                .map(|(owner, slot)| Wanted::uses(owner, slot, 1, edit)),
+            op::REPLACE_EDGE => place().map(|(owner, slot)| Wanted::uses(owner, slot, 1, edit)),
+            _ => None,
+        });
+    }
+    r.finish()?;
+    wanted.sort_unstable();
+    // Each record is named once at most, so a reader never makes more than the graph has.
+    wanted.dedup_by(|next, before| next.overlaps(before));
+    let found = find(&wanted, roots, fetch)?;
+    drop(wanted);
+    let (mut steps, mut last, mut r) = (Steps::default(), Last::default(), all);
+    for edit in 0..count {
+        let item = Item::read(&mut r)?;
+        let is_there = item.len > 0 && found.of(edit) == Some(item.records);
+        let place = || item.used().and_then(|id| slots.get(&id)).copied();
+        match (item.op, is_there.then(place)) {
+            (op::PUT_NODE, Some(_)) => last.put(item.op, item.id, steps.add(step::PUT_NODE)),
+            (op::SET_ROW, Some(_)) => {
+                let out = steps.add(step::SET_ROW);
+                last.put(item.op, item.id, out);
+                out.var(item.len);
+            }
+            (op::INSERT_EDGE, Some(Some((_, slot)))) => {
+                let out = steps.add(step::INSERT_EDGE);
+                last.put(item.op, item.id, out);
+                out.var(item.slot);
+                out.var(fold(slot.wrapping_sub(item.slot)));
+            }
+            (op::REPLACE_EDGE, Some(Some((owner, slot)))) => {
+                let out = steps.add(step::REPLACE_EDGE);
+                last.put(item.op, owner, out);
+                out.var(slot);
+            }
+            _ => {
+                let out = steps.add(item.op.into());
+                if item.op != op::REPLACE_EDGE {
+                    last.put(item.op, item.id, out);
+                }
+                if item.op == op::INSERT_EDGE {
+                    out.var(item.slot);
+                }
+                if item.op == op::SET_ROW {
+                    out.var(item.len);
+                }
+                let mut records = Reader::new(item.records);
+                while !records.is_empty() {
+                    let record = records.blob()?;
+                    out.var(record.len() as u64);
+                    out.raw(record);
+                }
+            }
+        }
+    }
+    steps.end();
+    let mut out = Out::default();
+    out.var(count as u64);
+    out.raw(&steps.out.0);
+    Ok(out.0)
+}
+/// One edit of the short form.
+struct Short<'a> {
+    op: u8,
+    id: Id,
+    slot: u64,
+    len: u64,
+    /// What the graph has of it.
+    wanted: Option<Wanted>,
+    /// Otherwise these records, each behind its length as a var.
+    records: &'a [u8],
+}
+/// Goes through the short form.
+#[derive(Clone, Copy)]
+struct Shorts<'a> {
+    from: In<'a>,
+    count: u64,
+    edit: u64,
+    step: u64,
+    left: u64,
+    last: Last,
+}
+impl<'a> Shorts<'a> {
+    fn new(bytes: &'a [u8]) -> Result<Self, Error> {
+        let mut from = In::new(bytes);
+        let count = from.var()?;
+        Ok(Self {
+            from,
+            count,
+            edit: 0,
+            step: 0,
+            left: 0,
+            last: Last::default(),
+        })
+    }
+    fn next(&mut self) -> Result<Option<Short<'a>>, Error> {
+        if self.edit == self.count {
+            let is_over = self.left == 0 && self.from.is_empty();
+            return is_over.then_some(None).ok_or(Error::Invalid);
+        }
+        if self.left == 0 {
+            let both = self.from.var()?;
+            (self.step, self.left) = (both % STEPS, both / STEPS);
+            (self.left > 0).then_some(()).ok_or(Error::Invalid)?;
+        }
+        self.left -= 1;
+        let edit = usize::try_from(self.edit).map_err(|_| Error::Limit)?;
+        self.edit += 1;
+        let op = match self.step {
+            step::PUT_NODE => op::PUT_NODE,
+            step::INSERT_EDGE => op::INSERT_EDGE,
+            step::REPLACE_EDGE => op::REPLACE_EDGE,
+            step::SET_ROW => op::SET_ROW,
+            step => step as u8,
+        };
+        let is_named = self.step >= step::PUT_NODE;
+        let from = &mut self.from;
+        let id = match op == op::REPLACE_EDGE && !is_named {
+            true => 0,
+            false => self.last.get(op, from)?,
+        };
+        let slot = if op == op::INSERT_EDGE {
+            from.var()?
+        } else {
+            0
+        };
+        let len = match op {
+            op::SET_ROW => from.var()?,
+            op::REMOVE_NODE | op::REMOVE_EDGE => 0,
+            _ => 1,
+        };
+        let wanted = match self.step {
+            step::PUT_NODE => Some(Wanted::node(id, edit)),
+            step::SET_ROW => Some(Wanted::uses(id, 0, len, edit)),
+            step::INSERT_EDGE => {
+                let now = slot.wrapping_add(unfold(from.var()?));
+                Some(Wanted::uses(id, now, 1, edit))
+            }
+            step::REPLACE_EDGE => Some(Wanted::uses(id, from.var()?, 1, edit)),
+            _ => None,
+        };
+        let before = *from;
+        if !is_named {
+            for _ in 0..len {
+                let len = from.limited(usize::MAX)?;
+                from.raw(len)?;
+            }
+        }
+        Ok(Some(Short {
+            op,
+            id,
+            slot,
+            len,
+            wanted,
+            records: before.until(from),
+        }))
+    }
+}
+/// Make a list again. Nothing says yet that it is right.
+pub(crate) fn make<E: From<Error>>(
+    short: &[u8],
+    roots: [Pin; 2],
+    fetch: impl Fetch<E>,
+) -> Result<Vec<u8>, E> {
+    let all = Shorts::new(short)?;
+    let (mut wanted, mut edits) = (vec![], all);
+    while let Some(edit) = edits.next()? {
+        wanted.extend(edit.wanted);
+    }
+    let asked = wanted.len();
+    wanted.sort_unstable();
+    let is_twice = wanted.windows(2).any(|w| w[1].overlaps(&w[0]));
+    (!is_twice && wanted.iter().all(|w| w.len > 0))
+        .then_some(())
+        .ok_or(Error::Invalid)?;
+    let found = find(&wanted, roots, fetch)?;
+    drop(wanted);
+    if found.places.len() != asked {
+        return Err(Error::Invalid.into());
+    }
+    let mut out = Writer::object(Kind::Edits);
+    out.u64(all.count);
+    let mut edits = all;
+    while let Some(edit) = edits.next()? {
+        out.byte(edit.op);
+        if edit.op != op::REPLACE_EDGE {
+            out.u64(edit.id);
+        }
+        match edit.op {
+            op::INSERT_EDGE => out.u64(edit.slot),
+            op::SET_ROW => out.u64(edit.len),
+            _ => {}
+        }
+        match edit.wanted {
+            Some(wanted) => out.raw(found.of(wanted.edit).ok_or(Error::Invalid)?),
+            None => {
+                let mut records = In::new(edit.records);
+                while !records.is_empty() {
+                    let len = records.limited(usize::MAX)?;
+                    out.blob(records.raw(len)?);
+                }
+            }
+        }
+    }
+    Ok(out.finish())
+}

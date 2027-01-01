@@ -37,6 +37,8 @@ mod delta;
 mod forged;
 #[cfg(feature = "dense")]
 pub mod lab;
+#[cfg(feature = "dense")]
+pub(crate) mod list;
 mod names;
 mod reader;
 mod record;

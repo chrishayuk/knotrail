@@ -24,7 +24,7 @@ pub enum Edit {
     SetRow(Id, Vec<EdgeDecl>),
 }
 /// Stored discriminants of [`Edit`].
-mod op {
+pub(crate) mod op {
     pub const PUT_NODE: u8 = 0;
     pub const REMOVE_NODE: u8 = 1;
     pub const INSERT_EDGE: u8 = 2;

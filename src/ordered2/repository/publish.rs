@@ -588,9 +588,9 @@ impl Repository {
         let is_dense = is_packed && super::dense::is_allowed(&self.db)?;
         #[cfg(not(feature = "dense"))]
         let is_dense = false;
-        // Without changes the pack can be written before others have to wait.
+        // The first one has no changes, and its pack can be written before others have to wait.
         #[cfg(feature = "dense")]
-        let is_changed = is_dense && !commit.changes().is_empty();
+        let is_changed = is_dense && !commit.parents().is_empty();
         #[cfg(not(feature = "dense"))]
         let is_changed = false;
         let pack = (is_packed && !is_changed)
