@@ -121,6 +121,14 @@ impl Files {
             Ok(()) => Ok(()),
         }
     }
+    /// A file for this process alone, on the same disk. It has no name any more, so the
+    /// system removes it when it is closed or the process ends.
+    #[cfg(feature = "dense")]
+    pub fn nameless(&self) -> io::Result<File> {
+        let (name, file) = self.unfinished()?;
+        fs::remove_file(name)?;
+        Ok(file)
+    }
     /// Processes on several machines can have the same number and share a volume,
     /// so a name that is taken is left alone.
     fn unfinished(&self) -> io::Result<(PathBuf, File)> {

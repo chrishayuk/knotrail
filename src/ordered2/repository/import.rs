@@ -11,15 +11,20 @@ use super::{
 };
 use crate::{
     ordered2::{
+        assemble::Assembler,
         commit::finish,
         dense::{map_of, DenseWriter},
         load::give,
+        spill::Spill,
         store::Sink,
         Declared, Derived, Failure, Segment,
     },
     pin, Error, Pin,
 };
 use std::io::{self, Write};
+
+/// What [`Repository::sort_within`] is at the beginning.
+pub(super) const SORTS_WITHIN: usize = 64 << 20;
 
 /// Gives a pack every object once, as soon as it is made.
 pub(super) struct Straight<W> {
@@ -68,13 +73,26 @@ pub(super) fn write_segment(segment: &Segment, out: &mut impl Write) -> Result<P
     Ok(writer.finish()?.0)
 }
 impl Repository {
+    /// Limit the memory in which [`Self::import_dense`] and [`Self::build_index`] sort the
+    /// uses of a whole graph, in bytes. It is 64 MiB at first, and 256 KiB at least.
+    ///
+    /// A graph with more uses, at 24 bytes each, is sorted in a file beside the database that
+    /// has no name and goes with the process. It takes 40 bytes for each use and 8 for each
+    /// occurrence. The result is the same with every limit.
+    ///
+    /// **This is not a limit on all that they take.** The merge holds 256 KiB for each part
+    /// that was sorted by itself, and the directory of the new pack stays in memory.
+    pub fn sort_within(&mut self, bytes: usize) {
+        self.sorts_within = bytes;
+    }
     /// Start a branch with a complete graph in ascending order, written to a dense pack
     /// while the rows arrive. The commit is the one that [`load`](crate::ordered2::load)
     /// makes of the same source and rows, with the same identity.
     ///
-    /// No chunk stays in memory for longer than its block needs. What does stay is 24 bytes
-    /// for each use, 8 for each occurrence, and up to 80 for each object of the pack, which
-    /// are about a sixteenth of the declarations and uses together.
+    /// No chunk stays in memory for longer than its block needs, and the uses are sorted
+    /// within [a limit](Self::sort_within). What does stay is a row while it is written, and
+    /// up to 80 bytes for each object of the pack, which are about a sixteenth of the
+    /// declarations and uses together. So the memory still grows with the graph, slowly.
     ///
     /// **Both indexes are left out,** see [`Derived`]. That goes for every graph of this
     /// repository from then on, until [`Self::build_index`] builds them. A repository that
@@ -107,12 +125,14 @@ impl Repository {
             }
         }
         let (mut made, mut commit) = (vec![], None);
+        let mut spill = Spill::new(self.sorts_within, || self.files.nameless());
         let pack = self.files.install(&mut made, |out| {
             let mut sink = Straight::new(DenseWriter::new(out)?);
             sink.without = &Derived::ALL;
-            let given = give(&mut sink, source, rows)
+            let given = give(Assembler::within(&mut spill), &mut sink, source, rows)
                 .map(|(roots, changes)| finish(&mut sink, &[], &roots, changes));
             let writer = sink.finish()?;
+            spill.finish()?;
             commit = Some(given?);
             Ok(writer.finish()?.0)
         })?;

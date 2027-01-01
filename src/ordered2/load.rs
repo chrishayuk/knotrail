@@ -24,18 +24,18 @@ pub fn load(
     rows: impl IntoIterator<Item = Result<Declared, Error>>,
 ) -> Result<Commit, Error> {
     let mut stage = Stage::new(store);
-    let (roots, changes) = give(&mut stage, source, rows)?;
+    let (roots, changes) = give(Assembler::new(), &mut stage, source, rows)?;
     Ok(Commit::seal(stage, &[], &roots, changes))
 }
 /// Give every object of such a graph to a sink, children first. What is left are its roots
 /// and the import record. If the sink fails, this ends early with [`Error::Incomplete`],
 /// and the sink knows why.
 pub(super) fn give(
+    mut graph: Assembler<'_, '_>,
     sink: &mut impl Sink,
     source: Pin,
     rows: impl IntoIterator<Item = Result<Declared, Error>>,
 ) -> Result<(Roots, Vec<u8>), Error> {
-    let mut graph = Assembler::new();
     for row in rows {
         let (id, body, uses) = row?;
         graph.node(sink, node_key(id), body.as_bytes())?;

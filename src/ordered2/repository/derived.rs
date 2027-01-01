@@ -13,12 +13,12 @@ use super::{
 };
 use crate::{
     ordered2::{
-        assemble::{self, Use},
         dense::DenseWriter,
         diff::changed,
         edge::Outgoing,
         history::{ancestry, in_order},
         schema::{edge_key, use_key, Derived, Map},
+        spill::{Sorted, Spill},
         store::{ByPin, Stage},
         tree::{self, Changes, Key},
         Damage, Failure, Graph, Segment, Store, Verify,
@@ -164,7 +164,8 @@ impl Repository {
     /// **Every root has to be the one that the commit names.** If one is not, this is
     /// refused as [`Error::Invalid`].
     ///
-    /// The first commit costs one walk through all uses, with 24 bytes in memory for each.
+    /// The first commit costs one walk through all uses, which are sorted within
+    /// [a limit](Self::sort_within).
     /// Every later one costs as much as it changed, and that stays in memory until the end.
     /// If the process stops, or if this is refused, the index still counts as left out, and
     /// what was built is used the next time.
@@ -255,19 +256,18 @@ impl Repository {
             seal::check(&tx)?;
             may_write(&tx, &self.files.file)?;
         }
-        let mut uses: Vec<Use> = vec![];
-        g.visit_uses(|u| {
-            uses.push((u.target, u.owner, u.id));
-            Ok(())
-        })?;
+        let mut spill = Spill::new(self.sorts_within, || self.files.nameless());
         let mut made = vec![];
         let pack = self.files.install(&mut made, |out| {
             let mut sink = Straight::new(DenseWriter::new(out)?);
-            let root = match derived {
-                Derived::Incoming => assemble::incoming(&mut uses, &mut sink),
-                Derived::Owners => assemble::owners(&mut uses, &mut sink),
-            };
+            let mut uses = Sorted::new(&mut spill);
+            let walked = g.visit_uses(|u| uses.push((u.target, u.owner, u.id)));
+            let root = walked.and_then(|()| match derived {
+                Derived::Incoming => uses.incoming(&mut sink),
+                Derived::Owners => uses.owners(&mut sink),
+            });
             let writer = sink.finish()?;
+            spill.finish()?;
             (root? == g.roots()[derived.map()])
                 .then_some(())
                 .ok_or(Error::Invalid)?;

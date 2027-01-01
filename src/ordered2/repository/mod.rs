@@ -118,6 +118,9 @@ pub struct Repository {
     files: Files,
     lineage: Pin,
     place: Place,
+    /// How much memory the uses of a whole graph may take while they are sorted.
+    #[cfg(feature = "dense")]
+    sorts_within: usize,
     /// The damage that a check of the whole file found and nobody can repair. From then
     /// on nothing is written here. It is not kept in the file.
     broken: OnceCell<String>,
@@ -374,6 +377,8 @@ impl Repository {
             files,
             lineage,
             place,
+            #[cfg(feature = "dense")]
+            sorts_within: import::SORTS_WITHIN,
             broken: OnceCell::new(),
             #[cfg(feature = "compute")]
             checked: Cell::new(None),

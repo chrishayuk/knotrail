@@ -40,6 +40,8 @@ mod record;
 mod repository;
 mod schema;
 mod segment;
+#[cfg(feature = "dense")]
+mod spill;
 pub(crate) mod store;
 #[cfg(feature = "sqlite")]
 pub(crate) mod sum;
@@ -51,6 +53,7 @@ pub(crate) mod wire;
 pub use audit::{audit, verify_history};
 pub use commit::{commit, Commit};
 #[cfg(feature = "dense")]
+#[doc(hidden)]
 pub use dense::lab as dense_lab;
 #[cfg(feature = "compute")]
 pub(crate) use diff::diff_within;

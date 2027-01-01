@@ -327,6 +327,7 @@ fn an_import_is_what_a_load_of_the_same_rows_gives() {
     let source = pin(b"source");
     let empty = Store::new();
     let loaded = load(&empty, source, (1..=NODES).map(declared)).unwrap();
+    repo.sort_within(0);
     let tip = repo
         .import_dense(MAIN, source, (1..=NODES).map(declared), &[])
         .unwrap();
