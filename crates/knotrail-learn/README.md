@@ -10,7 +10,7 @@ A **learner** is any program that gets better from examples, like one that spots
 
 To see it work before you install anything, [run the experiment in your browser](https://knotrail.org/learn).
 
-This is version 0.1, an experiment, and its calls may change. It works with Knotrail 0.10.3.
+This is version 0.1, an experiment, and its calls may change. It works with Knotrail 0.11.0.
 
 ## Start here
 
