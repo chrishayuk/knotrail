@@ -25,6 +25,8 @@ repository.compact_dense(&store, &[], 1_000_000)?;
 // A new graph, written in this form while its rows arrive.
 repository.sort_within(64 << 20);
 repository.import_dense("main", source, rows, &[])?;
+// Or use by use, if a row can be too long to hold.
+repository.import_dense_pieces("main", source, pieces, &[])?;
 
 // Leave an index out, and have it again.
 repository.drop_index(Derived::Incoming)?;
@@ -65,7 +67,7 @@ Graphs that keep their content in large byte values gain little: 1 to 6 percent 
 
 These are the bytes of segments and packs. The pages of SQLite add 2 to 6 percent to what is written at once.
 
-**Memory of an import.** With `sort_within` at its 64 MiB, the process that wrote the smaller graph took at most 412 MB, and 2.1 GB for the larger one, whose import took 5.6 GB when the uses were sorted in memory. Both figures include reading the source, which has one row with about 20 million uses in the larger graph. A row is given as a whole, and up to 80 bytes for each object of the new pack stay in memory. So this still grows with the graph. One run each, on a busy machine.
+**Memory of an import.** With `sort_within` at its 64 MiB and the graph given use by use, the process that wrote the smaller graph took at most 159 MB, and 408 MB for the larger one. In v0.11.0 that was 412 MB and 2.1 GB. Both figures include reading the source. About 40 bytes for each object of the new pack stay in memory, so this still grows with the graph. `import_dense` needs each row as a whole, and the larger graph has one with about 20 million uses, so give such a graph to `import_dense_pieces`. One run each, on a busy machine.
 
 ## What it costs
 

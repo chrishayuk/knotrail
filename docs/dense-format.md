@@ -1,6 +1,6 @@
 # The dense form of a pack
 
-**An experiment.** Only `Repository::compact_dense`, `import_dense`, `build_index` and large commits to a repository that has such packs write it, with the feature `dense`. The next version can write something else.
+**An experiment.** Only `Repository::compact_dense`, `import_dense`, `import_dense_pieces`, `build_index` and large commits to a repository that has such packs write it, with the feature `dense`. The next version can write something else.
 
 A pack in this form has the same objects as one of the form in [the format of ordered2](ordered2-format.md), under the same digests. Only its bytes on disk are others: several chunks of one map share a block, in which equal things stand together as columns. A reader makes the bytes of each object again as that page describes them, and compares the digest. So nothing in a block has to be believed.
 
