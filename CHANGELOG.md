@@ -9,6 +9,7 @@
 ### Changed
 
 - **`import_dense` and `build_index` hold less in memory.** The upper levels of each map are written along with the lower ones, and the digest of an object is kept once. With a graph of 40 million occurrences and 121 million uses, given use by use, the process took at most 408 MB and not 2.1 GB. Identities are the same, and v0.11.0 reads the new packs. **A pack is not byte for byte the one that v0.11.0 writes from the same rows:** its chunks are in another order, and it was 0.2 percent larger.
+- **`audit` no longer keeps the graph that it reads.** Of a repository with 5.1 million occurrences and 15.3 million uses it took at most 650 MB and not 2.98 GB, in 13 seconds and not 25. In the compact form it was 638 MB and not 2.97 GB, in 23 seconds and not 34. Load the store with `Verify::OnRead` for that.
 
 ### Fixed
 

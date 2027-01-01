@@ -8,7 +8,7 @@ use super::{
     header::Header,
     history::ancestry,
     load,
-    schema::{Map, Roots, START},
+    schema::{Map, Roots},
     store::{Digests, Objects, Stage, Store},
     view::Graph,
 };
@@ -20,22 +20,21 @@ use crate::{Error, Pin};
 /// number of occurrences and uses.
 ///
 /// An index that the repository leaves out has the right root all the same.
+///
+/// What is read from a repository is not kept, so this holds about 24 bytes for each use and
+/// not the graph, if the store was loaded with [`Verify::OnRead`](super::Verify::OnRead).
 pub fn audit(store: &Store<'_>, commit: Pin) -> Result<(u64, u64), Error> {
     let g = Graph::open(store, commit)?;
     let (mut graph, mut sink) = (Assembler::new(), Digests);
-    g.scan(Map::Nodes, &START, |key, value| {
-        graph.node(&mut sink, key, value).map(|()| true)
-    })?;
-    g.scan(Map::Forward, &START, |key, value| {
-        graph.edge(&mut sink, key, value).map(|()| true)
-    })?;
+    g.pass(Map::Nodes, |key, value| graph.node(&mut sink, key, value))?;
+    g.pass(Map::Forward, |key, value| graph.edge(&mut sink, key, value))?;
     if graph.finish(&mut sink)? != *g.roots() {
         return Err(Error::Invalid);
     }
     // Reconstruction proves both index roots. Reading proves their bodies
     // are present, unless one is left out.
     for map in [Map::Reverse, Map::Edges] {
-        match g.scan(map, &START, |_, _| Ok(true)) {
+        match g.pass(map, |_, _| Ok(())) {
             Err(Error::Unindexed) => {}
             read => read?,
         }
