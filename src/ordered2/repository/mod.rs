@@ -196,7 +196,8 @@ fn stranger(file: &Path) -> Failure {
     let what = match read_only::never_was(file) {
         true => {
             "a process was stopped here while it created the file. Create it again with the \
-                program that was at it"
+                program that was at it. If that is refused too, delete the file and its \
+                journal: nothing was ever complete in them"
         }
         false => {
             "a process was stopped here, and it is no repository that this version can \
@@ -234,9 +235,10 @@ fn unused(file: &Path) -> Result<(), Failure> {
             judged => judged,
         };
     }
-    // SQLite would remove either.
+    // SQLite would remove either. After a loss of power the name of a file that was being
+    // created can be lost, and that of its journal not. Nothing is in that one.
     let real = target(file);
-    match read_only::has_log(&real)? || read_only::has_journal(&real)? {
+    match read_only::has_log(&real)? || read_only::has_pages(&real)? {
         true => taken("there is the log or journal of a database with this name"),
         false => Ok(()),
     }

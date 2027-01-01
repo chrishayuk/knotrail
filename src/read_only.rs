@@ -29,6 +29,9 @@ const PAUSE: Duration = Duration::from_millis(50);
 const SURE: usize = 3;
 /// A log that is no longer than its header has nothing in it.
 const LOG_HEADER: u64 = 32;
+/// A journal that is no longer than this has no page of any database in it. Its header
+/// takes at least a sector, and every page comes after that.
+const JOURNAL_HEADER: u64 = 512;
 /// Where a journal says how many pages there were before.
 const JOURNAL_PAGES: Range<usize> = 16..20;
 /// Steps in which file systems keep times: two seconds on FAT and one on some
@@ -210,9 +213,10 @@ pub(crate) fn is_single(file: &Path) -> io::Result<bool> {
     }
     Ok(true)
 }
-/// Whether there is a journal with something in it.
-pub(crate) fn has_journal(file: &Path) -> io::Result<bool> {
-    Ok(Stamp::of(&sibling(file, JOURNAL))?.is_some_and(|journal| journal.len > 0))
+/// Whether there is a journal that can hold a page of a database. The one of a file that
+/// was being created never does.
+pub(crate) fn has_pages(file: &Path) -> io::Result<bool> {
+    Ok(Stamp::of(&sibling(file, JOURNAL))?.is_some_and(|journal| journal.len > JOURNAL_HEADER))
 }
 /// Whether undoing what the journal beside it says leaves nothing. So it is when a
 /// process was stopped while creating.
