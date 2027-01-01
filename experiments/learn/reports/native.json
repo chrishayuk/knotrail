@@ -1,0 +1,176 @@
+{
+  "protocol": 1,
+  "seed": 167,
+  "worlds": [
+    {
+      "id": "LEARN-BENCH-001",
+      "name": "ACQUIRE",
+      "result": {
+        "identified": 4,
+        "observations_per_rule": 2
+      }
+    },
+    {
+      "id": "LEARN-BENCH-002",
+      "name": "REUSE",
+      "result": {
+        "saved": 3,
+        "with_prior": 1,
+        "without": 4
+      }
+    },
+    {
+      "id": "LEARN-BENCH-003",
+      "name": "PROMOTE",
+      "result": [
+        {
+          "executes": true,
+          "new_hit": 1,
+          "promoted": true
+        },
+        {
+          "executes": true,
+          "new_hit": 0,
+          "promoted": false
+        },
+        {
+          "executes": false,
+          "new_hit": 1,
+          "promoted": true
+        },
+        {
+          "executes": false,
+          "new_hit": 0,
+          "promoted": false
+        }
+      ]
+    },
+    {
+      "id": "LEARN-BENCH-004",
+      "name": "INHERIT",
+      "result": {
+        "budget": 1,
+        "repeated": true,
+        "restored": true,
+        "withheld_minus_control": {
+          "both_absent": 0,
+          "degraded": 1,
+          "equal": 1,
+          "gained_coverage": 0,
+          "gross_gain": 0,
+          "gross_loss": 1,
+          "improved": 0,
+          "lost_coverage": 0,
+          "net": -1,
+          "scored_pairs": 2
+        }
+      }
+    },
+    {
+      "id": "LEARN-BENCH-005",
+      "name": "INTERFERE",
+      "result": {
+        "both_absent": 0,
+        "degraded": 5,
+        "equal": 0,
+        "gained_coverage": 0,
+        "gross_gain": 11,
+        "gross_loss": 5,
+        "improved": 11,
+        "lost_coverage": 0,
+        "net": 6,
+        "scored_pairs": 16
+      }
+    },
+    {
+      "id": "LEARN-BENCH-006",
+      "name": "RETAIN",
+      "result": {
+        "both_absent": 0,
+        "degraded": 0,
+        "equal": 5,
+        "gained_coverage": 0,
+        "gross_gain": 11,
+        "gross_loss": 0,
+        "improved": 11,
+        "lost_coverage": 0,
+        "net": 11,
+        "scored_pairs": 16
+      }
+    },
+    {
+      "id": "LEARN-BENCH-007",
+      "name": "RECONSIDER",
+      "result": {
+        "recovered": 1,
+        "retry": [
+          3,
+          0
+        ],
+        "stale_minus_fresh": -1
+      }
+    },
+    {
+      "id": "LEARN-BENCH-008",
+      "name": "IDENTITY",
+      "result": {
+        "affected": 1523,
+        "change_one": [
+          12,
+          7
+        ],
+        "equal_start": [
+          7,
+          7
+        ]
+      }
+    },
+    {
+      "id": "LEARN-BENCH-009",
+      "name": "REFERENCE",
+      "result": {
+        "change_again": [
+          7,
+          7
+        ],
+        "redirected": [
+          7,
+          7
+        ],
+        "rewired_uses": 10
+      }
+    },
+    {
+      "id": "LEARN-BENCH-010",
+      "name": "PRESERVE",
+      "result": {
+        "by_source_errors": 0,
+        "counts": 4,
+        "futures": 400,
+        "reports": 18,
+        "total_only_errors": 77
+      }
+    },
+    {
+      "id": "LEARN-BENCH-011",
+      "name": "REPLAY",
+      "result": {
+        "alternative": "301ff145b6d208c0f9774f0e710bf35ae83ae0de25deeae1486d0861e03ce0f4",
+        "continued": "a817960f5be283ab5c5620371790f6ec73d01ad589f1a7a5d0752d9246249307",
+        "repeat_exact": true,
+        "start": "7d5f071968606bca416ca969d55ee49b2c919737820b79898126a606bc04eb00"
+      }
+    },
+    {
+      "id": "LEARN-BENCH-012",
+      "name": "TRANSFER",
+      "result": {
+        "edges": 16384,
+        "max_path": 17,
+        "trained_rules": 4,
+        "unseen_nodes": 4096,
+        "verified_states": 5
+      }
+    }
+  ]
+}
