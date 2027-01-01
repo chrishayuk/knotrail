@@ -155,7 +155,7 @@ dependencies = [
 
 [[package]]
 name = "knotrail"
-version = "0.10.3"
+version = "0.11.0"
 dependencies = [
  "rusqlite",
  "sha2",
@@ -163,9 +163,9 @@ dependencies = [
 
 [[package]]
 name = "knotrail-cli"
-version = "0.10.3"
+version = "0.11.0"
 dependencies = [
- "knotrail 0.10.3",
+ "knotrail 0.11.0",
  "rusqlite",
  "serde",
  "serde_json",
@@ -175,8 +175,8 @@ dependencies = [
 name = "knotrail-convert"
 version = "0.0.0"
 dependencies = [
+ "knotrail 0.11.0",
  "knotrail 0.8.0",
- "knotrail 0.10.3",
  "knotrail-cli",
  "rusqlite",
  "serde_json",

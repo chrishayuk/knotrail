@@ -1,0 +1,77 @@
+# Keep a graph in fewer bytes
+
+**An experiment, behind the cargo feature `dense`.** Without it nothing changes, and no repository has this form unless you ask for it. The form on disk can change in the next version.
+
+A graph of many small declarations says the same things again and again: the same labels, the same weight, identities that lie close together. The compact form keeps such things once. It is still a graph: every occurrence, use and property can be read and changed by itself, and **every commit, chunk and state has the identity that it had.**
+
+```toml
+knotrail = { version = "0.11", features = ["dense"] }
+```
+
+## Before you begin
+
+- **Make a backup first, and keep it** until the form is no experiment any more.
+- **A program without the feature cannot open the repository afterwards.** That goes for v0.10 and before, for the Workbench and for the command line tool as it is installed by default. Each refuses it by the name of the feature and changes nothing. `cargo install --locked knotrail-cli --features dense` gives a tool that can.
+- **The way back is `Repository::compact`.** It writes the usual form with the same identities, as long as nothing is damaged. With an index left out, build that first.
+
+## The calls
+
+```rust,ignore
+// A repository that is there already. The branches stay, and so do all commits they reach.
+let store = repository.load(Verify::Now)?;
+repository.compact_dense(&store, &[], 1_000_000)?;
+
+// A new graph, written in this form while its rows arrive.
+repository.sort_within(64 << 20);
+repository.import_dense("main", source, rows, &[])?;
+
+// Leave an index out, and have it again.
+repository.drop_index(Derived::Incoming)?;
+repository.build_index(Derived::Incoming, 1_000_000)?;
+
+// What is lost, if something is.
+repository.damaged_blocks()?;
+```
+
+`unreferenced` lists the packs that a compaction replaced. Remove them once no process has the old ones open.
+
+**Later commits** are published as always. They are kept as what differs from older chunks, and the next `compact_dense` takes them up.
+
+**Two indexes can be left out.** `Derived::Incoming` says who uses an occurrence, and `Derived::Owners` which row has a use. Both follow from the rows. Without them you can read occurrences and rows, visit everything, publish occurrences and check a history. What needs them is refused as `Error::Unindexed`: who uses what, a use by its identity, and every edit of uses. They are never built without being asked for. `import_dense` leaves both out.
+
+## What it takes
+
+One graph with about 40 million occurrences and 121 million uses, and one of an eighth of that. They belong to a program that uses the engine.
+
+| | Smaller | Larger |
+|---|---:|---:|
+| Usual form, one pack | 1,964 MB | 15.4 GB |
+| Compact, with both indexes | 688 MB | 5.36 GB |
+| Compact, without them | 240 MB | 1.92 GB |
+
+Graphs that keep their content in large byte values gain little: 1 to 6 percent for two others.
+
+**A change,** in bytes for each change, in the smaller graph with both indexes. The changes are scattered over the whole graph:
+
+| Changed | In a commit | v0.10 | At once | After the next compaction |
+|---|---:|---:|---:|---:|
+| The weight of a use | 1 | 13,748 | 845 | 425 |
+| | 100 | 8,627 | 262 | 119 |
+| | 1,000 | 6,708 | 190 | 126 |
+| The target of a use | 1 | 36,999 | 1,898 | 1,150 |
+| | 100 | 22,079 | 847 | 560 |
+| | 1,000 | 15,069 | 608 | 469 |
+
+These are the bytes of segments and packs. The pages of SQLite add 2 to 7 percent to what is written at once.
+
+**Memory of an import.** @@IMPORT@@
+
+## What it costs
+
+- **Reading takes more work** than in the usual form, because chunks are put together again. Every object is compared with its digest then, whatever the setting of `Verify`.
+- **Damage takes more with it.** One damaged byte can take a block, which is about five chunks in such a graph, and up to 64 later versions of each. Between two compactions there is no such limit. Damage is always noticed before anything of it is used, and `damaged_blocks` names what is lost. [The format](dense-format.md#damage) has the details. Nothing repairs a pack, so keep backups.
+- **An index that was left out takes time to build,** since every use has to be read and sorted.
+- **Compacting still loads what it compacts.** Only an import is written while it arrives.
+- **Windows is [not supported](ordered2.md#on-windows),** as for every repository.
+
+The bytes are described in [the dense form of a pack](dense-format.md). [A reader in Python](../scripts/dense_reader.py) was written from that page and is compared with the engine in every check.

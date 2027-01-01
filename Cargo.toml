@@ -1,6 +1,6 @@
 [package]
 name = "knotrail"
-version = "0.10.3"
+version = "0.11.0"
 edition = "2021"
 rust-version = "1.88"
 repository = "https://github.com/chrishayuk/knotrail"
@@ -21,7 +21,7 @@ query = ["ordered2"]
 sqlite = ["ordered2", "dep:rusqlite"]
 # Versioned graphs. The API can change before 1.0, and the format on disk is experimental.
 ordered2 = ["digest"]
-# An experiment: packs in fewer bytes. Only `Repository::compact_dense` writes them.
+# An experiment: stored graphs in fewer bytes, see docs/compact-storage.md. Off unless asked for.
 dense = ["sqlite"]
 # Incremental execution over ordered2 graphs. The API can change before 1.0.
 compute = ["ordered2"]

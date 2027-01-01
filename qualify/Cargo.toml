@@ -1,6 +1,6 @@
 [package]
 name = "knotrail-qualify"
-version = "0.10.3"
+version = "0.11.0"
 edition = "2021"
 rust-version = "1.88"
 license = "Apache-2.0"
@@ -9,4 +9,4 @@ repository = "https://github.com/chrishayuk/knotrail"
 publish = false
 
 [dependencies]
-knotrail = { path = "..", version = "=0.10.3", features = ["compute", "sqlite"] }
+knotrail = { path = "..", version = "=0.11.0", features = ["compute", "sqlite"] }
