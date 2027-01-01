@@ -181,13 +181,13 @@ A `kind` of 0 is an object as it is, and 64 is [a list of edits](#lists-of-edits
 
 The writer here makes each object again from what the repository has before it writes it in this form. If the base has the depth 8 already, it takes the whole chunk at the end of that chain instead, as long as the change has less than a quarter of the bytes of the chunk. When segments are joined, of an object that several have the one with the least depth stays.
 
-`drop_index` takes the chunks of that map out of these segments. A compaction writes every chunk into other packs. It writes one pack of this form if lists of edits save at least 4 KiB in it, and that pack has nothing but such lists. Otherwise it removes the row.
+`drop_index` takes the chunks of that map out of these segments. A compaction writes every chunk into other packs. It writes one pack of this form if lists of edits save at least 4 KiB in it, and that pack has nothing but such lists. Then the rows `changes` and `lists` stay. Otherwise it removes both.
 
 ### Lists of edits
 
-A commit names the list of its edits, which has every new record in full. The graph of that commit has nearly all of these records too. A body of the kind 64 is such a list without them. While there is one, `knotrail_feature` also has the row `lists`, version 1, need `read`. Without the row it is refused.
+A commit names the list of its edits, which has every new record in full. The graph of that commit has nearly all of these records too. A body of the kind 64 is such a list without them. While there is one, `knotrail_feature` has the row `lists`, version 1, need `read`, beside the row `changes`. Without either it is refused. The row `lists` without such a list is allowed.
 
-The body begins with the first 16 bytes of the digest of a **state**. Its graph is the one that the list asks for records, by the roots of `N` and `F`. The state and the chunks lie anywhere in the repository. Then follow a var with the number of edits, and the steps to the end of the body. Each group of steps begins with a var: `10 * n + kind`, with `n` at least 1. What is below follows `n` times, and gives one edit each time. All groups together give exactly as many edits as the first var says.
+The body begins with the first 16 bytes of the digest of a **state**. Its graph is the one that the list asks for records, by the roots of `N` and `F`. The state and the chunks lie anywhere in the repository. If nothing there begins like this, or it is no state, the list is lost. Then follow a var with the number of edits, and the steps to the end of the body. Each group of steps begins with a var: `10 * n + kind`, with `n` at least 1. What is below follows `n` times, and gives one edit each time. All groups together give exactly as many edits as the first var says. That can be 0, and then there is no group.
 
 | Kind | For each of the `n` | The edit |
 |---|---|---|
@@ -196,18 +196,19 @@ The body begins with the first 16 bytes of the digest of a **state**. Its graph 
 | 2 | `id` of the owner, a var with the slot, a record | Insert a use |
 | 3 | a record | Replace a use |
 | 4 | `use` | Remove a use |
-| 5 | `id` of the owner, a var `m`, then `m` records | Set a row |
+| 5 | `id` of the owner, a var `m`, which can be 0, then `m` records | Set a row |
 | 6 | `id` | As 0. The record is the one of this occurrence in the graph |
 | 7 | `id` of the owner, a var with the slot, a var | As 2. The record is the one that the graph has for this owner, at the slot of the edit plus the folded distance in the last var |
 | 8 | `id` of the owner, a var with a slot | As 3. The record is the one that the graph has there |
 | 9 | `id` of the owner, a var `m`, at least 1 | As 5. The records are those that the graph has for this owner at the slots from 0 to `m - 1` |
 
 - **`id`** is a var with the folded distance from the `id` before it, whatever its kind. **`use`** is the same with the `use` before it. Before the first one each is 0. Both wrap around at 64 bits.
-- **A record** is a var with its length, then its bytes. They are the declaration as in the list of edits, and the value of an entry of `N` or `F`.
+- **A record** is a var with its length, then its bytes. They are the declaration as in the list of edits, and the value of an entry of `N` or `F`. Whether one is allowed is judged when the list is used, as for any other.
+- **Only the chunks on the way to a record that is asked for are needed.** Whether others are there does not matter.
 - The kinds 0 to 5 are the numbers of the edits in [the format of ordered2](ordered2-format.md), whose bytes are made of all this.
 - **A list that asks for a record which the graph does not have is refused. So is one that asks for the same record twice.** So no list is longer than the graph and its own bytes together allow.
 
-The digest of the list that is made decides, as for every object. The writer here makes each list again and compares it with the one of the commit before it writes this form, and takes it only if it has less than three quarters of the bytes. Otherwise the list is an object as it is.
+The digest of the list that is made decides, as for every object. The writer here makes each list again and compares it with the one of the commit before it writes this form, and takes it only if it has less than three quarters of the bytes. Otherwise the list is an object as it is. [A check in Python](../scripts/check-lists.py) tries every single changed bit and every cut of some lists.
 
 ## Damage
 

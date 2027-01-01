@@ -268,6 +268,10 @@ impl World {
                 (0..=1, ..) => {
                     let id = 1 + r.below(2 * IDS as usize) as Id;
                     let value = r.below(5) as i64 - 2;
+                    if r.below(4) == 0 {
+                        // Only the second one is in the graph.
+                        edits.push(put(id, value + 9));
+                    }
                     state.nodes.insert(id, value);
                     edits.push(put(id, value));
                 }
@@ -597,6 +601,7 @@ impl World {
             "count",
             "meta",
             "feature",
+            "feature gone",
             "branch renamed",
             "branch gone",
             "note gone",
@@ -675,6 +680,8 @@ fn damage(how: &str, dir: &Path, r: &mut Random) {
             "INSERT INTO knotrail_feature VALUES
              ('later',1,CASE ?1%4 WHEN 0 THEN 'read' WHEN 1 THEN 'write' WHEN 2 THEN 'none' ELSE 'other' END)"
         }
+        // Without such a list in it this does no harm.
+        "feature gone" => "DELETE FROM knotrail_feature WHERE name='lists' AND ?1",
         "branch renamed" => "UPDATE knotrail_head SET branch=branch || ?1 WHERE branch='main'",
         "branch gone" => "DELETE FROM knotrail_head WHERE branch='main' AND ?1",
         "note gone" => {

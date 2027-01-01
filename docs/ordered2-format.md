@@ -275,7 +275,7 @@ In four damaged files in which a page of parts was there twice, `load` with `Ver
 
 ### Features
 
-`knotrail_feature` names what a reader or writer has to understand. This version writes `sessions`, version 1, need `write`, once a session is saved. With the experimental feature `dense` it can write `dense`, `changes`, `no-incoming` and `no-owners`, each version 1, need `read`, see [the dense form of a pack](dense-format.md).
+`knotrail_feature` names what a reader or writer has to understand. This version writes `sessions`, version 1, need `write`, once a session is saved. With the experimental feature `dense` it can write `dense`, `changes`, `lists`, `no-incoming` and `no-owners`, each version 1, need `read`, see [the dense form of a pack](dense-format.md).
 
 | Column | Type | Content |
 |---|---|---|
@@ -429,6 +429,6 @@ python3 scripts/ordered2_reader.py tests/data/ordered2-history.seg \
 
 [A second script](../scripts/check-ordered2.py) damages the segment in more than 7,000 ways and makes 344 further histories, most of them with one rule broken and every digest right. **The Rust code and the Python reader give the same verdict on each of the 344.** They also agree on 6,000 more, each with a flipped bit in one object and every digest above it corrected.
 
-[A third script](../scripts/check-repositories.py) reads whole repositories. [Random histories](../tests/storage_histories.rs) write them, packs and logs included, together with what the Rust code read. Copies have a changed, cut or missing pack, a changed part, a missing segment, a changed head, a wrong number of commits, another format or state, or an unknown feature. Of 336 repositories both readers refused the same 263. On the others they agreed on every state, 1,088 in all.
+[A third script](../scripts/check-repositories.py) reads whole repositories. [Random histories](../tests/storage_histories.rs) write them, packs and logs included, together with what the Rust code read. Copies have a changed, cut or missing pack, a changed part, a missing segment, a changed head, a wrong number of commits, another format or state, or an unknown feature. Of 600 repositories both readers refused the same 365. On the others they agreed on every state, 4,005 in all.
 
 These forgeries found three faults in the Rust code. It accepted a parent named twice and a row for occurrence zero. And replaying edits on a map whose link gave a higher last key than its chunk had never ended. A review then found that a few chunks which name each other many times could keep a reader busy practically forever. All of these are refused now.

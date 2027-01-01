@@ -9,9 +9,10 @@ import struct
 from collections import namedtuple
 
 from ordered2_reader import (
-    BOOL, CHILD_VALUE, CHUNK, EDGES, FLOAT, INT, KEY_WORDS, MAP_LETTERS, MAX_CHUNK_ENTRIES,
-    NODES, OBJECT_MAGIC, PIN_SIZE, RESOURCE, REVERSE, ROWS, U8, U32, U64, U64_MAX, Cursor, Refused, digest,
-    decode_chunk, encode_chunk, require,
+    BOOL, CHILD_VALUE, CHUNK, DECLARE, EDGES, EDITS, FLOAT, INSERT_USE, INT, KEY_WORDS, MAP_LETTERS,
+    MAX_CHUNK_ENTRIES, NO_DETAIL, NODES, OBJECT_MAGIC, PIN_SIZE, REMOVE_NODE, REMOVE_USE, REPLACE_USE,
+    RESOURCE, REVERSE, ROWS, SET_ROW, STATE, U8, U32, U64, U64_MAX, Cursor, Refused, digest,
+    decode_chunk, encode_chunk, fetch, require,
 )
 
 DENSE_MAGIC = b"KTSEG004"
@@ -31,6 +32,12 @@ NAME_SIZE = 16
 MAX_STEP_VALUES = 128 * (72 << 10)
 CHUNK_START = OBJECT_MAGIC + CHUNK.encode()
 MAP_SHIFT = 4
+# The kind of a body that is a list of edits. Its steps have the numbers of the edits
+# from 0 to 5, and then those of edits whose records are in a graph.
+LIST = 64
+DECLARE_KNOWN, INSERT_KNOWN, REPLACE_KNOWN, SET_KNOWN_ROW = range(SET_ROW + 1, SET_ROW + 5)
+LIST_KINDS = range(SET_KNOWN_ROW + 1)
+LIST_START = OBJECT_MAGIC + EDITS.encode() + NO_DETAIL
 MAX_OBJECTS_IN_BLOCK = 4_096
 MAX_CHUNKS_IN_BLOCK = 256
 MAX_ENTRIES_IN_BLOCK = 256
@@ -288,9 +295,12 @@ def check_changed(data, expected_pin):
 
 def resolve(segments, objects):
     """Add all objects of segments with changes to those of the whole repository."""
-    waiting = [[] for _ in range(MAX_DEPTH + 1)]
+    waiting, lists = [[] for _ in range(MAX_DEPTH + 1)], []
     for digests, bodies in segments:
         for pin, (kind, body) in zip(digests, bodies):
+            if kind == LIST:
+                lists.append((pin, body))
+                continue
             depth, place = kind % (1 << MAP_SHIFT), kind >> MAP_SHIFT
             require(depth <= MAX_DEPTH and place < len(MAP_LETTERS), "unknown kind of object")
             require(depth or not place, "unknown kind of object")
@@ -310,6 +320,106 @@ def resolve(segments, objects):
             require(digest(made[pin]) == pin, "wrong object digest")
         objects.update(made)
         names.update((pin[:NAME_SIZE], pin) for pin in made)
+    # No change rests on a list, but a list can ask any chunk that a change gave.
+    for pin, body in lists:
+        made = make_list(body, names, objects)
+        require(digest(made) == pin, "wrong object digest")
+        objects[pin] = made
+
+
+# ---- Lists of edits ----
+
+class Known:
+    """The records of a graph. Each can be asked for once."""
+
+    def __init__(self, objects, state):
+        self.objects, self.asked = objects, set()
+        self.roots = dict(zip(MAP_LETTERS, fetch(objects, state, STATE)))
+
+    def record(self, letter, *key):
+        """Read only the chunks that lead to this key, since others may be lost."""
+        require((letter, key) not in self.asked, "record that is asked for twice")
+        self.asked.add((letter, key))
+        pin, level = self.roots[letter], None
+        while level != 0:
+            chunk = fetch(self.objects, pin, CHUNK)
+            require(chunk.letter == letter, "chunk belongs to another map")
+            require(level in (None, chunk.level + 1), "chunk has the wrong level")
+            level = chunk.level
+            last, value = next((each for each in chunk.entries if each[0] >= key), (None, None))
+            require(last is not None, "record that the graph does not have")
+            pin = value[:PIN_SIZE]
+        require(last == key, "record that the graph does not have")
+        return value
+
+
+class ListSteps(Fields):
+    """Reads the steps of a list. An id and a use are distances from those before."""
+
+    last_id = last_use = 0
+
+    def id(self):
+        self.last_id = wrap(self.last_id + unfold(self.var()))
+        return self.last_id
+
+    def use(self):
+        self.last_use = wrap(self.last_use + unfold(self.var()))
+        return self.last_use
+
+    def record(self):
+        return self.take(self.var())
+
+
+def make_list(body, names, objects):
+    """The bytes of the list of edits that such a body stands for."""
+    steps = ListSteps(body)
+    state = names.get(steps.take(NAME_SIZE))
+    require(state is not None, "state that is not there")
+    known, count = Known(objects, state), steps.var()
+    left, edits = count, []
+    while not steps.at_end():
+        number, kind = divmod(steps.var(), len(LIST_KINDS))
+        require(1 <= number <= left, "wrong number of edits")
+        left -= number
+        edits += [make_edit(steps, kind, known) for _ in range(number)]
+    require(left == 0, "fewer edits than the list says")
+    return LIST_START + u64(count) + b"".join(edits)
+
+
+def make_edit(steps, kind, known):
+    """The bytes of the next edit, as docs/ordered2-format.md has them."""
+    if kind == REPLACE_USE:
+        return edit(REPLACE_USE, [], [steps.record()])
+    if kind == REMOVE_USE:
+        return edit(REMOVE_USE, [steps.use()])
+    subject = steps.id()
+    if kind == DECLARE:
+        return edit(DECLARE, [subject], [steps.record()])
+    if kind == REMOVE_NODE:
+        return edit(REMOVE_NODE, [subject])
+    if kind == DECLARE_KNOWN:
+        return edit(DECLARE, [subject], [known.record(NODES, subject)])
+    number = steps.var()  # a slot, or how many uses a row has
+    if kind == INSERT_USE:
+        return edit(INSERT_USE, [subject, number], [steps.record()])
+    if kind == SET_ROW:
+        return edit(SET_ROW, [subject, number], [steps.record() for _ in range(number)])
+    if kind == INSERT_KNOWN:
+        slot = wrap(number + unfold(steps.var()))
+        return edit(INSERT_USE, [subject, number], [known.record(ROWS, subject, slot)])
+    if kind == REPLACE_KNOWN:
+        return edit(REPLACE_USE, [], [known.record(ROWS, subject, number)])
+    require(number >= 1, "known row without uses")
+    uses = [known.record(ROWS, subject, slot) for slot in range(number)]
+    return edit(SET_ROW, [subject, number], uses)
+
+
+def edit(kind, numbers, records=()):
+    blobs = [u64(len(raw)) + raw for raw in records]
+    return b"".join([bytes([kind]), *map(u64, numbers), *blobs])
+
+
+# ---- Chunks ----
 
 
 def read_chunks(cursor, count, digests):
