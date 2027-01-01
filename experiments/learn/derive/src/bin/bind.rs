@@ -1,4 +1,4 @@
-//! Variable-length observation bindings. Research only. One cold transaction per request.
+// Variable-length observation bindings. Research only. One cold transaction per request.
 use knotrail::{ordered2::*, Id, Pin};
 use knotrail_learn::replay::reopen;
 use serde::{Deserialize, Serialize};
