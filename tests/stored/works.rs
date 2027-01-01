@@ -210,7 +210,21 @@ impl History {
     fn step(&self, step: Step, repo: &mut Option<Repository>, dir: &Path) -> Result<(), Failure> {
         let file = &dir.join("graph");
         if step == Step::Create {
-            *repo = Some(Repository::create(file, self.durability)?);
+            let create = || Repository::create(file, self.durability);
+            *repo = Some(match create() {
+                // Nobody can tell whose it is without its beginning. Do what the refusal says.
+                Err(Failure::Io(e)) if e.kind() == io::ErrorKind::Interrupted => {
+                    assert!(
+                        e.to_string().contains("delete the file and its journal"),
+                        "{e}"
+                    );
+                    for name in ["graph", "graph-journal"] {
+                        fs::remove_file(dir.join(name))?;
+                    }
+                    create()?
+                }
+                created => created?,
+            });
             return Ok(());
         }
         if step == Step::Reopen || repo.is_none() {
@@ -295,6 +309,10 @@ impl History {
     fn see(&self, dir: &Path) -> Result<Option<Seen>, Failure> {
         let repo = match quick(&dir.join("graph")) {
             Err(Failure::Io(e)) if self.is_new() && is_absent(&e) => return Ok(None),
+            // Made in part. The advice is to create it again, and going on does that.
+            Err(Failure::Io(e)) if self.is_new() && e.kind() == io::ErrorKind::Interrupted => {
+                return Ok(None);
+            }
             repo => repo?,
         };
         let copy = backup_in(dir);
@@ -500,6 +518,8 @@ impl Saving {
             // As a stopped process leaves it, with everything still in the log.
             work.files = live.copy("power");
         } else {
+            // Closed, so it has no log, and the first save has to make one.
+            drop(repo);
             work.files = live.copy("power");
         }
         work

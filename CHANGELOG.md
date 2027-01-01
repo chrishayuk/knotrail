@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **A repository can be created again after a loss of power that left only the journal of its file.** `create` refused that name until somebody removed the journal, although no page was in it. A journal that holds a page is still refused. If the file itself is left without its beginning, nobody can tell whose it is. It stays refused, and the message now says that the file and its journal can be deleted. Nothing that was acknowledged was ever lost by this.
+
 ## [v0.11.0](https://github.com/chrishayuk/knotrail/releases/tag/v0.11.0) — 2027-01-01
 
 **Stored graphs in fewer bytes, as an experiment that is off unless you ask for it, and less work for first commits and long rows.** Without the feature `dense` the files are those of v0.10, in both directions, and no identity changes.

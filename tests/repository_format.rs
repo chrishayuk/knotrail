@@ -262,6 +262,82 @@ fn a_check_and_a_recovery_refuse_an_older_file_as_opening_does() {
         assert!(content(&scratch.0) == before);
     }
 }
+/// What a stopped process leaves while it creates a repository, with its first page
+/// written and not yet committed.
+fn begun(number: &str) -> [Vec<u8>; 2] {
+    let live = Scratch::new("left-begun-live");
+    let db = Connection::open(live.file()).unwrap();
+    db.execute_batch(&format!(
+        "PRAGMA cache_size=1; BEGIN IMMEDIATE; PRAGMA application_id={number}; CREATE TABLE more(x);"
+    ))
+    .unwrap();
+    db.execute_batch("INSERT INTO more VALUES(zeroblob(500000))")
+        .unwrap();
+    ["graph", "graph-journal"].map(|name| fs::read(live.0.join(name)).unwrap())
+}
+/// A loss of power while creating can keep the name of the journal and lose that of the
+/// file. Nothing is in that journal, so the repository can be created again. It can also
+/// keep the file without its beginning. Then nobody can tell whose it is, so it stays, and
+/// the refusal says what to do.
+#[test]
+fn creating_goes_on_after_a_loss_of_power() {
+    let [_, journal] = begun("7");
+    let header = &journal[..512];
+    assert_eq!(header[16..20], [0; 4], "there were no pages before");
+    for header in [header, &[0; 512], &header[..100]] {
+        let scratch = Scratch::new("begun-nameless");
+        fs::write(scratch.0.join("graph-journal"), header).unwrap();
+        drop(Repository::create(&scratch.file(), Durability::System).unwrap());
+        complete(&scratch.file());
+        assert!(!scratch.0.join("graph-journal").exists());
+    }
+    for kept in [0, 512, 4096] {
+        let scratch = Scratch::new("begun-torn");
+        let mut file = vec![0; 8192];
+        file[4096 - kept..4096].fill(if kept == 4096 { 0 } else { 9 });
+        fs::write(scratch.file(), &file).unwrap();
+        fs::write(scratch.0.join("graph-journal"), header).unwrap();
+        let (kind, _) = refused(&scratch.file());
+        assert_eq!(kind, io::ErrorKind::Interrupted);
+        let (kind, what) = refusal(Repository::create(&scratch.file(), Durability::System));
+        assert_eq!(kind, io::ErrorKind::Interrupted);
+        assert!(what.contains("delete the file and its journal"), "{what}");
+        for name in ["graph", "graph-journal"] {
+            fs::remove_file(scratch.0.join(name)).unwrap();
+        }
+        drop(Repository::create(&scratch.file(), Durability::System).unwrap());
+        complete(&scratch.file());
+    }
+}
+/// Any page in a journal can be the only copy of it, and a file that begins like one of
+/// another program is not taken.
+#[test]
+fn creating_takes_no_journal_that_holds_a_page_and_no_file_of_others() {
+    let [other, journal] = begun("7");
+    let live = Scratch::new("left-page-live");
+    let db = Connection::open(live.file()).unwrap();
+    db.execute_batch("CREATE TABLE more(x); BEGIN IMMEDIATE; INSERT INTO more VALUES(1);")
+        .unwrap();
+    db.execute_batch("PRAGMA cache_size=1; INSERT INTO more VALUES(zeroblob(500000));")
+        .unwrap();
+    let pages = fs::read(live.0.join("graph-journal")).unwrap();
+    assert!(pages.len() > 512 && pages[16..20] != [0; 4]);
+    for files in [(None, &pages), (Some(&other), &journal)] {
+        let scratch = Scratch::new("left-page");
+        if let Some(file) = files.0 {
+            fs::write(scratch.file(), file).unwrap();
+        }
+        fs::write(scratch.0.join("graph-journal"), files.1).unwrap();
+        untouched(&scratch.file(), None);
+    }
+    // Zeros where a file should begin are no reason to take it if the journal has pages.
+    let scratch = Scratch::new("left-page-torn");
+    fs::write(scratch.file(), [0; 8192]).unwrap();
+    fs::write(scratch.0.join("graph-journal"), &pages).unwrap();
+    let before = content(&scratch.0);
+    assert!(Repository::create(&scratch.file(), Durability::System).is_err());
+    assert!(content(&scratch.0) == before);
+}
 /// SQLite removes the log of a database that is empty or not there.
 #[test]
 fn a_log_whose_database_is_lost_stays() {
