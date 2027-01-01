@@ -382,7 +382,8 @@ impl Repository {
     /// no experiment any more.
     ///
     /// The first pack that this returns has the graphs, and each index has one of its own. An
-    /// index that is left out stays so, see [`Self::drop_index`].
+    /// index that is left out stays so, see [`Self::drop_index`]. The last pack can have the
+    /// lists of edits of the commits, so their number says nothing about the indexes.
     ///
     /// Everything has the identity that it had. Later commits are kept as what differs from
     /// older chunks, and this takes them up when it is called again.

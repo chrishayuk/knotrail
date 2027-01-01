@@ -563,7 +563,9 @@ impl Repository {
     /// Like [`Repository::publish`], with the segment written straight to a pack
     /// file. Use it for a first import, or whenever a segment is many
     /// megabytes, which SQLite would write twice. A repository with dense packs gets
-    /// another one, so its name is not the pin of the segment.
+    /// another one, so its name is not the pin of the segment. There the changes of a commit
+    /// that has a parent are tried while this holds the write lock. Others who want to write
+    /// wait for it, and are refused as busy after five seconds.
     pub fn publish_packed(
         &mut self,
         branch: &str,

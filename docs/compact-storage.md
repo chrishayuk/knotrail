@@ -38,7 +38,7 @@ repository.damaged_blocks()?;
 
 `unreferenced` lists the packs that a compaction replaced. Remove them once no process has the old ones open.
 
-**Later commits** are published as always. They are kept as what differs from older chunks, and the next `compact_dense` takes them up. Their lists of edits leave out every record that the graph has, before and after a compaction. **v0.11.0 cannot open a repository with such a list.** It names the feature `lists` and changes nothing.
+**Later commits** are published as always. They are kept as what differs from older chunks, and the next `compact_dense` takes them up. Their lists of edits leave out records that the graph has, before and after a compaction, if that makes a list shorter by a quarter at least. **v0.11.0 cannot open a repository with such a list.** It names the feature `lists` and changes nothing.
 
 **Two indexes can be left out.** `Derived::Incoming` says who uses an occurrence, and `Derived::Owners` which row has a use. Both follow from the rows. Without them you can read occurrences and rows, visit everything, publish occurrences and check a history. What needs them is refused as `Error::Unindexed`: who uses what, a use by its identity, and every edit of uses. They are never built without being asked for. `import_dense` leaves both out.
 
@@ -75,7 +75,8 @@ These are the bytes of segments and packs. The pages of SQLite add 2 to 6 percen
 - **Damage takes more with it.** One damaged byte can take a block, which is about five chunks in such a graph, and up to 64 later versions of each. Between two compactions there is no such limit. Damage is always noticed before anything of it is used, and `damaged_blocks` names what is lost. With a chunk, the edits of the commit that made it can be lost too, since their list no longer has the records itself. [The format](dense-format.md#damage) has the details. A damaged pack can also stop later commits, which are refused then. Nothing repairs a pack, so keep backups.
 - **An index that was left out takes time to build,** since every use has to be read and sorted. An import has sorted them already: with 15 million uses both indexes took 2.5 seconds more there, and 15 afterwards. So name them in `import_dense_pieces` if the graph is to be edited.
 - **Changing a graph can take more memory** than in the usual form, and so can `Verify::Now`, because chunks that were put together again stay in memory. In one program that added to a graph of about 5 million occurrences it was 7.8 GB and not 6.4.
-- **Compacting still loads what it compacts.** Only an import is written while it arrives.
+- **Compacting still loads what it compacts.** Only an import is written while it arrives. It also makes the list of edits of every commit again. With 400 commits of 50 edits each that took 6.8 seconds and not 2.4.
+- **A commit of more than 16 MiB holds up other writers.** Every change is tried while the repository is locked for writing, which took about 3 seconds for 1.8 million changed records. Whoever wants to write meanwhile waits, and is refused as busy after five seconds. Reading goes on.
 - **Windows is [not supported](ordered2.md#on-windows),** as for every repository.
 
 The bytes are described in [the dense form of a pack](dense-format.md). [A reader in Python](../scripts/dense_reader.py) was written from that page and is compared with the engine in every check.
