@@ -72,6 +72,10 @@ pub enum Step {
     /// Into the dense form.
     #[cfg(feature = "dense")]
     CompactDense,
+    /// A commit made from what the repository has. Only such a one can be written as
+    /// changes of older chunks, and only in a dense repository.
+    #[cfg(feature = "dense")]
+    Later,
     Backup,
     /// Delete the packs that a compaction replaced, as its caller may.
     Sweep,
@@ -146,6 +150,19 @@ impl History {
         let levels = |n: usize| self.states[n].as_ref().map(|seen| seen.levels.clone());
         levels(0) == Some(vec![0; 15]) && levels(1) == Some(vec![1])
     }
+    /// Whether the backup that this work makes has chunks that are written as changes.
+    #[cfg(feature = "dense")]
+    pub fn has_changes(&self) -> bool {
+        let live = self.files.copy("power");
+        let mut repo = None;
+        for step in &self.steps {
+            self.step(*step, &mut repo, &live.0).unwrap();
+        }
+        let db = Connection::open(backup_in(&live.0)).unwrap();
+        let sql = "SELECT EXISTS(SELECT 1 FROM knotrail_part
+            WHERE substr(data,1,8)=CAST('KTSEG005' AS BLOB))";
+        db.query_row(sql, [], |r| r.get(0)).unwrap()
+    }
     fn is_new(&self) -> bool {
         self.steps[0] == Step::Create
     }
@@ -205,6 +222,15 @@ impl History {
             #[cfg(feature = "dense")]
             Step::CompactDense => {
                 _ = repo.compact_dense(&repo.load(Verify::Now)?, &[], LIMIT)?;
+            }
+            #[cfg(feature = "dense")]
+            Step::Later => {
+                let store = repo.load(Verify::OnRead)?;
+                let tip = repo.head(MAIN)?.unwrap();
+                // Another value each time, and the same one whenever this is done again.
+                let value = 1000 + i64::from(tip[0]);
+                let next = commit(&store, &[tip], &[put(1, value), put(NODES, value)])?;
+                repo.publish(MAIN, &next, &[])?;
             }
             Step::Backup => _ = repo.backup(&backup_in(dir))?,
             Step::Sweep => {

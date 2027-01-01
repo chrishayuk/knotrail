@@ -159,16 +159,12 @@ fn fail(fault: Fault) {
     let fresh = line.files.copy("counted");
     let names = run(Fault::None, 0, &fresh.0).1;
     let mut refused = 0;
-    for at in 0..names.len() {
+    for (at, name) in names.iter().enumerate() {
         let scratch = line.files.copy("failed");
         let (out, _, reported) = run(fault, at, &scratch.0);
         refused += usize::from(out.is_err());
         let found = line.check(&scratch.0) + 1 - BEFORE;
-        assert!(
-            found == reported || found == reported + 1,
-            "{at} {}",
-            names[at]
-        );
+        assert!(found == reported || found == reported + 1, "{at} {name}");
         line.work(&scratch.0, &mut || ()).unwrap();
         assert_eq!(line.check(&scratch.0), BEFORE + MORE - 1);
     }

@@ -902,7 +902,8 @@ mod tests {
             db.execute_batch(
                 "CREATE TABLE knotrail_segment(sequence INTEGER PRIMARY KEY, level INTEGER,
                    pin BLOB, length INTEGER, objects INTEGER, part INTEGER);
-                 CREATE TABLE knotrail_part(part INTEGER PRIMARY KEY, data BLOB);",
+                 CREATE TABLE knotrail_part(part INTEGER PRIMARY KEY, data BLOB);
+                 CREATE TABLE knotrail_feature(name TEXT PRIMARY KEY, version INTEGER, need TEXT);",
             )
             .unwrap();
             let listing = Listing::default();

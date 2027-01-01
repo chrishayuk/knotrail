@@ -198,7 +198,7 @@ fn a_chain_ends_however_often_one_use_changes() {
         }
         if bytes.starts_with(CHANGED) {
             let count = u32::from_le_bytes(bytes[8..12].try_into().unwrap()) as usize;
-            for entry in bytes[16..].chunks_exact(37).take(count) {
+            for entry in bytes[16..].as_chunks::<37>().0.iter().take(count) {
                 *depths.entry(entry[36] & 15).or_default() += 1;
             }
         }
