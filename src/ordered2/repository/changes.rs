@@ -11,7 +11,7 @@ use super::{
 use crate::{
     ordered2::{
         dense::{
-            changed::{self, Body, DEEPEST},
+            changed::{self, Body, Change, Name, DEEPEST, WORTH_AGAIN},
             map_of,
         },
         schema::Map,
@@ -104,13 +104,48 @@ impl Listing {
             return Ok(bytes);
         }
         let (name, steps) = changed::split(&bytes)?;
+        let base = self.base(db, name, depth)?;
+        let base = self.body(db, base)?;
+        self.with_names(db, i, |named| changed::apply(&base, steps, named))
+    }
+    /// Where the base of something of this depth is.
+    fn base(&mut self, db: &Connection, name: &Name, depth: u8) -> Result<(usize, Place), Failure> {
         let base = self.search_surely(db, &|held| {
             let found = held.find_name(db, name)?;
             // It can be there more than once.
             Ok(found.filter(|found| changed::depth(found.kind).is_some_and(|is| is < depth)))
         })?;
-        let base = self.body(db, base.ok_or(Error::Incomplete)?)?;
-        self.with_names(db, i, |named| changed::apply(&base, steps, named))
+        Ok(base.ok_or(Error::Incomplete)?)
+    }
+    /// The change to write for a chunk, and its depth. None if the chunk has to be whole.
+    fn change<'c>(
+        &mut self,
+        db: &Connection,
+        change: &'c Change,
+        (body, pins): (&[u8], &[Pin]),
+    ) -> Result<Option<(Cow<'c, Change>, u8)>, Failure> {
+        let Some(mut found) = self.find(db, &change.base)? else {
+            return Ok(None);
+        };
+        let mut change = Cow::Borrowed(change);
+        let mut depth = changed::depth(found.1.kind).ok_or(Error::Damaged)?;
+        let is_full = depth == DEEPEST;
+        while is_full && depth > 0 {
+            let entry = found.1.entry;
+            let bytes = self.0[found.0].range(db, entry.offset, entry.len)?;
+            found = self.base(db, changed::split(&bytes)?.0, depth)?;
+            depth = changed::depth(found.1.kind).ok_or(Error::Damaged)?;
+        }
+        let base = self.body(db, found)?;
+        if is_full {
+            let again = Change::of((found.1.entry.pin, &base), body, pins);
+            match again.filter(|again| again.is_below(WORTH_AGAIN, body)) {
+                Some(again) => change = Cow::Owned(again),
+                None => return Ok(None),
+            }
+        }
+        let is_right = change.apply(&base, pins).as_deref() == Ok(body);
+        Ok(is_right.then_some((change, depth + 1)))
     }
     /// Do something that asks for objects of a segment by their numbers.
     fn with_names<T>(
@@ -158,34 +193,23 @@ pub(super) fn add_commit(
     let objects: Vec<_> = commit.segment().objects()?.collect();
     let mut pins: Vec<Pin> = objects.iter().map(|(id, _)| *id).collect();
     pins.sort_unstable();
-    // Many chunks of one commit can have the same base, and nothing else is read twice.
-    let mut depths = ByPin::default();
+    let mut changes: ByPin<(Cow<'_, Change>, u8)> = ByPin::default();
     for (id, body) in &objects {
         let Some(change) = commit.changes().get(id) else {
             continue;
         };
-        let found = match listing.find(tx, &change.base) {
-            Ok(Some(found)) => found,
-            Ok(None) | Err(Failure::Graph(_)) => continue,
+        match listing.change(tx, change, (body, &pins)) {
+            Ok(Some(found)) => _ = changes.insert(*id, found),
+            Ok(None) | Err(Failure::Graph(_)) => {}
             Err(unread) => return Err(unread),
-        };
-        let depth = changed::depth(found.1.kind).filter(|depth| *depth < DEEPEST);
-        let Some(depth) = depth else { continue };
-        let is_right = match listing.body(tx, found) {
-            Ok(base) => change.apply(&base, &pins).as_deref() == Ok(*body),
-            Err(Failure::Graph(_)) => false,
-            Err(unread) => return Err(unread),
-        };
-        if is_right {
-            depths.insert(*id, depth + 1);
         }
     }
-    if depths.is_empty() {
+    if changes.is_empty() {
         return Ok(false);
     }
-    let body = |(id, body)| match (commit.changes().get(&id), depths.get(&id)) {
-        (Some(change), Some(depth)) => (id, Body::Change(change, *depth)),
-        _ => (id, Body::Whole(Cow::Borrowed(body))),
+    let body = |(id, body)| match changes.get(&id) {
+        Some((change, depth)) => (id, Body::Change(change, *depth)),
+        None => (id, Body::Whole(Cow::Borrowed(body))),
     };
     let bytes = changed::seal(objects.into_iter().map(body).collect())?;
     begin(tx)?;

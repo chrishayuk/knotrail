@@ -38,6 +38,11 @@ pub(crate) const ENTRY: usize = PIN + size_of::<u32>() + 1;
 pub(crate) const DEEPEST: u8 = 8;
 /// Bytes of a digest that name a base. Nobody can find two objects that agree in them.
 pub(crate) const NAME: usize = 12;
+/// A change of more than three quarters saves too little for the reading of a base.
+const WORTH: (usize, usize) = (3, 4);
+/// At the end of a chain, the first chunk of it is the base of a new one until the change has
+/// more than a quarter of the chunk. Each time it is longer, so a whole chunk is less then.
+pub(crate) const WORTH_AGAIN: (usize, usize) = (1, 4);
 const DEPTH: u8 = 15;
 const MAP: u32 = 4;
 
@@ -65,6 +70,18 @@ impl Numbers for [Pin] {
         self.binary_search(id).ok()
     }
 }
+impl Change {
+    /// What makes `new` out of a base, if there is anything.
+    pub fn of((base, old): (Pin, &[u8]), new: &[u8], pins: &[Pin]) -> Option<Self> {
+        let map = block::place(new)?.0;
+        let steps = delta::between(old, new, pins)?;
+        Some(Self { base, map, steps })
+    }
+    /// Whether it has less than this part of the bytes of its chunk.
+    pub fn is_below(&self, (part, whole): (usize, usize), chunk: &[u8]) -> bool {
+        (NAME + self.steps.len()) * whole < chunk.len() * part
+    }
+}
 /// The changes that save a good part of their chunks. `bases` has for a new chunk the one
 /// that it replaces, and `read` gives the bytes of that.
 pub(crate) fn changes<'a>(
@@ -76,19 +93,13 @@ pub(crate) fn changes<'a>(
     if bases.is_empty() {
         return out;
     }
-    let mut order: Vec<Pin> = objects.iter().map(|(id, _)| *id).collect();
-    order.sort_unstable();
+    let mut pins: Vec<Pin> = objects.iter().map(|(id, _)| *id).collect();
+    pins.sort_unstable();
     for (id, body) in objects {
-        let Some(base) = bases.get(id) else { continue };
-        let Some((map, _)) = block::place(body) else {
-            continue;
-        };
-        let steps = read(base).and_then(|old| delta::between(old, body, &order[..]));
-        // Reading one costs its base too.
-        let is_short = |steps: &Vec<u8>| NAME + steps.len() <= body.len() / 4 * 3;
-        if let Some(steps) = steps.filter(is_short) {
-            let base = *base;
-            out.insert(*id, Change { base, map, steps });
+        let base = bases.get(id).and_then(|base| Some((*base, read(base)?)));
+        let change = base.and_then(|base| Change::of(base, body, &pins));
+        if let Some(change) = change.filter(|change| change.is_below(WORTH, body)) {
+            out.insert(*id, change);
         }
     }
     out
