@@ -167,19 +167,20 @@ While such a segment is there, `knotrail_feature` has the row `changes`, version
 
 | Bytes | Content |
 |---|---|
-| 8 | `KTSEG005` |
+| 8 | `KTSEG005`, or `KTSEG006` if an object is a list of edits |
 | 4 | `u32` number of objects |
 | 4 | `u32` length of the segment |
 | 37 for each object | Its digest, `u32` position of its body, and a byte `kind`. In ascending order of the digests, numbered from 0 |
+| 32 | Only with `KTSEG006`: the SHA-256 of all bodies together |
 | | The bodies in the same order, without gaps or padding |
 
-The pin is the SHA-256 of everything before the bodies.
+The pin is the SHA-256 of everything before the bodies. With `KTSEG006` it covers the bodies too, by their digest. What a list rests on is only in its body, and two commits with the same edits on two graphs have one list. So without that digest, two segments with different bodies could have one pin, and one could take the place of the other.
 
-A `kind` of 0 is an object as it is, and 64 is [a list of edits](#lists-of-edits). Both have the depth 0. Otherwise the lower four bits are the **depth**, from 1 to 8, and the upper four the place of its map among `N`, `F`, `R`, `E`, from 0. The base has to be a chunk of that map. Its body is then the first 16 bytes of the digest of its base, and the steps to the end. The numbers of children are those of this segment.
+A `kind` of 0 is an object as it is, and 64 is [a list of edits](#lists-of-edits), which only `KTSEG006` can have. Both have the depth 0. Otherwise the lower four bits are the **depth**, from 1 to 8, and the upper four the place of its map among `N`, `F`, `R`, `E`, from 0. The base has to be a chunk of that map. Its body is then the first 16 bytes of the digest of its base, and the steps to the end. The numbers of children are those of this segment.
 
 **The base lies anywhere in the repository.** An object can be there more than once. Only one with a lower depth counts as a base, where everything outside these segments has the depth 0. So every chain ends. If there is none, the object is lost. Nobody is known to be able to make two objects that agree in 16 bytes. If two did, either could be taken, and the digest of the object that is made decides.
 
-The writer here makes each object again from what the repository has before it writes it in this form. If the base has the depth 8 already, it takes the whole chunk at the end of that chain instead, as long as the change has less than a quarter of the bytes of the chunk. When segments are joined, of an object that several have the one with the least depth stays.
+The writer here makes each object again from what the repository has before it writes it in this form. If the base has the depth 8 already, it takes the whole chunk at the end of that chain instead, as long as the change has less than a quarter of the bytes of the chunk. When segments are joined, of an object that several have the one with the least depth stays. A list is taken as it is, after the bodies of its segment were compared with their digest. So damage to the graph behind it does not stop that.
 
 `drop_index` takes the chunks of that map out of these segments. A compaction writes every chunk into other packs. It writes one pack of this form if lists of edits save at least 4 KiB in it, and that pack has nothing but such lists. Then the rows `changes` and `lists` stay. Otherwise it removes both.
 
@@ -206,7 +207,7 @@ The body begins with the first 16 bytes of the digest of a **state**. Its graph 
 - **A record** is a var with its length, then its bytes. They are the declaration as in the list of edits, and the value of an entry of `N` or `F`. Whether one is allowed is judged when the list is used, as for any other.
 - **Only the chunks on the way to a record that is asked for are needed.** Whether others are there does not matter.
 - The kinds 0 to 5 are the numbers of the edits in [the format of ordered2](ordered2-format.md), whose bytes are made of all this.
-- **A list that asks for a record which the graph does not have is refused. So is one that asks for the same record twice.** So no list is longer than the graph and its own bytes together allow.
+- **A list that asks for a record which the graph does not have is refused. So is one that asks for the same record twice.** So no list is longer than the graph and its own bytes together allow. **Nothing limits all lists together.** Many short ones can each name the same long row, and a program that keeps all of them in memory, as a load with `Verify::Now` does, needs the sum of their full lengths.
 
 The digest of the list that is made decides, as for every object. The writer here makes each list again and compares it with the one of the commit before it writes this form, and takes it only if it has less than three quarters of the bytes. Otherwise the list is an object as it is. [A check in Python](../scripts/check-lists.py) tries every single changed bit and every cut of some lists.
 

@@ -164,7 +164,7 @@ def read_repository(database):
         for source, check in packs, segments:
             for data, pin, length, count in source:
                 require(len(data) == length, "a segment of another length")
-                if data.startswith(dense.CHANGED_MAGIC):
+                if data.startswith((dense.CHANGED_MAGIC, dense.LISTS_MAGIC)):
                     require(has_feature(tables, "changes"), "changes without their feature")
                     digests, bodies = dense.check_changed(data, pin)
                     require(len(digests) == count, "another number of objects")

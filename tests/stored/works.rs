@@ -182,7 +182,7 @@ impl History {
         }
         let db = Connection::open(backup_in(&live.0)).unwrap();
         let sql = "SELECT EXISTS(SELECT 1 FROM knotrail_part
-            WHERE substr(data,1,8)=CAST('KTSEG005' AS BLOB))";
+            WHERE CAST(substr(data,1,8) AS TEXT) IN ('KTSEG005','KTSEG006'))";
         db.query_row(sql, [], |r| r.get(0)).unwrap()
     }
     fn is_new(&self) -> bool {

@@ -86,7 +86,7 @@ fn dense_pack(repo: &Repository) -> Pack {
 fn compact_dense(repo: &mut Repository) -> Vec<Pack> {
     let store = repo.load(Verify::OnRead).unwrap();
     let packs = repo.compact_dense(&store, &[], LIMIT).unwrap();
-    let has_edits = |pack: &Pack| fs::read(&pack.path).unwrap().starts_with(b"KTSEG005");
+    let has_edits = |pack: &Pack| fs::read(&pack.path).unwrap().starts_with(b"KTSEG006");
     assert!(!packs[..3].iter().any(has_edits));
     assert!(packs[3..].len() <= 1 && packs[3..].iter().all(has_edits));
     packs

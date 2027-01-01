@@ -62,16 +62,18 @@ pub(super) enum Form {
     Usual,
     Dense,
     /// Its objects can rest on those of other packs and segments.
-    Changed,
+    Changed {
+        has_lists: bool,
+    },
 }
 /// What the first bytes of a file say. The rest of it has to say the same.
 pub(super) fn form(file: &mut File) -> std::io::Result<Form> {
     let mut magic = [0; dense::MAGIC.len()];
     file.seek(SeekFrom::Start(0))?;
     file.read_exact(&mut magic)?;
-    Ok(match &magic {
-        dense::MAGIC => Form::Dense,
-        changed::MAGIC => Form::Changed,
+    Ok(match (&magic, changed::form(&magic)) {
+        (dense::MAGIC, _) => Form::Dense,
+        (_, Some(has_lists)) => Form::Changed { has_lists },
         _ => Form::Usual,
     })
 }

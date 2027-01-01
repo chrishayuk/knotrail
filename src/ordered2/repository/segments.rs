@@ -78,6 +78,8 @@ pub(super) struct Held {
     bytes: Bytes,
     /// Whether its objects can be changes of others. It has a directory of its own form.
     pub is_changed: bool,
+    /// Whether some of them can be lists of edits. Then its pin covers the bodies too.
+    pub has_lists: bool,
     /// Windows of the directory by number.
     directory: BTreeMap<usize, Vec<u8>>,
     /// Their numbers, in the order in which they were read.
@@ -120,6 +122,7 @@ impl Held {
             objects: size(objects)?,
             bytes,
             is_changed: false,
+            has_lists: false,
             directory: BTreeMap::new(),
             order: VecDeque::new(),
             most: WINDOWS,
@@ -146,6 +149,9 @@ impl Held {
             let len = if is_last { entry } else { 2 * entry };
             let bytes = self.range(db, header + entry * i, len)?;
             let (pin, offset, kind) = changed::entry(&bytes)?;
+            if kind == changed::LIST && !self.has_lists {
+                return Err(Error::Invalid.into());
+            }
             let end = match is_last {
                 true => self.length,
                 false => changed::entry(&bytes[entry..])?.1,
@@ -159,6 +165,11 @@ impl Held {
     }
     /// Where the bodies begin.
     fn start(&self) -> Result<usize, Error> {
+        #[cfg(feature = "dense")]
+        if self.is_changed {
+            let start = changed::start(self.objects, self.has_lists);
+            return start.filter(|n| *n <= self.length).ok_or(Error::Invalid);
+        }
         let (header, entry) = self.form();
         let start = self
             .objects
@@ -251,6 +262,26 @@ impl Held {
             at += to - from;
         }
         Ok(out)
+    }
+    /// Refuse it if its bodies are not those that its pin covers. This makes none of them.
+    #[cfg(feature = "dense")]
+    pub fn compare_bodies(&mut self, db: &Connection) -> Result<(), Failure> {
+        let (mut all, mut at) = (Sha256::new(), self.start()?);
+        let expected = self.range(
+            db,
+            at.checked_sub(size_of::<Pin>()).ok_or(Error::Invalid)?,
+            size_of::<Pin>(),
+        )?;
+        while at < self.length {
+            let len = (self.length - at).min(PART);
+            all.update(self.range(db, at, len)?);
+            at += len;
+        }
+        if all.finalize()[..] != expected[..] {
+            self.forget();
+            return Err(Error::Damaged.into());
+        }
+        Ok(())
     }
     /// See once that the segment begins as its row says. If not, nothing of it stays, since
     /// somebody may repair it.
@@ -592,7 +623,7 @@ impl Listing {
                             Bytes::Dense(Box::new(DensePack::open(file, &pack, WINDOWS)?))
                         }
                         Form::Usual => Bytes::Pack(file),
-                        Form::Changed => {
+                        Form::Changed { .. } => {
                             changes::expect(db)?;
                             Bytes::Pack(file)
                         }
@@ -603,7 +634,9 @@ impl Listing {
                     let mut held = Held::new(None, pack.pin, (length, objects), bytes)?;
                     #[cfg(feature = "dense")]
                     {
-                        held.is_changed = form == Form::Changed;
+                        if let Form::Changed { has_lists } = form {
+                            (held.is_changed, held.has_lists) = (true, has_lists);
+                        }
                     }
                     held
                 }
@@ -660,11 +693,13 @@ impl Listing {
                 held.order = before.order;
                 held.most = before.most;
                 held.checked = before.checked;
-                held.is_changed = before.is_changed;
+                (held.is_changed, held.has_lists) = (before.is_changed, before.has_lists);
             } else {
                 #[cfg(feature = "dense")]
                 if has_changes {
-                    held.is_changed = changes::is_changed(db, row.part)?;
+                    let form = changes::form(db, row.part)?;
+                    held.is_changed = form.is_some();
+                    held.has_lists = form == Some(true);
                 }
             }
             out.push(held);

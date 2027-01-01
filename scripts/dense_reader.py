@@ -26,6 +26,8 @@ MAX_DEPTH = 8
 TAKE, PASS, CHANGE, ADD, LINK = STEP_KINDS = range(5)
 
 CHANGED_MAGIC = b"KTSEG005"
+# Instead of it if there is a list of edits. Then the directory ends with a digest of the bodies.
+LISTS_MAGIC = b"KTSEG006"
 CHANGED_HEAD = struct.Struct("<8sII")
 CHANGED_ENTRY = struct.Struct("<32sIB")
 NAME_SIZE = 16
@@ -278,12 +280,17 @@ def check_changed(data, expected_pin):
     """Return ([digest], [(kind, body)]) of a segment whose objects can rest on others."""
     require(len(data) >= CHANGED_HEAD.size, "segment is shorter than its header")
     magic, count, length = CHANGED_HEAD.unpack_from(data)
-    require(magic == CHANGED_MAGIC, "wrong segment magic")
+    require(magic in (CHANGED_MAGIC, LISTS_MAGIC), "wrong segment magic")
+    has_lists = magic == LISTS_MAGIC
     require(length == len(data), "wrong segment length")
-    start = CHANGED_HEAD.size + count * CHANGED_ENTRY.size
+    end = CHANGED_HEAD.size + count * CHANGED_ENTRY.size
+    start = end + (PIN_SIZE if has_lists else 0)
     require(start <= length, "directory is longer than the segment")
     require(digest(data[:start]) == expected_pin, "wrong segment pin")
-    directory = list(CHANGED_ENTRY.iter_unpack(data[CHANGED_HEAD.size:start]))
+    require(not has_lists or digest(data[start:]) == data[end:start], "wrong digest of the bodies")
+    directory = list(CHANGED_ENTRY.iter_unpack(data[CHANGED_HEAD.size:end]))
+    require(has_lists or all(kind != LIST for _, _, kind in directory),
+            "list of edits in a segment of changes")
     digests = [pin for pin, _, _ in directory]
     require(all(a < b for a, b in zip(digests, digests[1:])), "digests are not ascending")
     limits = [at for _, at, _ in directory] + [length]

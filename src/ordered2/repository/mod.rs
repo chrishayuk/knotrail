@@ -603,7 +603,7 @@ impl Repository {
                     dense::Form::Usual => {}
                     dense::Form::Dense => dense::expect(db)?,
                     // It may need all of the others.
-                    dense::Form::Changed => {
+                    dense::Form::Changed { .. } => {
                         changes::expect(db)?;
                         continue;
                     }

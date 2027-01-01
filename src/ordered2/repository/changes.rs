@@ -71,18 +71,18 @@ pub(super) fn end(tx: &Transaction<'_>) -> Result<(), Failure> {
     tx.execute(sql::DROP_FEATURE, [LISTS])?;
     is_said(tx, false)
 }
-/// Whether the segment that begins with this part is one. If that cannot be read, whoever
-/// reads the segment says why.
-pub(super) fn is_changed(db: &Connection, part: i64) -> Result<bool, Failure> {
+/// Whether the segment that begins with this part is one, and then whether it has lists. If
+/// that cannot be read, whoever reads the segment says why.
+pub(super) fn form(db: &Connection, part: i64) -> Result<Option<bool>, Failure> {
     let mut stmt = db.prepare_cached(sql::FIRST_BYTES)?;
     let found: Option<Vec<u8>> = stmt.query_row([part], |r| r.get(0)).optional()?;
-    Ok(found.is_some_and(|magic| magic == changed::MAGIC))
+    Ok(found.and_then(|magic| changed::form(&magic)))
 }
 /// As [`segment::measure`], for both forms.
 pub(super) fn measure(head: &[u8], length: usize) -> Result<(usize, usize), Error> {
-    match head.starts_with(changed::MAGIC) {
-        true => changed::measure(head, length),
-        false => segment::measure(head, length),
+    match changed::form(head) {
+        Some(_) => changed::measure(head, length),
+        None => segment::measure(head, length),
     }
 }
 /// Refuse a whole segment of either form if its beginning does not have this pin.
@@ -189,7 +189,7 @@ impl Listing {
         let body = short_body(edits, (&header.state, state), &slots, fetch)?;
         Ok(body.map(|body| (header.changes, body)))
     }
-    /// The same, where a graph that cannot be read only means that nothing is saved.
+    /// The same, where a graph or a file that cannot be read only means that nothing is saved.
     fn short_list(
         &mut self,
         db: &Connection,
@@ -199,7 +199,7 @@ impl Listing {
         let mut sorted = objects.to_vec();
         sorted.sort_unstable_by_key(|o| o.0);
         match self.shorten(db, commit, &sorted) {
-            Err(Failure::Graph(_)) => Ok(None),
+            Err(Failure::Graph(_) | Failure::Io(_)) => Ok(None),
             done => done,
         }
     }
@@ -301,6 +301,8 @@ fn short_body(
 const DIRECTORIES: usize = 64 << 20;
 /// A pack of them has to save so much at least.
 const SAVES: usize = 4 << 10;
+/// Bytes of lists and their entries in one segment. Its positions have 32 bits.
+const LONGEST: usize = u32::MAX as usize - changed::HEADER - size_of::<Pin>();
 /// A whole segment, and what is in it.
 type Filled = (Vec<u8>, HashSet<Pin>);
 /// A segment with the short lists of a whole history, for a compaction that writes all else
@@ -330,8 +332,7 @@ pub(super) fn short_lists(
             continue;
         };
         let takes = body.len() + changed::ENTRY;
-        // Its positions have 32 bits.
-        if list.len() > takes && total + takes < u32::MAX as usize - changed::HEADER {
+        if list.len() > takes && total + takes < LONGEST {
             saved += list.len() - takes;
             total += takes;
             made.insert(*edits, body);
@@ -373,7 +374,11 @@ pub(super) fn add_commit(
     if !dense::is_allowed(tx)? {
         return Ok(false);
     }
-    let mut listing = Listing::read(tx, files, Listing::default(), |_| true)?;
+    let mut listing = match Listing::read(tx, files, Listing::default(), |_| true) {
+        // It needs nothing that is there, so a pack that cannot be opened does not stop it.
+        Err(_) if commit.changes().is_empty() => return Ok(false),
+        listing => listing?,
+    };
     listing.share(Some(DIRECTORIES));
     let objects: Vec<_> = commit.segment().objects()?.collect();
     let mut pins: Vec<Pin> = objects.iter().map(|(id, _)| *id).collect();
@@ -494,17 +499,27 @@ pub(super) fn add_large_commit(
     put(tx, files, (None, &bytes), made)?;
     Ok(true)
 }
+/// What became of some segments.
+enum Joined {
+    /// No object is left.
+    Nothing,
+    /// The one segment has no chunk of the map that goes.
+    Same,
+    Bytes(Vec<u8>),
+}
 /// One segment of these, without the chunks of a map. Of an object that several have, the
-/// least deep stays, since another one can rest on it. Every object is made once, so damage
-/// is refused and never spreads. **Only without a map a list is taken as it is:** it is no chunk
-/// of one, and of a single segment nothing else goes. So damage to the graph behind a list does
-/// not keep an index from being dropped.
+/// least deep stays, since another one can rest on it. Every chunk is made once, so damage
+/// is refused and never spreads.
+///
+/// **A list is taken as it is.** Nothing that it names goes, and its bytes are compared with
+/// what the pin of its segment covers. So damage to a list is refused, and damage to the graph
+/// behind it stops neither a commit nor the dropping of an index.
 fn joined(
     db: &Connection,
     listing: &mut Listing,
     members: &[usize],
     without: Option<Map>,
-) -> Result<Option<Vec<u8>>, Failure> {
+) -> Result<Joined, Failure> {
     let mut found: BTreeMap<Pin, (usize, Place)> = BTreeMap::new();
     for &i in members {
         for place in listing.places(db, i)? {
@@ -515,9 +530,9 @@ fn joined(
             }
         }
     }
-    let mut kept = vec![];
+    let (mut kept, count) = (vec![], found.len());
     for (id, (i, place)) in found {
-        if without.is_some() && place.kind == changed::LIST {
+        if place.kind == changed::LIST {
             kept.push((id, i, place, vec![]));
             continue;
         }
@@ -527,7 +542,15 @@ fn joined(
         }
     }
     if kept.is_empty() {
-        return Ok(None);
+        return Ok(Joined::Nothing);
+    }
+    if without.is_some() && kept.len() == count {
+        return Ok(Joined::Same);
+    }
+    for &i in members {
+        if listing.0[i].has_lists {
+            listing.0[i].compare_bodies(db)?;
+        }
     }
     let pins: Vec<Pin> = kept.iter().map(|(id, ..)| *id).collect();
     let mut objects = Vec::with_capacity(kept.len());
@@ -556,7 +579,7 @@ fn joined(
         };
         objects.push((id, body));
     }
-    Ok(Some(changed::seal(objects)?))
+    Ok(Joined::Bytes(changed::seal(objects)?))
 }
 /// The pin of a whole segment.
 fn name_of(bytes: &[u8]) -> Result<Pin, Error> {
@@ -582,10 +605,32 @@ pub(super) fn join(
     (pins, exact): (&[Pin], &Exact),
     made: &mut Vec<Pack>,
 ) -> Result<(), Failure> {
-    let mut listing = Listing::read(tx, files, Listing::default(), |_| true)?;
+    // Packs are only asked for the bases of changes. If one cannot be opened and none of these
+    // rests on it, that stops nothing.
+    let listing = match Listing::read(tx, files, Listing::default(), |_| true) {
+        Err(unread @ Failure::Io(_)) => {
+            let here = Listing::read(tx, files, Listing::default(), |_| false)?;
+            return join_in(tx, files, (here, level), (pins, exact), made).map_err(|e| match e {
+                Failure::Graph(Error::Incomplete) => unread,
+                e => e,
+            });
+        }
+        listing => (listing?, level),
+    };
+    join_in(tx, files, listing, (pins, exact), made)
+}
+fn join_in(
+    tx: &Transaction<'_>,
+    files: &Files,
+    (mut listing, level): (Listing, i64),
+    (pins, exact): (&[Pin], &Exact),
+    made: &mut Vec<Pack>,
+) -> Result<(), Failure> {
     let is_member = |i: &usize| listing.0[*i].row.is_some() && pins.contains(&listing.0[*i].pin);
     let members: Vec<usize> = (0..listing.0.len()).filter(is_member).collect();
-    let bytes = joined(tx, &mut listing, &members, None)?.ok_or(Error::Invalid)?;
+    let Joined::Bytes(bytes) = joined(tx, &mut listing, &members, None)? else {
+        return Err(Error::Invalid.into());
+    };
     let id = name_of(&bytes)?;
     let all = members.iter().map(|i| &listing.0[*i]);
     if raise(tx, all.clone(), &id, (level, exact))? {
@@ -611,10 +656,10 @@ pub(super) fn leave_out(
     let mut new = vec![];
     for i in (0..listing.0.len()).rev() {
         if listing.0[i].is_changed {
-            let bytes = joined(tx, &mut listing, &[i], Some(map))?;
-            let id = bytes.as_ref().map(|bytes| name_of(bytes)).transpose()?;
-            if id != Some(listing.0[i].pin) {
-                new.push((i, bytes));
+            match joined(tx, &mut listing, &[i], Some(map))? {
+                Joined::Same => {}
+                Joined::Nothing => new.push((i, None)),
+                Joined::Bytes(bytes) => new.push((i, Some(bytes))),
             }
         }
     }
@@ -718,6 +763,12 @@ mod tests {
     }
     /// What a repository with these segments, the newest last, says an object is.
     fn read_of(segments: &[&[u8]], id: &Pin) -> Result<Option<Vec<u8>>, Failure> {
+        with(segments, |db, all| all.read_object(db, id))
+    }
+    fn with<T>(
+        segments: &[&[u8]],
+        act: impl FnOnce(&Connection, &mut Listing) -> Result<T, Failure>,
+    ) -> Result<T, Failure> {
         let db = Connection::open_in_memory().unwrap();
         let tables = "CREATE TABLE knotrail_segment(sequence INTEGER PRIMARY KEY,
                 level INTEGER, pin BLOB, length INTEGER, objects INTEGER, part INTEGER);
@@ -734,7 +785,7 @@ mod tests {
             copy: [0; 32],
         };
         let mut all = Listing::read(&db, &files, Listing::default(), |_| true)?;
-        all.read_object(&db, id)
+        act(&db, &mut all)
     }
     /// A list with this digest that asks the graph of this state for the occurrence 7.
     fn forged(id: Pin, state: &Pin) -> (Pin, Body<'static>) {
@@ -771,6 +822,42 @@ mod tests {
             (pin(&state), whole),
             (root, change),
         ]);
+    }
+    /// What a list rests on is only in its body. So the name of its segment covers that.
+    #[test]
+    fn a_segment_with_lists_is_named_by_its_bodies() {
+        let [one, two] = [[1; 32], [2; 32]].map(|state| seal(vec![forged([9; 32], &state)]));
+        let (one, two) = (one.unwrap(), two.unwrap());
+        assert_eq!(one.len(), two.len());
+        assert_ne!(name_of(&one).unwrap(), name_of(&two).unwrap());
+        assert!(one.starts_with(changed::LISTS_MAGIC));
+        // Only that form can have one.
+        let mut old = changed::MAGIC.to_vec();
+        old.extend(1_u32.to_le_bytes());
+        old.extend((one.len() as u32 - 32).to_le_bytes());
+        old.extend([9; 32]);
+        old.extend((changed::HEADER as u32 + changed::ENTRY as u32).to_le_bytes());
+        old.push(changed::LIST);
+        old.extend(&one[changed::HEADER + changed::ENTRY + 32..]);
+        let read = read_of(&[&old], &[9; 32]);
+        assert!(
+            matches!(read, Err(Failure::Graph(Error::Invalid))),
+            "{read:?}"
+        );
+    }
+    /// A list is not made when segments are joined, so its bytes are compared there.
+    #[test]
+    fn a_damaged_list_is_not_taken_over() {
+        let whole = seal(vec![forged([9; 32], &[1; 32])]).unwrap();
+        for at in changed::HEADER + changed::ENTRY..whole.len() {
+            let mut bytes = whole.clone();
+            bytes[at] ^= 1;
+            let all = |bytes: &[u8]| with(&[bytes], |db, listing| joined(db, listing, &[0], None));
+            assert!(matches!(all(&whole), Ok(Joined::Bytes(same)) if same == whole));
+            // The digest of the bodies is a part of what the name covers.
+            let refused = all(&bytes);
+            assert!(matches!(refused, Err(Failure::Graph(Error::Damaged))));
+        }
     }
     /// The chunk that a list needs is found, although a newer segment says that it is a list.
     #[test]
