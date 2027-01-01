@@ -64,7 +64,7 @@ Graphs that keep their content in large byte values gain little: 1 to 6 percent 
 
 These are the bytes of segments and packs. The pages of SQLite add 2 to 7 percent to what is written at once.
 
-**Memory of an import.** @@IMPORT@@
+**Memory of an import.** With `sort_within` at its 64 MiB, the process that wrote the smaller graph took at most 412 MB, and 2.1 GB for the larger one, whose import took 5.6 GB when the uses were sorted in memory. Both figures include reading the source, which has one row with about 20 million uses in the larger graph. A row is given as a whole, and up to 80 bytes for each object of the new pack stay in memory. So this still grows with the graph. One run each, on a busy machine.
 
 ## What it costs
 
