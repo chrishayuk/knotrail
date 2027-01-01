@@ -1,10 +1,12 @@
 //! Commits made by hand, to mislead whoever reads them next to honest ones.
 #![cfg(feature = "ordered2")]
 #[cfg(feature = "query")]
-use knotrail::{ordered2::EdgeDecl, Error, Limits};
+use knotrail::Limits;
 use knotrail::{
-    ordered2::{audit, commit, compact, Body, Edit, Graph, Store, Value, Verify},
-    pin, Pin,
+    ordered2::{
+        audit, commit, compact, Body, EdgeDecl, Edit, Graph, Store, Value, Verify, Visited,
+    },
+    pin, Error, Pin,
 };
 
 const NODES: u64 = 2000;
@@ -128,6 +130,50 @@ fn readers_that_the_rows_do_not_have_are_refused() {
         store.attach(bytes, id, Verify::Now).unwrap();
         assert_eq!(ask(&store, pin(&header)), expected);
         assert_eq!(audit(&store, pin(&header)).is_ok(), other == 0);
+    }
+}
+/// The nodes of one graph with the rows of another, which has one more occurrence.
+#[test]
+fn a_visit_refuses_a_row_of_nobody() {
+    for extra in [1, 2, 4] {
+        let (mut store, mut states) = (Store::new(), vec![]);
+        for has_extra in [false, true] {
+            let ids = (1..=4).filter(|id| has_extra || *id != extra);
+            let mut edits: Vec<_> = ids
+                .map(|id| Edit::PutNode(id, Body::new("Op", 1, &[]).unwrap()))
+                .collect();
+            if has_extra {
+                let edge = EdgeDecl {
+                    id: 1,
+                    target: 3,
+                    port: 0,
+                    weight: 1.0,
+                    body: Body::new("Op", 1, &[]).unwrap(),
+                };
+                edits.push(Edit::SetRow(extra, vec![edge]));
+            }
+            let made = commit(&store, &[], &edits).unwrap();
+            let tip = made.admit(&mut store).unwrap();
+            let alone = compact(&store, &[tip], 1).unwrap();
+            let state: Pin = object(alone.bytes(), &tip)[16..48].try_into().unwrap();
+            states.push(object(alone.bytes(), &state));
+        }
+        // The second of four roots, behind a head of eight bytes.
+        let rows = 8 + 32..8 + 2 * 32;
+        let mut state = states[0].clone();
+        state[rows.clone()].copy_from_slice(&states[1][rows]);
+        let head = [&b"KTR2C\0\0\0"[..], &0u64.to_le_bytes()].concat();
+        let header = [head, pin(&state).to_vec(), pin(&unchanged()).to_vec()].concat();
+        let (id, bytes) = seal(&[state, header.clone(), unchanged()]);
+        store.attach(bytes, id, Verify::Now).unwrap();
+        let graph = Graph::open(&store, pin(&header)).unwrap();
+        let all = |_: Visited<'_>| Ok::<_, Error>(());
+        assert_eq!(
+            graph.visit(0..=u64::MAX, all),
+            Err(Error::Invalid),
+            "{extra}"
+        );
+        assert!(audit(&store, pin(&header)).is_err());
     }
 }
 /// Both orders of the two commits, because each is walked in the order of pins.

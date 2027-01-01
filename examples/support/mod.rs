@@ -15,6 +15,7 @@ pub fn scatter(i: u64, n: u64) -> u64 {
     let x = i.wrapping_add(1).wrapping_mul(0x9e37_79b9_7f4a_7c15);
     (x ^ (x >> 29)).wrapping_mul(0xbf58_476d_1ce4_e5b9) % n + 1
 }
+#[allow(dead_code)]
 pub fn report(phase: &str, start: Instant, times: u64) {
     let each = start.elapsed().as_secs_f64() * 1e3 / times as f64;
     println!("{phase}_ms={each:.4}");

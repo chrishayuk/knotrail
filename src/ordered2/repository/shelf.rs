@@ -6,7 +6,10 @@ use super::{
     sql,
 };
 use crate::{
-    ordered2::{outside::Source, Failure},
+    ordered2::{
+        outside::{Found, Source},
+        Failure,
+    },
     Error, Pin,
 };
 use rusqlite::{Connection, OpenFlags};
@@ -122,6 +125,19 @@ impl Source for Shelf {
     fn read(&self, id: &Pin) -> Result<Option<Vec<u8>>, Error> {
         self.with(|db, listing| listing.read_object(db, id))
             .map_err(told)
+    }
+    /// In one transaction too.
+    fn read_each(&self, ids: &[Pin]) -> Result<Vec<Found>, Error> {
+        let read = |db: &Connection, listing: &mut Listing| {
+            let one = |id| match listing.read_object(db, id) {
+                Err(Failure::Graph(e)) => Ok(Err(e)),
+                // This can be a pack that was removed just then.
+                Err(failure) => Err(failure),
+                Ok(found) => Ok(Ok(found)),
+            };
+            ids.iter().map(one).collect()
+        };
+        self.with(read).map_err(told)
     }
     fn hold_directories(&self, room: Option<usize>) {
         let mut reading = self.reading.lock().unwrap_or_else(PoisonError::into_inner);

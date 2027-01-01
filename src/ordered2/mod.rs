@@ -14,7 +14,7 @@
 //! | Layer | Modules |
 //! |---|---|
 //! | Histories | `merge`, `history`, `audit`, `load`, `repository` |
-//! | Graph | `commit`, `apply`, `diff`, `view`, `assemble`, `edit`, `header`, `schema` |
+//! | Graph | `commit`, `apply`, `diff`, `view`, `visit`, `assemble`, `edit`, `header`, `schema` |
 //! | Declarations | `edge`, `record` |
 //! | Storage | `tree`, `store`, `outside`, `segment`, `failure`, `place`, `wire` |
 pub mod analysis;
@@ -43,6 +43,7 @@ pub(crate) mod store;
 pub(crate) mod sum;
 pub(crate) mod tree;
 mod view;
+mod visit;
 pub(crate) mod wire;
 
 pub use audit::{audit, verify_history};
@@ -76,3 +77,4 @@ pub(crate) use store::{ByPin, Prefix};
 pub use view::{Graph, Occurrence, Row, Rows};
 #[cfg(any(feature = "compute", feature = "query"))]
 pub(crate) use view::{Lookups, Maps};
+pub use visit::Visited;

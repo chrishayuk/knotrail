@@ -1,6 +1,6 @@
 [package]
 name = "knotrail"
-version = "0.10.2"
+version = "0.10.3"
 edition = "2021"
 rust-version = "1.88"
 repository = "https://github.com/chrishayuk/knotrail"
@@ -34,6 +34,10 @@ required-features = ["ordered2", "sqlite"]
 
 [[example]]
 name = "scale"
+required-features = ["ordered2", "sqlite"]
+
+[[example]]
+name = "visit"
 required-features = ["ordered2", "sqlite"]
 
 [[example]]
