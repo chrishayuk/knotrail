@@ -1,5 +1,23 @@
 # Changelog
 
+## [v0.11.0](https://github.com/chrishayuk/knotrail/releases/tag/v0.11.0) — 2027-01-01
+
+**Stored graphs in fewer bytes, as an experiment that is off unless you ask for it, and less work for first commits and long rows.** Without the feature `dense` the files are those of v0.10, in both directions, and no identity changes.
+
+### Added
+
+- **The feature `dense` keeps a stored graph in a compact form.** Every occurrence, use, commit and state keeps its identity and can be read and changed by itself. A graph with 40 million occurrences and 121 million uses took 5.36 GB and not 15.4, and 1.92 GB without its two indexes. Graphs of large byte values gain little. [What it saves, what it costs and how to go back](docs/compact-storage.md).
+  - `Repository::compact_dense` writes it and `Repository::compact` writes the usual form again. Later commits are kept as what differs from older chunks: 199 to 633 bytes for each of 1,000 scattered changes, where it was 6,700 to 15,000.
+  - `Repository::import_dense` writes a new graph while its rows arrive. `Repository::sort_within` says in how much memory its uses are sorted, 64 MiB unless it is called.
+  - `Repository::drop_index` and `build_index` leave out an index and build it again, `without` says which ones are, and `Error::Unindexed` refuses what needs them.
+  - `Repository::damaged_blocks` names what is lost if such a pack is damaged.
+- **A program without the feature refuses a compact repository** by the name of the feature, and so do v0.10 and before. Nothing is changed by that. Keep a backup: the form is an experiment and can change.
+
+### Changed
+
+- **A first commit takes less memory.** It is built in order and without a second copy of its edits. On one graph of 590,000 occurrences the peak went from 1.79 to 1.02 GB.
+- **An edit in a long row looks up only what changed.** A changed use in a row of a million took 0.25 to 0.45 seconds and not 2.7 to 9.2. An edit no longer checks or mends the index entries of uses that it leaves alone, so damage there is found by `audit` or by reading it, and not by chance. Identities and refusals are the same for every graph that passes `audit`.
+
 ## [v0.10.3](https://github.com/chrishayuk/knotrail/releases/tag/v0.10.3) — 2027-01-01
 
 **A way to read all or much of a stored graph once, in order, without keeping it.** Nothing else in the engine has changed. Files and identities stay as they are, and files of v0.10.2 open without a step.

@@ -83,8 +83,8 @@ fn fill(
     meta::set_copy(&tx, &files.copy)?;
     let tips: Vec<Pin> = branches.iter().map(|(_, tip)| *tip).collect();
     let order = Walk::default().add(store, &tips, limit)?;
-    if !order.is_empty() {
-        let pack = files.install(&mut vec![], |out| store.pack(&order, out))?;
+    if !order.pins.is_empty() {
+        let pack = files.install(&mut vec![], |out| store.pack(&order.pins, out))?;
         add_pack(&tx, &pack)?;
     }
     let mut heads = vec![];
@@ -114,7 +114,7 @@ fn check(
 ) -> Result<(), Failure> {
     let mut store = Store::new();
     for pack in packs(db, files)? {
-        store.attach(fs::read(&pack.path)?, pack.pin, Verify::Now)?;
+        pack.attach_to(&mut store, fs::read(&pack.path)?, Verify::Now)?;
     }
     seal::check(db)?;
     notes::check(db)?;

@@ -1,7 +1,10 @@
 //! Object lookup across immutable segments, and staging of new objects.
+#[cfg(feature = "dense")]
+use super::dense::changed::{changes, Change};
 use super::{
     failure::Failure,
     outside::Outside,
+    schema::{Derived, Map},
     segment::{self, Entry, Mounted, Segment, Verify},
 };
 use crate::{pin, Error, Pin};
@@ -26,6 +29,10 @@ pub(crate) trait Objects {
 /// Accepts new objects and names them.
 pub(crate) trait Sink {
     fn put(&mut self, bytes: Vec<u8>) -> Pin;
+    /// Whether it could not keep something. Then going on is for nothing.
+    fn has_failed(&self) -> bool {
+        false
+    }
 }
 /// Names objects without keeping them.
 pub(crate) struct Digests;
@@ -89,6 +96,11 @@ pub struct Store<'b> {
     outside: Option<Outside>,
     /// See [`Store::aside`].
     behind: Option<&'b Store<'b>>,
+    /// Indexes that its repository leaves out.
+    lacks: Vec<Derived>,
+    /// See [`Store::keep_changes`].
+    #[cfg(feature = "dense")]
+    has_changes: bool,
 }
 impl fmt::Debug for Store<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -302,7 +314,7 @@ impl<'b> Store<'b> {
         (objects, attached + mounted + more)
     }
     /// The length of an object, or None if it is not found. A damaged directory can hide it.
-    fn length(&self, id: &Pin) -> Result<Option<usize>, Error> {
+    pub(crate) fn length(&self, id: &Pin) -> Result<Option<usize>, Error> {
         if let Some((_, entry)) = self.index.get(id) {
             return Ok(Some(entry.len));
         }
@@ -334,6 +346,51 @@ impl<'b> Store<'b> {
             (None, Some(outside)) => matches!(outside.lists(&ids), Ok(true)),
             (None, None) => false,
         }
+    }
+    /// The same in the dense form, leaves first. Nothing that has to be read from a
+    /// repository stays in memory. `bases` has for some of the chunks another one that they
+    /// differ little from.
+    #[cfg(feature = "dense")]
+    pub(crate) fn pack_dense(
+        &self,
+        ids: &[Pin],
+        bases: &ByPin<Pin>,
+        out: &mut impl Write,
+    ) -> Result<Pin, Failure> {
+        let mut writer = super::dense::DenseWriter::new(out)?;
+        let mut above: Vec<Vec<Pin>> = vec![];
+        let mut put = |id: &Pin, level: u8| -> Result<Option<u8>, Failure> {
+            let body = self.once(&[*id]).remove(0)?;
+            if pin(&body) != *id {
+                return Err(Error::Damaged.into());
+            }
+            let is = super::dense::level(&body);
+            if is == level {
+                let mut is_written = false;
+                if let Some(near) = bases.get(id) {
+                    let base = writer.base(near);
+                    let old = self.once(&[base]).remove(0)?;
+                    is_written = writer.put_change((*id, &body), (near, &base, &old))?;
+                }
+                if !is_written {
+                    writer.put(*id, &body)?;
+                }
+            }
+            Ok((is > level).then_some(is))
+        };
+        for id in ids {
+            if let Some(level) = put(id, 0)? {
+                let level = usize::from(level);
+                above.resize(above.len().max(level), vec![]);
+                above[level - 1].push(*id);
+            }
+        }
+        for (level, ids) in (1..).zip(&above) {
+            for id in ids {
+                put(id, level)?;
+            }
+        }
+        Ok(writer.finish()?.0)
     }
     /// Write distinct objects as one segment, bodies in the given order, and
     /// return its pin. Each body is rehashed so that damage never spreads.
@@ -373,6 +430,32 @@ impl Objects for Store<'_> {
     }
 }
 impl Store<'_> {
+    /// Say that its repository can keep a chunk as what differs from an older one.
+    #[cfg(feature = "dense")]
+    pub(crate) fn keep_changes(&mut self) {
+        self.has_changes = true;
+    }
+    #[cfg(feature = "dense")]
+    pub(crate) fn keeps_changes(&self) -> bool {
+        self.has_changes || self.behind.is_some_and(Self::keeps_changes)
+    }
+    /// Say which indexes need not be there.
+    #[cfg(feature = "dense")]
+    pub(crate) fn leave_out(&mut self, lacks: Vec<Derived>) {
+        self.lacks = lacks;
+    }
+    /// Whether this map can be absent although nothing is wrong.
+    pub(crate) fn may_lack(&self, map: Map) -> bool {
+        self.lacks.iter().any(|derived| derived.map() == map)
+            || self.behind.is_some_and(|behind| behind.may_lack(map))
+    }
+    /// Tell an index that was left out from an object that is lost.
+    pub(crate) fn explain<T>(&self, map: Map, read: Result<T, Error>) -> Result<T, Error> {
+        match read {
+            Err(Error::Incomplete) if self.may_lack(map) => Err(Error::Unindexed),
+            read => read,
+        }
+    }
     /// The bytes of some objects, each with its own outcome. What has to be read from
     /// outside is not kept.
     pub(crate) fn once(&self, ids: &[Pin]) -> Vec<Result<Cow<'_, [u8]>, Error>> {
@@ -438,6 +521,9 @@ pub(crate) struct Stage<'s> {
     /// Made again although the store has them. Whoever publishes them has to know
     /// whether they are published already.
     shared: ByPin<Vec<u8>>,
+    /// New chunks, each with one that it replaces.
+    #[cfg(feature = "dense")]
+    bases: ByPin<Pin>,
 }
 impl<'s> Stage<'s> {
     pub fn new(store: &'s Store<'s>) -> Self {
@@ -446,7 +532,25 @@ impl<'s> Stage<'s> {
             new: vec![],
             positions: ByPin::default(),
             shared: ByPin::default(),
+            #[cfg(feature = "dense")]
+            bases: ByPin::default(),
         }
+    }
+    /// Note that a new chunk stands where an old one stood. It says nothing of the content.
+    #[cfg(feature = "dense")]
+    pub fn replaces(&mut self, new: Pin, old: Pin) {
+        if new != old {
+            self.bases.insert(new, old);
+        }
+    }
+    /// The new chunks as what differs from older ones, for a repository that keeps them so.
+    #[cfg(feature = "dense")]
+    pub fn changes(&self) -> ByPin<Change> {
+        if !self.store.keeps_changes() {
+            return ByPin::default();
+        }
+        let read = |id: &Pin| self.store.get(id).ok();
+        changes(&self.new, &self.bases, read)
     }
     /// Take back an object that nothing refers to after all. A segment holds
     /// only what its commit needs, so compaction never drops part of one.

@@ -396,6 +396,23 @@ Measured with Rust 1.98 on a shared macOS arm64 machine with 128 GiB of memory. 
 
 A revision covers editing and publishing. It does not follow graph size. A whole ordered1 revision of one million nodes took about 1,030 ms when it was [measured before v0.2.0](performance.md#cost-of-admission-hashing).
 
+**One change in a long row.** An edit of a use reads the whole row and compares it. Only what changed, or has another place now, is then looked up and written. An edit that moves the uses after it, such as an insertion at the front, still writes all of those. The [example](../examples/long_row.rs) replaces the first, middle and last use:
+
+```sh
+cargo run --release --locked --features ordered2 --example long_row -- 1000000
+```
+
+| Uses in the row | v0.10.2, microseconds an edit | Now |
+|---|---:|---:|
+| 1 | 6.1 to 20.7 | 3.8 to 5.3 |
+| 8 | 29.7 to 100 | 13.5 to 23.8 |
+| 64 | 306 to 866 | 62 to 141 |
+| 1,000,000 | 2,710,000 to 9,170,000 | 245,000 to 449,000 |
+
+The least and the most of two runs on a busy machine, each the median of five rounds. The short rows were changed 2,000 to a commit. Identities and refusals are the same for every graph that passes `audit`.
+
+**An edit does not check the uses that it leaves alone.** Up to v0.10.3 it looked each of them up in the indexes, so an edit could come upon damage there, or write a missing index entry again. Now `audit`, or a read of that entry, finds it. A store that was loaded with `Verify::OnRead` can therefore accept an edit beside a damaged part of an index.
+
 The next table is a record. It compares ordered2 with ordered1, which the engine had up to v0.8.0, in memory with the same content. The example no longer measures ordered1. A walk visits a node's uses and their uses.
 
 | | ordered1 | ordered2 | Difference |

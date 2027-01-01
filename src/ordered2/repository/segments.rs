@@ -3,11 +3,18 @@
 //!
 //! A segment in the database is kept in parts of one size, so its middle can be
 //! read without what comes before. A pack is read at a position of its file.
+#[cfg(feature = "dense")]
+use super::{
+    changes,
+    dense::{form, DensePack, Form},
+};
 use super::{
     files::{unread, Files},
     levels::JOINED,
     seal, sql, Pack,
 };
+#[cfg(feature = "dense")]
+use crate::ordered2::dense::changed::{self, Name};
 use crate::{
     ordered2::{
         segment::{self, Entry, ENTRY, HEADER},
@@ -44,6 +51,22 @@ enum Bytes {
     /// The first part, and the one after the last.
     Parts(i64, i64),
     Pack(File),
+    /// A pack in the experimental form, which reads its own directory.
+    #[cfg(feature = "dense")]
+    Dense(Box<DensePack>),
+}
+/// Where an object lies in a segment.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Place {
+    pub entry: Entry,
+    /// 0 for the object itself. Otherwise it is there as a change, see
+    /// `crate::ordered2::dense::changed`.
+    pub kind: u8,
+}
+impl Place {
+    fn whole(entry: Entry) -> Self {
+        Self { entry, kind: 0 }
+    }
 }
 /// One segment and what was read of its directory.
 pub(super) struct Held {
@@ -53,6 +76,8 @@ pub(super) struct Held {
     pub length: usize,
     pub objects: usize,
     bytes: Bytes,
+    /// Whether its objects can be changes of others. It has a directory of its own form.
+    pub is_changed: bool,
     /// Windows of the directory by number.
     directory: BTreeMap<usize, Vec<u8>>,
     /// Their numbers, in the order in which they were read.
@@ -94,6 +119,7 @@ impl Held {
             length: size(length)?,
             objects: size(objects)?,
             bytes,
+            is_changed: false,
             directory: BTreeMap::new(),
             order: VecDeque::new(),
             most: WINDOWS,
@@ -102,13 +128,50 @@ impl Held {
             checked: vec![],
         })
     }
+    /// Bytes before the entries of the directory, and of each entry.
+    fn form(&self) -> (usize, usize) {
+        #[cfg(feature = "dense")]
+        if self.is_changed {
+            return (changed::HEADER, changed::ENTRY);
+        }
+        (HEADER, ENTRY)
+    }
+    /// An entry of the directory.
+    pub fn entry(&mut self, db: &Connection, i: usize) -> Result<Place, Failure> {
+        let (header, entry) = self.form();
+        #[cfg(feature = "dense")]
+        if self.is_changed {
+            // A body ends where the next one begins.
+            let is_last = i + 1 >= self.objects;
+            let len = if is_last { entry } else { 2 * entry };
+            let bytes = self.range(db, header + entry * i, len)?;
+            let (pin, offset, kind) = changed::entry(&bytes)?;
+            let end = match is_last {
+                true => self.length,
+                false => changed::entry(&bytes[entry..])?.1,
+            };
+            let len = end.checked_sub(offset).ok_or(Error::Invalid)?;
+            let entry = Entry { pin, offset, len };
+            return Ok(Place { entry, kind });
+        }
+        let bytes = self.range(db, header + entry * i, entry)?;
+        Ok(Place::whole(Entry::read(&mut Reader::new(&bytes))?))
+    }
     /// Where the bodies begin.
     fn start(&self) -> Result<usize, Error> {
+        let (header, entry) = self.form();
         let start = self
             .objects
-            .checked_mul(ENTRY)
-            .and_then(|n| n.checked_add(HEADER));
+            .checked_mul(entry)
+            .and_then(|n| n.checked_add(header));
         start.filter(|n| *n <= self.length).ok_or(Error::Invalid)
+    }
+    #[cfg(feature = "dense")]
+    fn dense(&mut self) -> Option<&mut DensePack> {
+        match &mut self.bytes {
+            Bytes::Dense(pack) => Some(pack),
+            _ => None,
+        }
     }
     fn load(&self, db: &Connection, window: usize) -> Result<Vec<u8>, Failure> {
         let at = window * PART;
@@ -127,6 +190,9 @@ impl Held {
                 file.read_exact(&mut bytes)?;
                 bytes
             }
+            // It has no windows of this kind.
+            #[cfg(feature = "dense")]
+            Bytes::Dense(_) => return Err(Error::Invalid.into()),
         };
         (found.len() == len)
             .then_some(found)
@@ -134,7 +200,11 @@ impl Held {
     }
     /// How many windows its directory has.
     fn windows(&self) -> usize {
-        self.objects.saturating_mul(ENTRY).div_ceil(PART)
+        #[cfg(feature = "dense")]
+        if let Bytes::Dense(pack) = &self.bytes {
+            return pack.windows();
+        }
+        self.objects.saturating_mul(self.form().1).div_ceil(PART)
     }
     /// Keep no more windows than this, the last ones that were read.
     fn let_go(&mut self, most: usize) {
@@ -169,7 +239,7 @@ impl Held {
         Ok(self.last.as_ref().map_or(&[], |(_, bytes)| bytes))
     }
     /// Some bytes of the segment, which must have them.
-    fn range(&mut self, db: &Connection, at: usize, len: usize) -> Result<Vec<u8>, Failure> {
+    pub fn range(&mut self, db: &Connection, at: usize, len: usize) -> Result<Vec<u8>, Failure> {
         let end = at.checked_add(len).filter(|end| *end <= self.length);
         let end = end.ok_or(Error::Invalid)?;
         let (mut out, mut at) = (Vec::with_capacity(len), at);
@@ -185,8 +255,13 @@ impl Held {
     /// See once that the segment begins as its row says. If not, nothing of it stays, since
     /// somebody may repair it.
     fn look(&mut self, db: &Connection) -> Result<(), Failure> {
+        // Opening one did that.
+        #[cfg(feature = "dense")]
+        if self.dense().is_some() {
+            return Ok(());
+        }
         if !self.is_measured {
-            let head = self.range(db, 0, HEADER)?;
+            let head = self.range(db, 0, self.form().0)?;
             self.begins(&head).inspect_err(|_| self.forget())?;
             self.is_measured = true;
         }
@@ -200,6 +275,9 @@ impl Held {
         }
     }
     fn begins(&self, head: &[u8]) -> Result<(), Error> {
+        #[cfg(feature = "dense")]
+        let found = changes::measure(head, self.length)?;
+        #[cfg(not(feature = "dense"))]
         let found = segment::measure(head, self.length)?;
         (found == (self.objects, self.start()?))
             .then_some(())
@@ -222,22 +300,78 @@ impl Held {
         }
         Ok(self.begins(&head)?)
     }
-    fn find(&mut self, db: &Connection, id: &Pin) -> Result<Option<Entry>, Failure> {
+    fn find(&mut self, db: &Connection, id: &Pin) -> Result<Option<Place>, Failure> {
+        #[cfg(feature = "dense")]
+        if let Some(pack) = self.dense() {
+            // Only its block says how long it is, see [`Listing::length`].
+            let entry = |number| Entry {
+                pin: *id,
+                offset: number,
+                len: 0,
+            };
+            return Ok(pack.find(id)?.map(entry).map(Place::whole));
+        }
         self.look(db)?;
+        let mut kind = 0;
         let found = segment::search(self.objects, id, |i| {
-            let bytes = self.range(db, HEADER + ENTRY * i, ENTRY)?;
-            Ok::<_, Failure>(Entry::read(&mut Reader::new(&bytes))?)
+            let place = self.entry(db, i)?;
+            // The last one that is looked at is the one that is found.
+            kind = place.kind;
+            Ok::<_, Failure>(place.entry)
         })?;
-        Ok(found.map(|(_, entry)| entry))
+        Ok(found.map(|(_, entry)| Place { entry, kind }))
+    }
+    /// An object whose digest begins like this.
+    #[cfg(feature = "dense")]
+    pub fn find_name(&mut self, db: &Connection, name: &Name) -> Result<Option<Place>, Failure> {
+        let least = changed::least(name);
+        if let Some(pack) = self.dense() {
+            let found = pack
+                .find_from(&least)?
+                .filter(|(pin, _)| pin.starts_with(name));
+            let whole = |(pin, offset)| {
+                Place::whole(Entry {
+                    pin,
+                    offset,
+                    len: 0,
+                })
+            };
+            return Ok(found.map(whole));
+        }
+        self.look(db)?;
+        let mut from = (0, 0);
+        segment::search_from(&mut from, self.objects, &least, |i| {
+            self.entry(db, i).map(|place| place.entry)
+        })?;
+        // The first one that is not smaller.
+        if from.0 >= self.objects {
+            return Ok(None);
+        }
+        let found = self.entry(db, from.0)?;
+        Ok(found.entry.pin.starts_with(name).then_some(found))
     }
     /// Leave out those that its directory lists. They are in order, so the directory is gone
     /// through once.
     #[cfg(feature = "compute")]
     fn cross_out(&mut self, db: &Connection, ids: &mut Vec<Pin>) -> Result<(), Failure> {
+        #[cfg(feature = "dense")]
+        if let Some(pack) = self.dense() {
+            let mut left = vec![];
+            for id in ids.iter() {
+                if pack.find(id)?.is_none() {
+                    left.push(*id);
+                }
+            }
+            *ids = left;
+            return Ok(());
+        }
         self.look(db)?;
         let (mut from, mut left) = ((0, 0), Vec::with_capacity(ids.len()));
         for id in ids.iter() {
             let found = segment::search_from(&mut from, self.objects, id, |i| {
+                if self.is_changed {
+                    return self.entry(db, i).map(|place| place.entry);
+                }
                 let at = HEADER + ENTRY * i;
                 let (window, within) = (at / PART, at % PART);
                 // Most entries lie in one window. Those need no copy.
@@ -246,8 +380,7 @@ impl Held {
                     let bytes = bytes.ok_or(Error::Invalid)?;
                     return Ok(Entry::read(&mut Reader::new(bytes))?);
                 }
-                let bytes = self.range(db, at, ENTRY)?;
-                Ok::<_, Failure>(Entry::read(&mut Reader::new(&bytes))?)
+                self.entry(db, i).map(|place| place.entry)
             })?;
             if found.is_none() {
                 left.push(*id);
@@ -258,14 +391,31 @@ impl Held {
     }
     /// Read it again next time. Somebody may have repaired what was damaged. The digests
     /// of the windows stay, since they are those of the directory that the pin names.
-    fn forget(&mut self) {
+    pub fn forget(&mut self) {
+        #[cfg(feature = "dense")]
+        if let Some(pack) = self.dense() {
+            pack.forget();
+        }
         self.directory.clear();
         self.order.clear();
         self.last = None;
         self.is_measured = false;
     }
+    /// Whether the whole directory was compared with the pin.
+    fn is_checked(&self) -> bool {
+        match &self.bytes {
+            #[cfg(feature = "dense")]
+            Bytes::Dense(pack) => pack.is_checked(),
+            _ => !self.checked.is_empty(),
+        }
+    }
     /// An object, compared with its digest.
     pub fn body(&mut self, db: &Connection, entry: &Entry) -> Result<Vec<u8>, Failure> {
+        #[cfg(feature = "dense")]
+        if let Some(pack) = self.dense() {
+            let body = pack.body(&entry.pin, entry.offset);
+            return body.inspect_err(|_| self.forget());
+        }
         // The entry can come from a damaged directory too.
         let body = self.range(db, entry.offset, entry.len);
         let body = body.inspect_err(|_| self.forget())?;
@@ -292,8 +442,12 @@ impl Held {
     }
     /// Compare the whole directory with the pin of the segment, one window after the other,
     /// and note the digest of each. As [`Held::entries`], and nothing of it stays.
-    fn compare(&mut self, db: &Connection) -> Result<(), Failure> {
-        let start = self.start()?;
+    pub fn compare(&mut self, db: &Connection) -> Result<(), Failure> {
+        #[cfg(feature = "dense")]
+        if let Some(pack) = self.dense() {
+            return pack.check();
+        }
+        let (start, (header, entry)) = (self.start()?, self.form());
         self.measure(db)?;
         let mut whole = Sha256::new();
         let mut checked = Vec::with_capacity(start.div_ceil(PART));
@@ -304,10 +458,10 @@ impl Held {
             let part = listed(self.window(db, window)?, window, start);
             whole.update(part);
             checked.push(pin(part));
-            rest.extend(if window == 0 { &part[HEADER..] } else { part });
-            let ends = rest.len() - rest.len() % ENTRY;
-            for entry in rest[..ends].as_chunks::<ENTRY>().0 {
-                let next = Entry::read(&mut Reader::new(entry))?.pin;
+            rest.extend(if window == 0 { &part[header..] } else { part });
+            let ends = rest.len() - rest.len() % entry;
+            for entry in rest[..ends].chunks_exact(entry) {
+                let next = Reader::new(entry).pin()?;
                 is_sorted &= last.replace(next).is_none_or(|last| last < next);
             }
             rest.drain(..ends);
@@ -331,7 +485,7 @@ impl Held {
     pub fn parts(&self) -> Option<(i64, i64)> {
         match self.bytes {
             Bytes::Parts(first, end) => Some((first, end)),
-            Bytes::Pack(_) => None,
+            _ => None,
         }
     }
 }
@@ -396,6 +550,8 @@ pub(super) fn packs(db: &Connection, files: &Files) -> Result<Vec<Pack>, Failure
     };
     rows.map(read).collect()
 }
+/// How a segment is asked for an object.
+pub(super) type Look<'l> = &'l dyn Fn(&mut Held) -> Result<Option<Place>, Failure>;
 /// All segments of a repository at one moment, the newest first and the packs
 /// last. Use it inside one transaction, or read it again.
 #[derive(Default)]
@@ -421,11 +577,35 @@ impl Listing {
                 _ => {
                     pack.check()?;
                     let file = File::open(&pack.path).map_err(|e| unread(&e, &pack.path))?;
+                    #[cfg(feature = "dense")]
+                    let mut file = file;
                     let sizes = [pack.length, pack.objects].map(i64::try_from);
                     let [Ok(length), Ok(objects)] = sizes else {
                         return Err(Error::Invalid.into());
                     };
-                    Held::new(None, pack.pin, (length, objects), Bytes::Pack(file))?
+                    #[cfg(feature = "dense")]
+                    let form = form(&mut file).map_err(|e| unread(&e, &pack.path))?;
+                    #[cfg(feature = "dense")]
+                    let bytes = match form {
+                        Form::Dense => {
+                            super::dense::expect(db)?;
+                            Bytes::Dense(Box::new(DensePack::open(file, &pack, WINDOWS)?))
+                        }
+                        Form::Usual => Bytes::Pack(file),
+                        Form::Changed => {
+                            changes::expect(db)?;
+                            Bytes::Pack(file)
+                        }
+                    };
+                    #[cfg(not(feature = "dense"))]
+                    let bytes = Bytes::Pack(file);
+                    #[cfg_attr(not(feature = "dense"), allow(unused_mut))]
+                    let mut held = Held::new(None, pack.pin, (length, objects), bytes)?;
+                    #[cfg(feature = "dense")]
+                    {
+                        held.is_changed = form == Form::Changed;
+                    }
+                    held
                 }
             });
         }
@@ -448,11 +628,18 @@ impl Listing {
                 None => usize::MAX,
             };
             held.let_go(held.most);
+            #[cfg(feature = "dense")]
+            {
+                let most = held.most;
+                held.dense().into_iter().for_each(|pack| pack.hold(most));
+            }
         }
     }
     /// Those in the database, the newest first.
     fn rows(db: &Connection, before: &mut BTreeMap<Pin, Held>) -> Result<Vec<Held>, Failure> {
         let mut out = vec![];
+        #[cfg(feature = "dense")]
+        let has_changes = changes::are_there(db)?;
         let mut stmt = db.prepare_cached(sql::SEGMENTS)?;
         let mut rows = stmt.query([])?;
         while let Some(r) = rows.next()? {
@@ -473,6 +660,12 @@ impl Listing {
                 held.order = before.order;
                 held.most = before.most;
                 held.checked = before.checked;
+                held.is_changed = before.is_changed;
+            } else {
+                #[cfg(feature = "dense")]
+                if has_changes {
+                    held.is_changed = changes::is_changed(db, row.part)?;
+                }
             }
             out.push(held);
         }
@@ -566,11 +759,18 @@ impl Listing {
     ///
     /// A segment that is damaged says nothing of the others, so they are searched too. Only
     /// if none of them has it, this is refused because of the damage.
-    pub fn find(&mut self, db: &Connection, id: &Pin) -> Result<Option<(usize, Entry)>, Failure> {
+    pub fn find(&mut self, db: &Connection, id: &Pin) -> Result<Option<(usize, Place)>, Failure> {
+        self.search(db, &|held| held.find(db, id))
+    }
+    fn search(
+        &mut self,
+        db: &Connection,
+        look: Look<'_>,
+    ) -> Result<Option<(usize, Place)>, Failure> {
         let mut damaged = None;
         for (i, held) in self.0.iter_mut().enumerate() {
-            match held.find(db, id) {
-                Ok(Some(entry)) => return Ok(Some((i, entry))),
+            match look(held) {
+                Ok(Some(place)) => return Ok(Some((i, place))),
                 Ok(None) => {}
                 Err(Failure::Graph(_)) => damaged = damaged.or(Some(i)),
                 Err(unread) => return Err(unread),
@@ -580,7 +780,7 @@ impl Listing {
             return Ok(None);
         };
         self.0[i].measure(db)?;
-        Ok(self.0[i].find(db, id)?.map(|entry| (i, entry)))
+        Ok(look(&mut self.0[i])?.map(|place| (i, place)))
     }
     /// Whether the directories list all of these, which are in order and each once. False
     /// says nothing, since a damaged directory can hide an object.
@@ -608,12 +808,19 @@ impl Listing {
         &mut self,
         db: &Connection,
         id: &Pin,
-    ) -> Result<Option<(usize, Entry)>, Failure> {
+    ) -> Result<Option<(usize, Place)>, Failure> {
+        self.search_surely(db, &|held| held.find(db, id))
+    }
+    pub(super) fn search_surely(
+        &mut self,
+        db: &Connection,
+        look: Look<'_>,
+    ) -> Result<Option<(usize, Place)>, Failure> {
         loop {
-            if let Some(found) = self.find(db, id)? {
+            if let Some(found) = self.search(db, look)? {
                 return Ok(Some(found));
             }
-            let is_new = |held: &&mut Held| held.checked.is_empty();
+            let is_new = |held: &&mut Held| !held.is_checked();
             let mut are_checked = true;
             for held in self.0.iter_mut().filter(is_new) {
                 held.compare(db)?;
@@ -627,9 +834,33 @@ impl Listing {
     /// An object, or None if no segment has it.
     pub fn read_object(&mut self, db: &Connection, id: &Pin) -> Result<Option<Vec<u8>>, Failure> {
         let found = self.find_surely(db, id)?;
-        found
-            .map(|(i, entry)| self.0[i].body(db, &entry))
-            .transpose()
+        found.map(|found| self.body(db, found)).transpose()
+    }
+    /// An object that was found, compared with its digest.
+    pub fn body(
+        &mut self,
+        db: &Connection,
+        (i, place): (usize, Place),
+    ) -> Result<Vec<u8>, Failure> {
+        #[cfg(feature = "dense")]
+        if self.0[i].is_changed {
+            return self.make(db, (i, place));
+        }
+        self.0[i].body(db, &place.entry)
+    }
+    /// How long it is.
+    pub fn length(
+        &mut self,
+        db: &Connection,
+        (i, place): (usize, Place),
+    ) -> Result<usize, Failure> {
+        // Only its block, or its base, says how long it is.
+        #[cfg(feature = "dense")]
+        if self.0[i].is_changed || matches!(self.0[i].bytes, Bytes::Dense(_)) {
+            return Ok(self.body(db, (i, place))?.len());
+        }
+        let _ = (db, i);
+        Ok(place.entry.len)
     }
     /// One that something else names.
     pub fn get(&mut self, db: &Connection, id: &Pin) -> Result<Vec<u8>, Failure> {
@@ -671,7 +902,8 @@ mod tests {
             db.execute_batch(
                 "CREATE TABLE knotrail_segment(sequence INTEGER PRIMARY KEY, level INTEGER,
                    pin BLOB, length INTEGER, objects INTEGER, part INTEGER);
-                 CREATE TABLE knotrail_part(part INTEGER PRIMARY KEY, data BLOB);",
+                 CREATE TABLE knotrail_part(part INTEGER PRIMARY KEY, data BLOB);
+                 CREATE TABLE knotrail_feature(name TEXT PRIMARY KEY, version INTEGER, need TEXT);",
             )
             .unwrap();
             let listing = Listing::default();

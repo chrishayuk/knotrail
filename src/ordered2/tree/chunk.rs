@@ -10,7 +10,7 @@ use crate::{
 use std::{cmp::Ordering, ops::Range};
 
 /// Entries per chunk, bounded so that adversarial keys stay cheap.
-pub(super) const MAX_ENTRIES: usize = 128;
+pub(crate) const MAX_ENTRIES: usize = 128;
 /// Third detail byte. Any other column layout is refused. The header has a
 /// width for every word that a key can have, so longer keys are another layout.
 const fn encoding<const W: usize>() -> u8 {
@@ -235,7 +235,7 @@ impl<const W: usize> Link<W> {
 }
 /// Owned entries of a chunk under construction.
 #[derive(Default)]
-pub(super) struct Entries<const W: usize = WORDS> {
+pub(crate) struct Entries<const W: usize = WORDS> {
     keys: Vec<Key<W>>,
     ends: Vec<u32>,
     values: Vec<u8>,

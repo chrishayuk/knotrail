@@ -22,6 +22,8 @@ mod apply;
 mod assemble;
 mod audit;
 mod commit;
+#[cfg(any(test, feature = "dense"))]
+mod dense;
 mod diff;
 mod edge;
 pub(crate) mod edit;
@@ -38,6 +40,8 @@ mod record;
 mod repository;
 mod schema;
 mod segment;
+#[cfg(feature = "dense")]
+mod spill;
 pub(crate) mod store;
 #[cfg(feature = "sqlite")]
 pub(crate) mod sum;
@@ -48,6 +52,9 @@ pub(crate) mod wire;
 
 pub use audit::{audit, verify_history};
 pub use commit::{commit, Commit};
+#[cfg(feature = "dense")]
+#[doc(hidden)]
+pub use dense::lab as dense_lab;
 #[cfg(feature = "compute")]
 pub(crate) use diff::diff_within;
 pub use diff::{diff, Change, Diff};
@@ -64,10 +71,14 @@ pub use merge::{merge, revert, Conflict, Merged};
 #[cfg(feature = "compute")]
 pub(crate) use record::Checked;
 pub use record::{Body, Record, Value};
+#[cfg(feature = "dense")]
+pub use repository::DamagedBlock;
 #[cfg(all(feature = "compute", feature = "sqlite"))]
 pub(crate) use repository::{heads, pages, seal, seen, sessions, soundness};
 #[cfg(feature = "sqlite")]
 pub use repository::{Durability, Note, Pack, Recognised, Recovered, Repository, UnfitCheckpoint};
+#[cfg(feature = "dense")]
+pub use schema::Derived;
 #[cfg(feature = "query")]
 pub(crate) use schema::{node_key, slot_key, use_key, Map};
 pub use segment::{Segment, Verify};
