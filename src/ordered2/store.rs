@@ -244,7 +244,6 @@ impl<'b> Store<'b> {
     /// A store that reads the same, and keeps what it has to read for itself. A call that
     /// goes through many commits makes a new one from time to time, as nobody can give up
     /// what a store has read while somebody borrows from it. None if there is no limit.
-    #[cfg(feature = "compute")]
     pub(crate) fn aside(&self) -> Option<Store<'_>> {
         let (most, outside) = (self.most?, self.outside.as_ref()?);
         Some(Store {
@@ -255,7 +254,6 @@ impl<'b> Store<'b> {
         })
     }
     /// Whether such a store has read so much that it is time for a new one.
-    #[cfg(feature = "compute")]
     pub(crate) fn is_full(&self) -> bool {
         self.in_memory() > self.most.map_or(usize::MAX, |most| most / 4)
     }

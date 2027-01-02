@@ -4,6 +4,7 @@
 
 ### Changed
 
+- **`verify_history` stays within the limit of its store** (#189). With `Store::hold_at_most`, what it reads is kept apart, up to a quarter of the limit, and given up when that is full, and the store keeps nothing more. Commits share most of what they read, so a smaller limit reads more again. Without a limit it keeps the graphs of the history, as before. What is checked is the same.
 - **`pip install knotrail` from source refuses Windows,** with a message that names #188 and #163. The library built there could not save, and could not open a repository read-only. Set `KNOTRAIL_BUILD_ON_WINDOWS=1` to build it anyway.
 
 ## [v0.12.0](https://github.com/chrishayuk/knotrail/releases/tag/v0.12.0) — 2027-01-02

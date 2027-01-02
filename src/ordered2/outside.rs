@@ -101,7 +101,6 @@ impl Outside {
         }
     }
     /// The same source, with nothing read from it yet.
-    #[cfg(feature = "compute")]
     pub fn anew(&self) -> Self {
         Self {
             source: self.source.clone(),
