@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+
+- **`pip install knotrail` from source refuses Windows,** with a message that names #188 and #163. The library built there could not save, and could not open a repository read-only. Set `KNOTRAIL_BUILD_ON_WINDOWS=1` to build it anyway.
+
 ### Fixed
 
 - **A backup into a folder that does not exist is refused with the folder named,** before the original is checked. It was refused with a bare "No such file or directory".
