@@ -1,0 +1,130 @@
+# Builds the Python package and tries it. It uploads nothing to any registry and
+# has no secrets. The wheels are kept as artifacts of the run. See
+# docs/python-packaging.md.
+name: Wheels
+on:
+  workflow_dispatch:
+  workflow_call: # From publish.yml, which uploads what was tested here.
+  pull_request:
+    paths: ["bindings/**", "pyproject.toml", ".github/workflows/wheels.yml"]
+permissions:
+  contents: read
+# What builds the files that are published is named exactly, the tools by digest too.
+env:
+  RUST: "1.101.0"
+# Runs of its own, so that waiting for a Mac holds up no other check.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  linux:
+    name: ${{ matrix.image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {image: manylinux_2_28_x86_64, digest: "sha256:8b07e7e2192a5b19e30453e93b3e7298989f8f8170a1b067a4c997d94a721851", runner: ubuntu-latest}
+          - {image: manylinux_2_28_aarch64, digest: "sha256:b646bdac16619cbb3eb9aa48439b707942ec821a51803d12df3478cb1c2739cb", runner: ubuntu-24.04-arm}
+          - {image: musllinux_1_2_x86_64, digest: "sha256:5ca07bf67c0829c05cafb98f2b13376cd70f3a44a87caefac2cef2763f382c10", runner: ubuntu-latest}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: {persist-credentials: false}
+      - name: Build, and test with every Python of the image
+        run: |
+          docker run --rm -v "$PWD:/wheel-builder" -w /wheel-builder \
+            -e RUST="$RUST" -e RUSTFLAGS="${{ startsWith(matrix.image, 'musl') && '-Ctarget-feature=-crt-static' || '' }}" \
+            "quay.io/pypa/${{ matrix.image }}@${{ matrix.digest }}" sh -euc '
+              curl --proto =https -sSf https://sh.rustup.rs | sh -s -- -y -q --profile minimal --default-toolchain "$RUST"
+              export PATH="$HOME/.cargo/bin:$PATH"
+              pythons=$(ls /opt/python/cp3*/bin/python | grep -v "t/bin")
+              export PYTHON=$(echo "$pythons" | head -1) CHECKED_WITH="$pythons"
+              bindings/wheel.sh dist
+              auditwheel show dist/*.whl
+              chmod -R a+rX target/release dist'
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        if: startsWith(matrix.image, 'many')
+        with: {python-version: "3.13"}
+      - name: Test on the system of the runner too
+        if: startsWith(matrix.image, 'many')
+        run: |
+          python bindings/python/check_wheel.py dist/*.whl \
+            target/release/examples target/release/panics-libknotrail_c.so
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: {name: "wheel-${{ matrix.image }}", path: dist/*.whl, if-no-files-found: error}
+  # One job for both processors, since Macs are scarce.
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: {persist-credentials: false}
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with: {toolchain: "1.101.0", targets: "aarch64-apple-darwin,x86_64-apple-darwin"}
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        id: intel
+        with: {python-version: "3.12", architecture: x64}
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        id: arm
+        with: {python-version: "3.12", architecture: arm64}
+      - name: Build and test for Apple silicon
+        run: PYTHON="${{ steps.arm.outputs.python-path }}" bindings/wheel.sh dist
+      - name: Build and test for Intel, under Rosetta
+        # The Python of the runner holds both processors and starts as arm64 by
+        # itself. Under arch it is Intel, and so is every process it starts.
+        run: |
+          intel="$RUNNER_TEMP/intel-python"
+          printf '#!/bin/sh\nexec arch -x86_64 "%s" "$@"\n' "${{ steps.intel.outputs.python-path }}" >"$intel"
+          chmod +x "$intel"
+          "$intel" -c 'import platform; assert platform.machine() == "x86_64", platform.machine()'
+          PYTHON="${{ steps.arm.outputs.python-path }}" CARGO_BUILD_TARGET=x86_64-apple-darwin \
+            CHECKED_WITH="$intel" bindings/wheel.sh dist
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: {name: wheel-macos, path: dist/*.whl, if-no-files-found: error}
+  # Not a platform that Knotrail supports. This shows how far it is from one.
+  windows:
+    name: Windows, only tried
+    runs-on: windows-latest
+    continue-on-error: true
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: {persist-credentials: false}
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with: {toolchain: "1.101.0"}
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with: {python-version: "3.12"}
+      - run: PYTHON=python bindings/wheel.sh dist
+        shell: bash
+  source:
+    name: Source distribution
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: {persist-credentials: false}
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with: {toolchain: "1.101.0"}
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with: {python-version: "3.12"}
+      - name: Build it and check what the registry would check
+        run: |
+          python -m pip install build==1.6.1 twine==7.0.0
+          python -m build --sdist --outdir dist
+          python -m twine check --strict dist/*
+      - name: Install it with Rust
+        run: |
+          mkdir "$RUNNER_TEMP/empty"
+          python -m venv "$RUNNER_TEMP/environment"
+          "$RUNNER_TEMP/environment/bin/python" -m pip install dist/*.tar.gz
+          cd "$RUNNER_TEMP/empty"
+          "$RUNNER_TEMP/environment/bin/python" -c "import knotrail; knotrail.Store()"
+      - name: Without Rust it says what is missing
+        run: |
+          if docker run --rm -v "$PWD/dist:/dist:ro" python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76 \
+            sh -c "pip install /dist/*.tar.gz" >said 2>&1; then exit 1; fi
+          cat said
+          grep "there is no .cargo. on the PATH" said
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: {name: source, path: dist/*.tar.gz, if-no-files-found: error}

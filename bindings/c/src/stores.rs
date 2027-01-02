@@ -24,6 +24,7 @@ pub(crate) struct Shelf {
     /// Changes of sessions that read the store while the host runs. Whoever
     /// starts one or wants to write holds this until it has the store. So a
     /// writer waits only if there are none, for calls that end by themselves.
+    /// [`TRYING`] while one call has the store for itself and runs the host.
     computing: Mutex<usize>,
     repository: Option<Mutex<Repository>>,
 }
@@ -33,6 +34,19 @@ pub(crate) struct Computing<'s> {
     _count: Count<'s>,
     pub store: Reading<'s>,
 }
+/// The store for one call that writes and runs the host.
+pub(crate) struct Trying<'s> {
+    // Counts down after the store is let go.
+    pub store: RwLockWriteGuard<'s, Store<'static>>,
+    _end: End<'s>,
+}
+struct End<'s>(&'s Mutex<usize>);
+impl Drop for End<'_> {
+    fn drop(&mut self) {
+        *counted(self.0) = 0;
+    }
+}
+const TRYING: usize = usize::MAX;
 type Reading<'s> = RwLockReadGuard<'s, Store<'static>>;
 struct Count<'s>(&'s Mutex<usize>);
 impl Drop for Count<'_> {
@@ -46,17 +60,37 @@ fn counted(count: &Mutex<usize>) -> MutexGuard<'_, usize> {
 }
 impl Shelf {
     /// For a call that asks nothing of the host. It waits for a commit.
+    /// While something is tried it refuses: this may be one of its operations.
     pub fn read(&self) -> Result<Reading<'_>> {
-        waited(self.store.read())
+        match *counted(&self.computing) {
+            TRYING => Err(Refused::busy()),
+            _ => waited(self.store.read()),
+        }
     }
     /// For a call that may ask the host.
     pub fn compute(&self) -> Result<Computing<'_>> {
         let mut computing = counted(&self.computing);
-        let store = self.read()?;
+        if *computing == TRYING {
+            return Err(Refused::busy());
+        }
+        let store = waited(self.store.read())?;
         *computing += 1;
         drop(computing);
         let _count = Count(&self.computing);
         Ok(Computing { _count, store })
+    }
+    /// For a call that writes and may ask the host. Until it ends, all others that
+    /// need the store are refused.
+    pub fn alone(&self) -> Result<Trying<'_>> {
+        let mut computing = counted(&self.computing);
+        if *computing != 0 {
+            return Err(Refused::busy());
+        }
+        let store = waited(self.store.write())?;
+        *computing = TRYING;
+        drop(computing);
+        let _end = End(&self.computing);
+        Ok(Trying { store, _end })
     }
     /// Wait for other calls, but refuse while a session computes: this may be
     /// one of its operations, or something that an operation waits for.
@@ -129,8 +163,15 @@ pub(crate) fn heads(request: &Value) -> Result<Value> {
 }
 pub(crate) fn branch(request: &Value) -> Result<Value> {
     let shelf = find(request)?;
-    let mut repository = shelf.repository()?;
-    let tip = repository.branch(text(request, "name")?, text(request, "from")?)?;
+    let name = text(request, "name")?;
+    let tip = match (&request["from"], option(&request["commit"], pin)?) {
+        (Value::Null, Some(commit)) => {
+            let store = shelf.read()?;
+            shelf.repository()?.branch_at(name, commit, &store)?
+        }
+        (_, None) => shelf.repository()?.branch(name, text(request, "from")?)?,
+        _ => return Err(Refused::request("a branch starts in one place")),
+    };
     Ok(hex(&tip).into())
 }
 pub(crate) fn attach(request: &Value) -> Result<Value> {
