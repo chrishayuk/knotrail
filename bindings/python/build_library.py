@@ -9,6 +9,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import sysconfig
 import tempfile
 from pathlib import Path
@@ -24,6 +25,12 @@ That needs Rust, and there is no `cargo` on the PATH. Install Rust {rust} or
 newer from https://rustup.rs and a C compiler, then try again. For the platforms
 that have wheels, see
 https://github.com/chrishayuk/knotrail/blob/main/docs/python-packaging.md"""
+WINDOWS = """\
+Knotrail cannot be built for Windows yet. The library builds there, but it
+cannot save, and cannot open a repository read-only: see
+https://github.com/chrishayuk/knotrail/issues/188 and
+https://github.com/chrishayuk/knotrail/issues/163. To build it anyway, to work
+on those, set KNOTRAIL_BUILD_ON_WINDOWS=1."""
 EDITABLE = """\
 Knotrail cannot be installed as editable, since the library would then not
 follow the sources. Run bindings/check.sh. It builds the library and shows what
@@ -87,6 +94,8 @@ class BuildLibrary(BuildHookInterface):
         ours = root / "bindings/python/knotrail/_version.py"
         if f'VERSION = "{engine}"' not in ours.read_text(encoding="utf-8").splitlines():
             self.app.abort(f"{ours} does not name version {engine} of Cargo.toml")
+        if sys.platform == "win32" and not os.environ.get("KNOTRAIL_BUILD_ON_WINDOWS"):
+            self.app.abort(WINDOWS)
         if version == "editable":
             self.app.abort(EDITABLE)
         if not shutil.which("cargo"):

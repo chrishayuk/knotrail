@@ -5,6 +5,7 @@
 ### Changed
 
 - **A compute session works out a result's identity only when something asks for it** ([#164](https://github.com/chrishayuk/knotrail/issues/164)): a reader that depends on the value alone, a save, a checkpoint, `check`, the effects of a probe, or what a change reports. Before, every result was given to `Operations::identity` as soon as it was made. With `Dependence::History`, the default, a chain over rows of 12,000 numbers took 86 microseconds an input and not 501, against 58 for a plain loop, and asked for one identity an input and not 13. Stopping early after `skip_provenance`, it took 129 and not 506. With `Dependence::Value` every reader needs the identity of what it read, so it took 465 and not 503. A save works out the identities of what it writes before it takes the write lock. No identity, cause, value or file changes: a result's identity is the same whenever it is worked out, and every copy of a result shares it.
+- **`pip install knotrail` from source refuses Windows,** with a message that names #188 and #163. The library built there could not save, and could not open a repository read-only. Set `KNOTRAIL_BUILD_ON_WINDOWS=1` to build it anyway.
 
 ## [v0.12.0](https://github.com/chrishayuk/knotrail/releases/tag/v0.12.0) — 2027-01-02
 
