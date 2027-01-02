@@ -95,8 +95,11 @@ jobs:
         with: {toolchain: "1.101.0"}
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with: {python-version: "3.12"}
+      # The build refuses Windows until #188 and #163 are fixed. This job is there to work on them.
       - run: PYTHON=python bindings/wheel.sh dist
         shell: bash
+        env:
+          KNOTRAIL_BUILD_ON_WINDOWS: "1"
   source:
     name: Source distribution
     runs-on: ubuntu-latest
