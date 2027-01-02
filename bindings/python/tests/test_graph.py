@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 
 import knotrail as kt
@@ -504,16 +505,22 @@ class Limits(unittest.TestCase):
 
     def stopped(self, graph, new, old, given):
         """Stop at any moment, many times. Returns how many changes were stopped."""
-        is_done, count = threading.Event(), 0
+        is_stopping, is_done, count, tries = threading.Event(), threading.Event(), 0, 0
 
         def stop():
             while not is_done.is_set():
                 graph.stop()
+                is_stopping.set()
 
-        for _ in range(300):
+        # On a fast machine a change can be over before any stop meets it.
+        latest = time.monotonic() + 60
+        while tries < 300 or not count and time.monotonic() < latest:
+            tries += 1
             thread = threading.Thread(target=stop, daemon=True)
+            is_stopping.clear()
             is_done.clear()
             thread.start()
+            is_stopping.wait()
             try:
                 graph.change(0, new)
                 expected = [3, 3, 19]
