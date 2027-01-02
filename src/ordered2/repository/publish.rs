@@ -1211,4 +1211,54 @@ mod tests {
             other.publish_packed("main", &again, &[])
         });
     }
+    /// **A compaction reads the chunks behind a list once for it, and once to write them.** For
+    /// a while it read them three times for the list alone.
+    #[cfg(feature = "dense")]
+    #[test]
+    fn a_compaction_does_not_read_for_each_step_of_a_list() {
+        use super::super::shelf::ASKED;
+        use crate::ordered2::{EdgeDecl, Store};
+        const NODES: u64 = 20_000;
+        const COMMITS: u64 = 40;
+        let scratch = Scratch::new("lists-once");
+        let mut repo = Repository::create(&scratch.0.join("graph"), Durability::System).unwrap();
+        let mut store = Store::new();
+        let named = |id, origin| Edit::PutNode(id, Body::new("Op", origin, &[]).unwrap());
+        let edge = |owner: u64, weight| EdgeDecl {
+            id: owner,
+            target: owner % NODES + 1,
+            port: 0,
+            weight,
+            body: Body::new("USES", 1, &[]).unwrap(),
+        };
+        let first: Vec<_> = (1..=NODES)
+            .map(|id| named(id, 1))
+            .chain((1..=NODES).map(|id| Edit::SetRow(id, vec![edge(id, 1.0)])))
+            .collect();
+        let made = commit(&store, &[], &first).unwrap();
+        repo.publish("main", &made, &[]).unwrap();
+        let mut tip = made.admit(&mut store).unwrap();
+        repo.compact_dense(&store, &[], 1_000).unwrap();
+        for n in 1..=COMMITS {
+            let at = |k: u64| (n * 7_919 + k * 997) % NODES + 1;
+            let edits: Vec<_> = (0..40)
+                .map(|k| match k % 2 {
+                    0 => named(at(k), n + 1),
+                    _ => Edit::ReplaceEdge(edge(at(k), 1.0 + n as f64)),
+                })
+                .collect();
+            let made = commit(&store, &[tip], &edits).unwrap();
+            repo.publish("main", &made, &[]).unwrap();
+            tip = made.admit(&mut store).unwrap();
+        }
+        let store = repo.load(Verify::OnRead).unwrap();
+        let objects = store.size().0;
+        ASKED.set(0);
+        repo.compact_dense(&store, &[], 1_000).unwrap();
+        let asked = ASKED.get();
+        eprintln!("asked {asked} of {objects}");
+        assert!(asked < 2 * objects, "{asked} of {objects}");
+        let store = repo.load(Verify::Now).unwrap();
+        assert_eq!(verify_history(&store, tip, 1_000), Ok(COMMITS as usize + 1));
+    }
 }

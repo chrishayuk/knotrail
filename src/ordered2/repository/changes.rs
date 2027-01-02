@@ -27,7 +27,7 @@ use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use std::{
     borrow::Cow,
     cell::{Cell, RefCell},
-    collections::{BTreeMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     fs::File,
     io::{Read, Seek, Write},
 };
@@ -305,6 +305,51 @@ const SAVES: usize = 4 << 10;
 const LONGEST: usize = u32::MAX as usize - changed::HEADER - size_of::<Pin>();
 /// A whole segment, and what is in it.
 type Filled = (Vec<u8>, HashSet<Pin>);
+/// Bytes of chunks that stay in memory while the lists of a history are made.
+const CHUNKS: usize = 64 << 20;
+/// Chunks that are read at once. To begin a transaction costs more than to read one.
+const TOGETHER: usize = 32;
+/// Objects of a store, where a list asks for the same ones up to three times: for the places
+/// of its uses, to write it, and to make it again.
+struct Again<'s> {
+    store: &'s Store<'s>,
+    held: HashMap<Pin, Vec<u8>>,
+    bytes: usize,
+}
+impl<'s> Again<'s> {
+    fn new(store: &'s Store<'s>) -> Self {
+        Self {
+            store,
+            held: HashMap::new(),
+            bytes: 0,
+        }
+    }
+    /// Read those that are not held, and hold them.
+    fn read(&mut self, ids: &[Pin]) -> Result<(), Failure> {
+        let mut away = ids.to_vec();
+        away.retain(|id| !self.held.contains_key(id));
+        for (id, body) in away.iter().zip(self.store.once(&away)) {
+            let body = body?;
+            if pin(&body) != *id {
+                return Err(Error::Damaged.into());
+            }
+            self.bytes += body.len();
+            self.held.insert(*id, body.into_owned());
+        }
+        Ok(())
+    }
+    fn get(&mut self, id: &Pin) -> Result<&[u8], Failure> {
+        self.read(&[*id])?;
+        Ok(self.held.get(id).ok_or(Error::Incomplete)?)
+    }
+    /// Let all go if it has become too much.
+    fn tidy(&mut self) {
+        if self.bytes > CHUNKS {
+            self.held.clear();
+            self.bytes = 0;
+        }
+    }
+}
 /// A segment with the short lists of a whole history, for a compaction that writes all else
 /// into other packs. `all` has the edits and the state of each commit, and the chunks of its
 /// uses that no commit before it has. Gives the lists that are in it too.
@@ -312,23 +357,32 @@ pub(super) fn short_lists(
     store: &Store<'_>,
     all: &[(Pin, Pin, Vec<Pin>)],
 ) -> Result<Option<Filled>, Failure> {
-    let once = |id: &Pin| -> Result<Vec<u8>, Failure> {
-        let body = store.once(&[*id]).remove(0)?;
-        let is_right = pin(&body) == *id;
-        Ok(is_right.then(|| body.into_owned()).ok_or(Error::Damaged)?)
-    };
+    let mut chunks = Again::new(store);
     let (mut made, mut saved, mut total) = (BTreeMap::new(), 0, 0);
     for (edits, state, uses) in all {
-        let list = once(edits)?;
+        // Nothing asks for a list twice.
+        let list = store.once(&[*edits]).remove(0)?;
+        if pin(&list) != *edits {
+            return Err(Error::Damaged.into());
+        }
         // An import has none. Two commits can have the same.
         if made.contains_key(edits) || edit::check(&list).is_err() {
             continue;
         }
         let mut slots = list::Slots::new();
-        for id in uses {
-            list::add_slots(&mut slots, &once(id)?)?;
+        for ids in uses.chunks(TOGETHER) {
+            chunks.read(ids)?;
+            for id in ids {
+                list::add_slots(&mut slots, chunks.get(id)?)?;
+            }
+            chunks.tidy();
         }
-        let Some(body) = short_body(&list, (state, &once(state)?), &slots, once)? else {
+        let roots = chunks.get(state)?.to_vec();
+        let fetch = |id: &Pin| {
+            chunks.tidy();
+            chunks.get(id).map(<[u8]>::to_vec)
+        };
+        let Some(body) = short_body(&list, (state, &roots), &slots, fetch)? else {
             continue;
         };
         let takes = body.len() + changed::ENTRY;
