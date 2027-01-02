@@ -1,0 +1,97 @@
+//! make DIR: write small repositories in the compact form, as this version writes them,
+//! and print what each holds: branches and tips, and the counts of an audit.
+//! open FILE...: print the same of each, or how opening it is refused.
+use knotrail::{ordered2::*, pin, Id};
+use std::path::Path;
+
+const NODES: Id = 1_000;
+
+fn body(id: Id, value: i64) -> Body {
+    Body::new("Op", 1, &[("value", Value::Int(value)), ("n", Value::Uint(id))]).unwrap()
+}
+fn uses(id: Id) -> Vec<EdgeDecl> {
+    (0..3)
+        .map(|k| EdgeDecl {
+            id: id * 4 + k,
+            target: 1 + (id * 7 + k * 13) % NODES,
+            port: k as u32,
+            weight: 1.0,
+            body: Body::new("next", 1, &[]).unwrap(),
+        })
+        .collect()
+}
+fn report(name: &str, repo: &Repository) {
+    let store = repo.load(Verify::Now).unwrap();
+    for (branch, tip) in repo.branches().unwrap() {
+        let (nodes, edges) = audit(&store, tip).unwrap();
+        let commits = verify_history(&store, tip, usize::MAX).unwrap();
+        println!("{name} {branch} {} {nodes} {edges} {commits}", hex(&tip));
+    }
+    println!("{name} without {:?}", repo.without().unwrap());
+}
+fn hex(p: &[u8; 32]) -> String {
+    p.iter().map(|b| format!("{b:02x}")).collect()
+}
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    if args[1] == "open" {
+        for file in &args[2..] {
+            let name = Path::new(file).file_stem().unwrap().to_string_lossy().into_owned();
+            match Repository::open(Path::new(file), Durability::System) {
+                Ok(repo) => report(&name, &repo),
+                Err(e) => println!("{name} refused: {e}"),
+            }
+        }
+        return;
+    }
+    let dir = Path::new(&args[2]);
+    std::fs::create_dir_all(dir).unwrap();
+    // 1. A compact import, then small commits and one large one.
+    let file = dir.join("imported.db");
+    let mut repo = Repository::create(&file, Durability::System).unwrap();
+    let rows = (1..=NODES).map(|id| Ok((id, body(id, id as i64), uses(id))));
+    repo.import_dense("main", pin(b"gate 2"), rows, &[]).unwrap();
+    for round in 0..3i64 {
+        let store = repo.load(Verify::OnRead).unwrap();
+        let tip = repo.head("main").unwrap().unwrap();
+        let edits: Vec<_> = (1..=NODES)
+            .step_by(if round == 2 { 1 } else { 997 })
+            .map(|id| Edit::PutNode(id, body(id, 100 * round + id as i64)))
+            .collect();
+        let next = commit(&store, &[tip], &edits).unwrap();
+        drop(store);
+        match round {
+            2 => _ = repo.publish_packed("main", &next, &[]).unwrap(),
+            _ => _ = repo.publish("main", &next, &[]).unwrap(),
+        }
+    }
+    repo.branch("side", "main").unwrap();
+    report("imported", &repo);
+    drop(repo);
+    // 2. The usual form, compacted into the compact form, with an index left out.
+    let file = dir.join("compacted.db");
+    let mut repo = Repository::create(&file, Durability::System).unwrap();
+    let store = Store::new();
+    let edits: Vec<_> = (1..=NODES)
+        .flat_map(|id| {
+            let mut e = vec![Edit::PutNode(id, body(id, id as i64))];
+            e.push(Edit::SetRow(id, uses(id)));
+            e
+        })
+        .collect();
+    let first = commit(&store, &[], &edits).unwrap();
+    repo.publish("main", &first, &[]).unwrap();
+    let store = repo.load(Verify::Now).unwrap();
+    repo.compact_dense(&store, &[], usize::MAX).unwrap();
+    drop(store);
+    for gone in repo.unreferenced().unwrap() {
+        std::fs::remove_file(gone).unwrap();
+    }
+    let store = repo.load(Verify::OnRead).unwrap();
+    let tip = repo.head("main").unwrap().unwrap();
+    let next = commit(&store, &[tip], &[Edit::PutNode(5, body(5, -5))]).unwrap();
+    drop(store);
+    repo.publish("main", &next, &[]).unwrap();
+    repo.drop_index(Derived::Incoming).unwrap();
+    report("compacted", &repo);
+}
