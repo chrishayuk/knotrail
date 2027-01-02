@@ -190,15 +190,19 @@ impl Listing {
         Ok(body.map(|body| (header.changes, body)))
     }
     /// The same, where a graph or a file that cannot be read only means that nothing is saved.
+    /// **Made ready before the lock, a file that cannot be read is an error:** it can be
+    /// there again under the lock, and the commit is written then as it would be there.
     fn short_list(
         &mut self,
         db: &Connection,
         commit: &Commit,
         objects: &[(Pin, &[u8])],
+        is_ready: bool,
     ) -> Result<Option<(Pin, Vec<u8>)>, Failure> {
         let mut sorted = objects.to_vec();
         sorted.sort_unstable_by_key(|o| o.0);
         match self.shorten(db, commit, &sorted) {
+            Err(unread @ Failure::Io(_)) if is_ready => Err(unread),
             Err(Failure::Graph(_) | Failure::Io(_)) => Ok(None),
             done => done,
         }
@@ -457,7 +461,7 @@ pub(super) fn add_commit(
             changes.insert(*id, chosen);
         }
     }
-    let list = listing.short_list(tx, commit, &objects)?;
+    let list = listing.short_list(tx, commit, &objects, false)?;
     if changes.is_empty() && list.is_none() {
         return Ok(false);
     }
@@ -536,10 +540,10 @@ impl Large {
 pub(super) fn write_large(
     db: &Connection,
     files: &Files,
-    commit: &Commit,
+    (commit, is_ready): (&Commit, bool),
     made: &mut Vec<Pack>,
 ) -> Result<Large, Failure> {
-    if let Some(large) = write_changed(db, files, commit, made)? {
+    if let Some(large) = write_changed(db, files, (commit, is_ready), made)? {
         return Ok(large);
     }
     let write = |out: &mut _| super::import::write_segment(commit.segment(), out);
@@ -551,7 +555,7 @@ pub(super) fn write_large(
 fn write_changed(
     db: &Connection,
     files: &Files,
-    commit: &Commit,
+    (commit, is_ready): (&Commit, bool),
     made: &mut Vec<Pack>,
 ) -> Result<Option<Large>, Failure> {
     let mut listing = Listing::read(db, files, Listing::default(), |_| true)?;
@@ -575,7 +579,7 @@ fn write_changed(
     }
     // In the order in which their bases lie, so that each block is read once.
     wanted.sort_unstable_by_key(|(id, _, Chosen { base: (i, at), .. })| (*i, at.entry.offset, *id));
-    let list = listing.short_list(db, commit, &objects)?;
+    let list = listing.short_list(db, commit, &objects, is_ready)?;
     let named = |n: usize| pins.get(n).copied();
     // The numbers of children follow from what is in the pack. So each is made again with the
     // numbers that are written, and if one is not right, all are numbered anew without it.

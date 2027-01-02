@@ -621,7 +621,7 @@ impl Repository {
             if !is_there || !super::dense::is_allowed(db)? {
                 return Ok(None);
             }
-            super::changes::write_large(db, &self.files, commit, made).map(Some)
+            super::changes::write_large(db, &self.files, (commit, true), made).map(Some)
         });
         ready.large = written.ok().flatten();
         ready
@@ -702,7 +702,8 @@ impl Repository {
                     if !is_named {
                         // Somebody compacted meanwhile, or it could not be made ready.
                         is_left = !made.is_empty();
-                        let large = super::changes::write_large(tx, &files, commit, &mut made)?;
+                        let large =
+                            super::changes::write_large(tx, &files, (commit, false), &mut made)?;
                         let is_named = large.add(tx, &files)?;
                         is_named.then_some(()).ok_or(Error::Invalid)?;
                     }
@@ -1258,9 +1259,26 @@ mod tests {
             .unwrap();
         let now = repo.load(Verify::Now).unwrap();
         verify_history(&now, next.pin(), 1_000).unwrap();
+        use sha2::{Digest, Sha256};
+        let digest = |bytes: &[u8]| format!("{:x?}", Sha256::digest(bytes).as_slice());
+        // A pin names the directory of a pack, not all of its bytes.
         let mut named: Vec<_> = (repo.packs().unwrap().iter())
-            .map(|pack| format!("pack {:?} {} {}", pack.pin, pack.length, pack.objects))
+            .map(|pack| {
+                let bytes = fs::read(&pack.path).unwrap();
+                let (pin, length) = (pack.pin, pack.length);
+                format!("pack {pin:?} {length} {} {}", pack.objects, digest(&bytes))
+            })
             .collect();
+        let rows = "SELECT s.level, s.pin, s.length, s.objects, p.data
+            FROM knotrail_segment s JOIN knotrail_part p USING(part)";
+        let mut rows = repo.db.prepare(rows).unwrap();
+        let rows = rows.query_map([], |row| {
+            let (level, pin) = (row.get::<_, i64>(0)?, row.get::<_, Vec<u8>>(1)?);
+            let (length, objects) = (row.get::<_, i64>(2)?, row.get::<_, i64>(3)?);
+            let data = digest(&row.get::<_, Vec<u8>>(4)?);
+            Ok(format!("segment {level} {pin:?} {length} {objects} {data}"))
+        });
+        named.extend(rows.unwrap().map(Result::unwrap));
         named.sort();
         let mut features = repo.db.prepare(sql::FEATURES).unwrap();
         let features = features
@@ -1278,6 +1296,8 @@ mod tests {
             let ready = large_commit("same-ready", is_shared, true);
             let locked = large_commit("same-locked", is_shared, false);
             assert_eq!(ready, locked, "shared: {is_shared}");
+            let segments = ready.iter().filter(|named| named.starts_with("segment"));
+            assert_eq!(segments.count() > 0, is_shared, "{ready:?}");
             // Its edits are kept as a short list in both.
             assert!(
                 ready.iter().any(|named| named == "feature lists"),
