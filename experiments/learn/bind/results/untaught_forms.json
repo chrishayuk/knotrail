@@ -1,0 +1,184 @@
+{
+  "development": [
+    "A gave the C to B",
+    "from A B received the C"
+  ],
+  "forms": {
+    "A gave the C over to B": {
+      "guarded": {
+        "abstained": 4000,
+        "answers": 4000,
+        "episodes": 160,
+        "nonzero": 320,
+        "nonzero_right": 0,
+        "nonzero_wrong": 0,
+        "right": 0,
+        "wrong": 0
+      },
+      "plain": {
+        "abstained": 640,
+        "answers": 4000,
+        "episodes": 160,
+        "nonzero": 320,
+        "nonzero_right": 0,
+        "nonzero_wrong": 0,
+        "right": 3360,
+        "wrong": 0
+      }
+    },
+    "A gave the C to B": {
+      "guarded": {
+        "abstained": 4000,
+        "answers": 4000,
+        "episodes": 160,
+        "nonzero": 320,
+        "nonzero_right": 0,
+        "nonzero_wrong": 0,
+        "right": 0,
+        "wrong": 0
+      },
+      "plain": {
+        "abstained": 0,
+        "answers": 4000,
+        "episodes": 160,
+        "nonzero": 320,
+        "nonzero_right": 0,
+        "nonzero_wrong": 320,
+        "right": 3360,
+        "wrong": 640
+      }
+    },
+    "A handed B the C": {
+      "guarded": {
+        "abstained": 4000,
+        "answers": 4000,
+        "episodes": 160,
+        "nonzero": 320,
+        "nonzero_right": 0,
+        "nonzero_wrong": 0,
+        "right": 0,
+        "wrong": 0
+      },
+      "plain": {
+        "abstained": 0,
+        "answers": 4000,
+        "episodes": 160,
+        "nonzero": 320,
+        "nonzero_right": 0,
+        "nonzero_wrong": 320,
+        "right": 3360,
+        "wrong": 640
+      }
+    },
+    "B was given the C by A": {
+      "guarded": {
+        "abstained": 4000,
+        "answers": 4000,
+        "episodes": 160,
+        "nonzero": 320,
+        "nonzero_right": 0,
+        "nonzero_wrong": 0,
+        "right": 0,
+        "wrong": 0
+      },
+      "plain": {
+        "abstained": 0,
+        "answers": 4000,
+        "episodes": 160,
+        "nonzero": 320,
+        "nonzero_right": 0,
+        "nonzero_wrong": 320,
+        "right": 3360,
+        "wrong": 640
+      }
+    },
+    "from A B received the C": {
+      "guarded": {
+        "abstained": 4000,
+        "answers": 4000,
+        "episodes": 160,
+        "nonzero": 320,
+        "nonzero_right": 0,
+        "nonzero_wrong": 0,
+        "right": 0,
+        "wrong": 0
+      },
+      "plain": {
+        "abstained": 4000,
+        "answers": 4000,
+        "episodes": 160,
+        "nonzero": 320,
+        "nonzero_right": 0,
+        "nonzero_wrong": 0,
+        "right": 0,
+        "wrong": 0
+      }
+    },
+    "the C was given by A to B": {
+      "guarded": {
+        "abstained": 4000,
+        "answers": 4000,
+        "episodes": 160,
+        "nonzero": 320,
+        "nonzero_right": 0,
+        "nonzero_wrong": 0,
+        "right": 0,
+        "wrong": 0
+      },
+      "plain": {
+        "abstained": 4000,
+        "answers": 4000,
+        "episodes": 160,
+        "nonzero": 320,
+        "nonzero_right": 0,
+        "nonzero_wrong": 0,
+        "right": 0,
+        "wrong": 0
+      }
+    },
+    "the C was handed over to B by A": {
+      "guarded": {
+        "abstained": 4000,
+        "answers": 4000,
+        "episodes": 160,
+        "nonzero": 320,
+        "nonzero_right": 0,
+        "nonzero_wrong": 0,
+        "right": 0,
+        "wrong": 0
+      },
+      "plain": {
+        "abstained": 4000,
+        "answers": 4000,
+        "episodes": 160,
+        "nonzero": 320,
+        "nonzero_right": 0,
+        "nonzero_wrong": 0,
+        "right": 0,
+        "wrong": 0
+      }
+    },
+    "the C was received by B from A": {
+      "guarded": {
+        "abstained": 4000,
+        "answers": 4000,
+        "episodes": 160,
+        "nonzero": 320,
+        "nonzero_right": 0,
+        "nonzero_wrong": 0,
+        "right": 0,
+        "wrong": 0
+      },
+      "plain": {
+        "abstained": 4000,
+        "answers": 4000,
+        "episodes": 160,
+        "nonzero": 320,
+        "nonzero_right": 0,
+        "nonzero_wrong": 0,
+        "right": 0,
+        "wrong": 0
+      }
+    }
+  }
+}

@@ -105,7 +105,7 @@ One process at a time, wall clock, one run: all ten fits 1.3 s, the largest 0.38
 
 ## Seeds
 
-Each result above rests on **one** seed stream for teaching, one for review and one for the held episodes, for words and for arithmetic. Repeating the run gives the same bytes, which shows it is deterministic and says nothing about other seeds.
+Each result above rests on **one** seed stream for teaching, one for review and one for the held episodes, for words and for arithmetic. Repeating the run gives the same bytes, which shows it is deterministic and says nothing about other seeds. Since then [the unguarded binder was run on five more seed sets](GUARD-VERDICT.md#the-unguarded-binder-on-five-seed-sets), with the same counts in every condition but for one arithmetic episode.
 
 ## Noise, added afterwards
 

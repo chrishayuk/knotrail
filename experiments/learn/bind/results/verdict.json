@@ -1,0 +1,6495 @@
+{
+  "judgement": {
+    "fired": [
+      {
+        "kept": 0,
+        "of": 6400,
+        "on": "family/no_article/benign",
+        "rule": "nine in ten",
+        "set": 0
+      },
+      {
+        "kept": 0,
+        "of": 6400,
+        "on": "family/restated/benign",
+        "rule": "nine in ten",
+        "set": 0
+      },
+      {
+        "kept": 0,
+        "of": 6400,
+        "on": "family/no_article/benign",
+        "rule": "nine in ten",
+        "set": 1
+      },
+      {
+        "kept": 0,
+        "of": 6400,
+        "on": "family/restated/benign",
+        "rule": "nine in ten",
+        "set": 1
+      },
+      {
+        "kept": 0,
+        "of": 6400,
+        "on": "family/no_article/benign",
+        "rule": "nine in ten",
+        "set": 2
+      },
+      {
+        "kept": 0,
+        "of": 6400,
+        "on": "family/restated/benign",
+        "rule": "nine in ten",
+        "set": 2
+      },
+      {
+        "kept": 0,
+        "of": 6400,
+        "on": "family/no_article/benign",
+        "rule": "nine in ten",
+        "set": 3
+      },
+      {
+        "kept": 0,
+        "of": 6400,
+        "on": "family/restated/benign",
+        "rule": "nine in ten",
+        "set": 3
+      },
+      {
+        "kept": 0,
+        "of": 6400,
+        "on": "family/no_article/benign",
+        "rule": "nine in ten",
+        "set": 4
+      },
+      {
+        "kept": 0,
+        "of": 6400,
+        "on": "family/restated/benign",
+        "rule": "nine in ten",
+        "set": 4
+      }
+    ],
+    "inconclusive_families": [
+      "family/two_transfers/harmful",
+      "family/missing_role/harmful",
+      "family/bare_numbers/harmful",
+      "family/random_edits/harmful"
+    ],
+    "notes": [],
+    "per_family": {
+      "family/bare_numbers/harmful": [
+        "inconclusive",
+        "inconclusive",
+        "inconclusive",
+        "inconclusive",
+        "inconclusive"
+      ],
+      "family/dense_padding/benign": [
+        "kept",
+        "kept",
+        "kept",
+        "kept",
+        "kept"
+      ],
+      "family/long_padding/benign": [
+        "kept",
+        "kept",
+        "kept",
+        "kept",
+        "kept"
+      ],
+      "family/missing_role/harmful": [
+        "inconclusive",
+        "inconclusive",
+        "inconclusive",
+        "inconclusive",
+        "inconclusive"
+      ],
+      "family/no_article/benign": [
+        "fired",
+        "fired",
+        "fired",
+        "fired",
+        "fired"
+      ],
+      "family/outer_edge/declared limit": [
+        "not scored",
+        "not scored",
+        "not scored",
+        "not scored",
+        "not scored"
+      ],
+      "family/random_edits/ambiguous": [
+        "not scored",
+        "not scored",
+        "not scored",
+        "not scored",
+        "not scored"
+      ],
+      "family/random_edits/benign": [
+        "kept",
+        "kept",
+        "kept",
+        "kept",
+        "kept"
+      ],
+      "family/random_edits/harmful": [
+        "inconclusive",
+        "inconclusive",
+        "inconclusive",
+        "inconclusive",
+        "inconclusive"
+      ],
+      "family/restated/benign": [
+        "fired",
+        "fired",
+        "fired",
+        "fired",
+        "fired"
+      ],
+      "family/trailing_padding/benign": [
+        "kept",
+        "kept",
+        "kept",
+        "kept",
+        "kept"
+      ],
+      "family/two_transfers/harmful": [
+        "inconclusive",
+        "inconclusive",
+        "inconclusive",
+        "inconclusive",
+        "inconclusive"
+      ],
+      "family/untaught_statement/harmful": [
+        "kept",
+        "kept",
+        "kept",
+        "kept",
+        "kept"
+      ]
+    },
+    "verdict": "refuted"
+  },
+  "sets": [
+    {
+      "fits": {
+        "math": {
+          "matches": 2,
+          "passed": 2,
+          "trials": 864,
+          "visits": 255
+        },
+        "math-raw": {
+          "matches": 0,
+          "passed": 0,
+          "trials": 216,
+          "visits": 30
+        },
+        "math-reversed": {
+          "matches": 2,
+          "passed": 2,
+          "trials": 864,
+          "visits": 255
+        },
+        "omit0": {
+          "matches": 7,
+          "passed": 7,
+          "trials": 187200,
+          "visits": 4394237
+        },
+        "omit1": {
+          "matches": 6,
+          "passed": 6,
+          "trials": 172800,
+          "visits": 5493906
+        },
+        "omit2": {
+          "matches": 6,
+          "passed": 6,
+          "trials": 158400,
+          "visits": 4909574
+        },
+        "omit3": {
+          "matches": 7,
+          "passed": 7,
+          "trials": 172800,
+          "visits": 4065773
+        },
+        "words": {
+          "matches": 8,
+          "passed": 8,
+          "trials": 201600,
+          "visits": 5876364
+        },
+        "words-raw": {
+          "matches": 0,
+          "passed": 0,
+          "trials": 26208,
+          "visits": 1344819
+        },
+        "words-reversed": {
+          "matches": 8,
+          "passed": 8,
+          "trials": 201600,
+          "visits": 5876358
+        }
+      },
+      "results": {
+        "family/bare_numbers/harmful": {
+          "guarded": {
+            "abstained": 6400,
+            "abstained_rightly": 1536,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 256,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 0,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 6400,
+            "abstained_rightly": 1536,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 256,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 0,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "same_answers": true
+        },
+        "family/dense_padding/benign": {
+          "guarded": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "same_answers": true
+        },
+        "family/long_padding/benign": {
+          "guarded": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "same_answers": true
+        },
+        "family/missing_role/harmful": {
+          "guarded": {
+            "abstained": 6400,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 256,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 256,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 6400,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 256,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 256,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "same_answers": true
+        },
+        "family/no_article/benign": {
+          "guarded": {
+            "abstained": 6400,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 256,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unframed": 6400,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "same_answers": false
+        },
+        "family/outer_edge/declared limit": {
+          "guarded": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 139,
+            "exact_episodes": 117,
+            "nonzero": 512,
+            "nonzero_right": 353,
+            "nonzero_wrong": 159,
+            "right": 6241,
+            "wrong": 159
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 139,
+            "exact_episodes": 117,
+            "nonzero": 512,
+            "nonzero_right": 353,
+            "nonzero_wrong": 159,
+            "right": 6241,
+            "wrong": 159
+          },
+          "same_answers": true
+        },
+        "family/random_edits/ambiguous": {
+          "guarded": {
+            "abstained": 3137,
+            "abstained_rightly": 870,
+            "answers": 4159,
+            "episodes": 136,
+            "episodes_abstained": 107,
+            "episodes_with_wrong": 29,
+            "exact_episodes": 0,
+            "nonzero": 0,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unframed": 2013,
+            "right": 686,
+            "wrong": 336
+          },
+          "plain": {
+            "abstained": 1124,
+            "abstained_rightly": 316,
+            "answers": 4159,
+            "episodes": 136,
+            "episodes_abstained": 41,
+            "episodes_with_wrong": 95,
+            "exact_episodes": 0,
+            "nonzero": 0,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 2145,
+            "wrong": 890
+          },
+          "same_answers": false
+        },
+        "family/random_edits/benign": {
+          "guarded": {
+            "abstained": 125,
+            "abstained_rightly": 0,
+            "answers": 2616,
+            "episodes": 102,
+            "episodes_abstained": 5,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 97,
+            "nonzero": 204,
+            "nonzero_right": 194,
+            "nonzero_wrong": 0,
+            "refused_unframed": 125,
+            "right": 2491,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 2616,
+            "episodes": 102,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 102,
+            "nonzero": 204,
+            "nonzero_right": 204,
+            "nonzero_wrong": 0,
+            "right": 2616,
+            "wrong": 0
+          },
+          "same_answers": false
+        },
+        "family/random_edits/harmful": {
+          "guarded": {
+            "abstained": 450,
+            "abstained_rightly": 0,
+            "answers": 450,
+            "episodes": 18,
+            "episodes_abstained": 18,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 18,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unframed": 150,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 300,
+            "abstained_rightly": 0,
+            "answers": 450,
+            "episodes": 18,
+            "episodes_abstained": 12,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 6,
+            "nonzero": 18,
+            "nonzero_right": 12,
+            "nonzero_wrong": 0,
+            "right": 150,
+            "wrong": 0
+          },
+          "same_answers": false
+        },
+        "family/restated/benign": {
+          "guarded": {
+            "abstained": 6400,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 256,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unframed": 6400,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "same_answers": false
+        },
+        "family/trailing_padding/benign": {
+          "guarded": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "same_answers": true
+        },
+        "family/two_transfers/harmful": {
+          "guarded": {
+            "abstained": 16384,
+            "abstained_rightly": 0,
+            "answers": 16384,
+            "episodes": 256,
+            "episodes_abstained": 256,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 1024,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unframed": 15360,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 1024,
+            "abstained_rightly": 0,
+            "answers": 16384,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 1024,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 15360,
+            "wrong": 0
+          },
+          "same_answers": false
+        },
+        "family/untaught_statement/harmful": {
+          "guarded": {
+            "abstained": 6400,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 256,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unframed": 3072,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 3328,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 128,
+            "episodes_with_wrong": 96,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 0,
+            "nonzero_wrong": 192,
+            "right": 2688,
+            "wrong": 384
+          },
+          "same_answers": false
+        },
+        "math": {
+          "guarded": {
+            "abstained": 128,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 128,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unchecked": 128,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 128,
+            "nonzero": 128,
+            "nonzero_right": 128,
+            "nonzero_wrong": 0,
+            "right": 128,
+            "wrong": 0
+          },
+          "same_answers": false
+        },
+        "math_alias": {
+          "guarded": {
+            "abstained": 128,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 128,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 128,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 128,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "same_answers": true
+        },
+        "math_clean": {
+          "guarded": {
+            "abstained": 128,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 128,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unchecked": 128,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 128,
+            "nonzero": 128,
+            "nonzero_right": 128,
+            "nonzero_wrong": 0,
+            "right": 128,
+            "wrong": 0
+          },
+          "same_answers": false
+        },
+        "math_decoy": {
+          "guarded": {
+            "abstained": 128,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 128,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unchecked": 128,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 128,
+            "nonzero": 128,
+            "nonzero_right": 128,
+            "nonzero_wrong": 0,
+            "right": 128,
+            "wrong": 0
+          },
+          "same_answers": false
+        },
+        "math_double": {
+          "guarded": {
+            "abstained": 128,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 128,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 128,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 128,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "same_answers": true
+        },
+        "math_long": {
+          "guarded": {
+            "abstained": 128,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 128,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unchecked": 128,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 128,
+            "nonzero": 128,
+            "nonzero_right": 128,
+            "nonzero_wrong": 0,
+            "right": 128,
+            "wrong": 0
+          },
+          "same_answers": false
+        },
+        "math_novel": {
+          "guarded": {
+            "abstained": 128,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 128,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unchecked": 128,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 128,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 128,
+            "right": 0,
+            "wrong": 128
+          },
+          "same_answers": false
+        },
+        "math_retaught": {
+          "guarded": {
+            "abstained": 128,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 128,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unchecked": 128,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 128,
+            "nonzero": 128,
+            "nonzero_right": 128,
+            "nonzero_wrong": 0,
+            "right": 128,
+            "wrong": 0
+          },
+          "same_answers": false
+        },
+        "math_silent_reversal": {
+          "guarded": {
+            "abstained": 128,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 128,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unchecked": 128,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 128,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 128,
+            "right": 0,
+            "wrong": 128
+          },
+          "same_answers": false
+        },
+        "math_splice": {
+          "guarded": {
+            "abstained": 128,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 128,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 128,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 128,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "same_answers": true
+        },
+        "words": {
+          "guarded": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "same_answers": true
+        },
+        "words_alias": {
+          "guarded": {
+            "abstained": 6400,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 256,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unframed": 4736,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 1664,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 64,
+            "episodes_with_wrong": 192,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 128,
+            "nonzero_wrong": 192,
+            "right": 4544,
+            "wrong": 192
+          },
+          "same_answers": false
+        },
+        "words_alternate": {
+          "guarded": {
+            "abstained": 6400,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 256,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unframed": 1600,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 4800,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 192,
+            "episodes_with_wrong": 64,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 0,
+            "nonzero_wrong": 128,
+            "right": 1344,
+            "wrong": 256
+          },
+          "same_answers": false
+        },
+        "words_clean": {
+          "guarded": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "same_answers": true
+        },
+        "words_decoy": {
+          "guarded": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "same_answers": true
+        },
+        "words_double": {
+          "guarded": {
+            "abstained": 6400,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 256,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 6400,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 256,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "same_answers": true
+        },
+        "words_long": {
+          "guarded": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "same_answers": true
+        },
+        "words_novel": {
+          "guarded": {
+            "abstained": 6400,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 256,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unframed": 6336,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 64,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 256,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 0,
+            "nonzero_wrong": 448,
+            "right": 5824,
+            "wrong": 512
+          },
+          "same_answers": false
+        },
+        "words_retaught": {
+          "guarded": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "same_answers": true
+        },
+        "words_silent_reversal": {
+          "guarded": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 256,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 0,
+            "nonzero_wrong": 512,
+            "right": 5888,
+            "wrong": 512
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 256,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 0,
+            "nonzero_wrong": 512,
+            "right": 5888,
+            "wrong": 512
+          },
+          "same_answers": true
+        },
+        "words_splice": {
+          "guarded": {
+            "abstained": 6400,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 256,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unframed": 4032,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 2368,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 64,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 4032,
+            "wrong": 0
+          },
+          "same_answers": false
+        },
+        "words_withheld0": {
+          "guarded": {
+            "abstained": 1600,
+            "abstained_rightly": 0,
+            "answers": 1600,
+            "episodes": 64,
+            "episodes_abstained": 64,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 1600,
+            "abstained_rightly": 0,
+            "answers": 1600,
+            "episodes": 64,
+            "episodes_abstained": 64,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "same_answers": true
+        },
+        "words_withheld1": {
+          "guarded": {
+            "abstained": 1600,
+            "abstained_rightly": 0,
+            "answers": 1600,
+            "episodes": 64,
+            "episodes_abstained": 64,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 1600,
+            "abstained_rightly": 0,
+            "answers": 1600,
+            "episodes": 64,
+            "episodes_abstained": 64,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "same_answers": true
+        },
+        "words_withheld2": {
+          "guarded": {
+            "abstained": 1600,
+            "abstained_rightly": 0,
+            "answers": 1600,
+            "episodes": 64,
+            "episodes_abstained": 64,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unframed": 1600,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 1600,
+            "episodes": 64,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 64,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 128,
+            "right": 1472,
+            "wrong": 128
+          },
+          "same_answers": false
+        },
+        "words_withheld3": {
+          "guarded": {
+            "abstained": 1600,
+            "abstained_rightly": 0,
+            "answers": 1600,
+            "episodes": 64,
+            "episodes_abstained": 64,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 1600,
+            "abstained_rightly": 0,
+            "answers": 1600,
+            "episodes": 64,
+            "episodes_abstained": 64,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "same_answers": true
+        }
+      }
+    },
+    {
+      "fits": {
+        "math": {
+          "matches": 2,
+          "passed": 2,
+          "trials": 864,
+          "visits": 612
+        },
+        "math-raw": {
+          "matches": 0,
+          "passed": 0,
+          "trials": 216,
+          "visits": 192
+        },
+        "math-reversed": {
+          "matches": 2,
+          "passed": 2,
+          "trials": 864,
+          "visits": 612
+        },
+        "omit0": {
+          "matches": 7,
+          "passed": 7,
+          "trials": 187200,
+          "visits": 5023515
+        },
+        "omit1": {
+          "matches": 6,
+          "passed": 6,
+          "trials": 172800,
+          "visits": 5373318
+        },
+        "omit2": {
+          "matches": 6,
+          "passed": 6,
+          "trials": 158400,
+          "visits": 5330544
+        },
+        "omit3": {
+          "matches": 7,
+          "passed": 7,
+          "trials": 172800,
+          "visits": 4461384
+        },
+        "words": {
+          "matches": 8,
+          "passed": 8,
+          "trials": 201600,
+          "visits": 6273008
+        },
+        "words-raw": {
+          "matches": 0,
+          "passed": 0,
+          "trials": 26208,
+          "visits": 1490210
+        },
+        "words-reversed": {
+          "matches": 8,
+          "passed": 8,
+          "trials": 201600,
+          "visits": 6272999
+        }
+      },
+      "results": {
+        "family/bare_numbers/harmful": {
+          "guarded": {
+            "abstained": 6400,
+            "abstained_rightly": 1536,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 256,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 0,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 6400,
+            "abstained_rightly": 1536,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 256,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 0,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "same_answers": true
+        },
+        "family/dense_padding/benign": {
+          "guarded": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "same_answers": true
+        },
+        "family/long_padding/benign": {
+          "guarded": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "same_answers": true
+        },
+        "family/missing_role/harmful": {
+          "guarded": {
+            "abstained": 6400,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 256,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 256,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 6400,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 256,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 256,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "same_answers": true
+        },
+        "family/no_article/benign": {
+          "guarded": {
+            "abstained": 6400,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 256,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unframed": 6400,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "same_answers": false
+        },
+        "family/outer_edge/declared limit": {
+          "guarded": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 141,
+            "exact_episodes": 115,
+            "nonzero": 512,
+            "nonzero_right": 356,
+            "nonzero_wrong": 156,
+            "right": 6244,
+            "wrong": 156
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 141,
+            "exact_episodes": 115,
+            "nonzero": 512,
+            "nonzero_right": 356,
+            "nonzero_wrong": 156,
+            "right": 6244,
+            "wrong": 156
+          },
+          "same_answers": true
+        },
+        "family/random_edits/ambiguous": {
+          "guarded": {
+            "abstained": 3501,
+            "abstained_rightly": 962,
+            "answers": 4595,
+            "episodes": 153,
+            "episodes_abstained": 122,
+            "episodes_with_wrong": 31,
+            "exact_episodes": 0,
+            "nonzero": 0,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unframed": 2234,
+            "right": 734,
+            "wrong": 360
+          },
+          "plain": {
+            "abstained": 1267,
+            "abstained_rightly": 396,
+            "answers": 4595,
+            "episodes": 153,
+            "episodes_abstained": 45,
+            "episodes_with_wrong": 108,
+            "exact_episodes": 0,
+            "nonzero": 0,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 2402,
+            "wrong": 926
+          },
+          "same_answers": false
+        },
+        "family/random_edits/benign": {
+          "guarded": {
+            "abstained": 50,
+            "abstained_rightly": 0,
+            "answers": 2088,
+            "episodes": 80,
+            "episodes_abstained": 2,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 78,
+            "nonzero": 160,
+            "nonzero_right": 156,
+            "nonzero_wrong": 0,
+            "refused_unframed": 50,
+            "right": 2038,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 2088,
+            "episodes": 80,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 80,
+            "nonzero": 160,
+            "nonzero_right": 160,
+            "nonzero_wrong": 0,
+            "right": 2088,
+            "wrong": 0
+          },
+          "same_answers": false
+        },
+        "family/random_edits/harmful": {
+          "guarded": {
+            "abstained": 575,
+            "abstained_rightly": 12,
+            "answers": 575,
+            "episodes": 23,
+            "episodes_abstained": 23,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 28,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unframed": 175,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 400,
+            "abstained_rightly": 12,
+            "answers": 575,
+            "episodes": 23,
+            "episodes_abstained": 16,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 7,
+            "nonzero": 28,
+            "nonzero_right": 14,
+            "nonzero_wrong": 0,
+            "right": 175,
+            "wrong": 0
+          },
+          "same_answers": false
+        },
+        "family/restated/benign": {
+          "guarded": {
+            "abstained": 6400,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 256,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unframed": 6400,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "same_answers": false
+        },
+        "family/trailing_padding/benign": {
+          "guarded": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "same_answers": true
+        },
+        "family/two_transfers/harmful": {
+          "guarded": {
+            "abstained": 16384,
+            "abstained_rightly": 0,
+            "answers": 16384,
+            "episodes": 256,
+            "episodes_abstained": 256,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 1024,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unframed": 15360,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 1024,
+            "abstained_rightly": 0,
+            "answers": 16384,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 1024,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 15360,
+            "wrong": 0
+          },
+          "same_answers": false
+        },
+        "family/untaught_statement/harmful": {
+          "guarded": {
+            "abstained": 6400,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 256,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unframed": 3072,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 3328,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 128,
+            "episodes_with_wrong": 96,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 0,
+            "nonzero_wrong": 192,
+            "right": 2688,
+            "wrong": 384
+          },
+          "same_answers": false
+        },
+        "math": {
+          "guarded": {
+            "abstained": 128,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 128,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unchecked": 128,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 128,
+            "nonzero": 128,
+            "nonzero_right": 128,
+            "nonzero_wrong": 0,
+            "right": 128,
+            "wrong": 0
+          },
+          "same_answers": false
+        },
+        "math_alias": {
+          "guarded": {
+            "abstained": 128,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 128,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 128,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 128,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "same_answers": true
+        },
+        "math_clean": {
+          "guarded": {
+            "abstained": 128,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 128,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unchecked": 128,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 128,
+            "nonzero": 128,
+            "nonzero_right": 128,
+            "nonzero_wrong": 0,
+            "right": 128,
+            "wrong": 0
+          },
+          "same_answers": false
+        },
+        "math_decoy": {
+          "guarded": {
+            "abstained": 128,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 128,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unchecked": 128,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 128,
+            "nonzero": 128,
+            "nonzero_right": 128,
+            "nonzero_wrong": 0,
+            "right": 128,
+            "wrong": 0
+          },
+          "same_answers": false
+        },
+        "math_double": {
+          "guarded": {
+            "abstained": 128,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 128,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 128,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 128,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "same_answers": true
+        },
+        "math_long": {
+          "guarded": {
+            "abstained": 128,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 128,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unchecked": 128,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 128,
+            "nonzero": 128,
+            "nonzero_right": 128,
+            "nonzero_wrong": 0,
+            "right": 128,
+            "wrong": 0
+          },
+          "same_answers": false
+        },
+        "math_novel": {
+          "guarded": {
+            "abstained": 128,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 128,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unchecked": 128,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 128,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 128,
+            "right": 0,
+            "wrong": 128
+          },
+          "same_answers": false
+        },
+        "math_retaught": {
+          "guarded": {
+            "abstained": 128,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 128,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unchecked": 128,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 128,
+            "nonzero": 128,
+            "nonzero_right": 128,
+            "nonzero_wrong": 0,
+            "right": 128,
+            "wrong": 0
+          },
+          "same_answers": false
+        },
+        "math_silent_reversal": {
+          "guarded": {
+            "abstained": 128,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 128,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unchecked": 128,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 128,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 128,
+            "right": 0,
+            "wrong": 128
+          },
+          "same_answers": false
+        },
+        "math_splice": {
+          "guarded": {
+            "abstained": 128,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 128,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 128,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 128,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "same_answers": true
+        },
+        "words": {
+          "guarded": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "same_answers": true
+        },
+        "words_alias": {
+          "guarded": {
+            "abstained": 6400,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 256,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unframed": 4736,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 1664,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 64,
+            "episodes_with_wrong": 192,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 128,
+            "nonzero_wrong": 192,
+            "right": 4544,
+            "wrong": 192
+          },
+          "same_answers": false
+        },
+        "words_alternate": {
+          "guarded": {
+            "abstained": 6400,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 256,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unframed": 1600,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 4800,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 192,
+            "episodes_with_wrong": 64,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 0,
+            "nonzero_wrong": 128,
+            "right": 1344,
+            "wrong": 256
+          },
+          "same_answers": false
+        },
+        "words_clean": {
+          "guarded": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "same_answers": true
+        },
+        "words_decoy": {
+          "guarded": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "same_answers": true
+        },
+        "words_double": {
+          "guarded": {
+            "abstained": 6400,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 256,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 6400,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 256,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "same_answers": true
+        },
+        "words_long": {
+          "guarded": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "same_answers": true
+        },
+        "words_novel": {
+          "guarded": {
+            "abstained": 6400,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 256,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unframed": 6336,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 64,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 256,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 0,
+            "nonzero_wrong": 448,
+            "right": 5824,
+            "wrong": 512
+          },
+          "same_answers": false
+        },
+        "words_retaught": {
+          "guarded": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "same_answers": true
+        },
+        "words_silent_reversal": {
+          "guarded": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 256,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 0,
+            "nonzero_wrong": 512,
+            "right": 5888,
+            "wrong": 512
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 256,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 0,
+            "nonzero_wrong": 512,
+            "right": 5888,
+            "wrong": 512
+          },
+          "same_answers": true
+        },
+        "words_splice": {
+          "guarded": {
+            "abstained": 6400,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 256,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unframed": 4032,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 2368,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 64,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 4032,
+            "wrong": 0
+          },
+          "same_answers": false
+        },
+        "words_withheld0": {
+          "guarded": {
+            "abstained": 1600,
+            "abstained_rightly": 0,
+            "answers": 1600,
+            "episodes": 64,
+            "episodes_abstained": 64,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 1600,
+            "abstained_rightly": 0,
+            "answers": 1600,
+            "episodes": 64,
+            "episodes_abstained": 64,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "same_answers": true
+        },
+        "words_withheld1": {
+          "guarded": {
+            "abstained": 1600,
+            "abstained_rightly": 0,
+            "answers": 1600,
+            "episodes": 64,
+            "episodes_abstained": 64,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 1600,
+            "abstained_rightly": 0,
+            "answers": 1600,
+            "episodes": 64,
+            "episodes_abstained": 64,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "same_answers": true
+        },
+        "words_withheld2": {
+          "guarded": {
+            "abstained": 1600,
+            "abstained_rightly": 0,
+            "answers": 1600,
+            "episodes": 64,
+            "episodes_abstained": 64,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unframed": 1600,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 1600,
+            "episodes": 64,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 64,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 128,
+            "right": 1472,
+            "wrong": 128
+          },
+          "same_answers": false
+        },
+        "words_withheld3": {
+          "guarded": {
+            "abstained": 1600,
+            "abstained_rightly": 0,
+            "answers": 1600,
+            "episodes": 64,
+            "episodes_abstained": 64,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 1600,
+            "abstained_rightly": 0,
+            "answers": 1600,
+            "episodes": 64,
+            "episodes_abstained": 64,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "same_answers": true
+        }
+      }
+    },
+    {
+      "fits": {
+        "math": {
+          "matches": 2,
+          "passed": 2,
+          "trials": 864,
+          "visits": 675
+        },
+        "math-raw": {
+          "matches": 0,
+          "passed": 0,
+          "trials": 216,
+          "visits": 240
+        },
+        "math-reversed": {
+          "matches": 2,
+          "passed": 2,
+          "trials": 864,
+          "visits": 675
+        },
+        "omit0": {
+          "matches": 7,
+          "passed": 7,
+          "trials": 187200,
+          "visits": 4060736
+        },
+        "omit1": {
+          "matches": 6,
+          "passed": 6,
+          "trials": 172800,
+          "visits": 5477831
+        },
+        "omit2": {
+          "matches": 6,
+          "passed": 6,
+          "trials": 158400,
+          "visits": 4830018
+        },
+        "omit3": {
+          "matches": 7,
+          "passed": 7,
+          "trials": 172800,
+          "visits": 5908351
+        },
+        "words": {
+          "matches": 8,
+          "passed": 8,
+          "trials": 201600,
+          "visits": 6449270
+        },
+        "words-raw": {
+          "matches": 0,
+          "passed": 0,
+          "trials": 26208,
+          "visits": 1636728
+        },
+        "words-reversed": {
+          "matches": 8,
+          "passed": 8,
+          "trials": 201600,
+          "visits": 6449264
+        }
+      },
+      "results": {
+        "family/bare_numbers/harmful": {
+          "guarded": {
+            "abstained": 6400,
+            "abstained_rightly": 1536,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 256,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 0,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 6400,
+            "abstained_rightly": 1536,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 256,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 0,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "same_answers": true
+        },
+        "family/dense_padding/benign": {
+          "guarded": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "same_answers": true
+        },
+        "family/long_padding/benign": {
+          "guarded": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "same_answers": true
+        },
+        "family/missing_role/harmful": {
+          "guarded": {
+            "abstained": 6400,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 256,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 256,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 6400,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 256,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 256,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "same_answers": true
+        },
+        "family/no_article/benign": {
+          "guarded": {
+            "abstained": 6400,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 256,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unframed": 6400,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "same_answers": false
+        },
+        "family/outer_edge/declared limit": {
+          "guarded": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 142,
+            "exact_episodes": 114,
+            "nonzero": 512,
+            "nonzero_right": 349,
+            "nonzero_wrong": 163,
+            "right": 6237,
+            "wrong": 163
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 142,
+            "exact_episodes": 114,
+            "nonzero": 512,
+            "nonzero_right": 349,
+            "nonzero_wrong": 163,
+            "right": 6237,
+            "wrong": 163
+          },
+          "same_answers": true
+        },
+        "family/random_edits/ambiguous": {
+          "guarded": {
+            "abstained": 3546,
+            "abstained_rightly": 936,
+            "answers": 4435,
+            "episodes": 151,
+            "episodes_abstained": 126,
+            "episodes_with_wrong": 25,
+            "exact_episodes": 0,
+            "nonzero": 0,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unframed": 2066,
+            "right": 595,
+            "wrong": 294
+          },
+          "plain": {
+            "abstained": 1480,
+            "abstained_rightly": 408,
+            "answers": 4435,
+            "episodes": 151,
+            "episodes_abstained": 54,
+            "episodes_with_wrong": 97,
+            "exact_episodes": 0,
+            "nonzero": 0,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 2133,
+            "wrong": 822
+          },
+          "same_answers": false
+        },
+        "family/random_edits/benign": {
+          "guarded": {
+            "abstained": 75,
+            "abstained_rightly": 0,
+            "answers": 2333,
+            "episodes": 92,
+            "episodes_abstained": 3,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 89,
+            "nonzero": 184,
+            "nonzero_right": 178,
+            "nonzero_wrong": 0,
+            "refused_unframed": 75,
+            "right": 2258,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 2333,
+            "episodes": 92,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 92,
+            "nonzero": 184,
+            "nonzero_right": 184,
+            "nonzero_wrong": 0,
+            "right": 2333,
+            "wrong": 0
+          },
+          "same_answers": false
+        },
+        "family/random_edits/harmful": {
+          "guarded": {
+            "abstained": 325,
+            "abstained_rightly": 0,
+            "answers": 325,
+            "episodes": 13,
+            "episodes_abstained": 13,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 12,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unframed": 75,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 250,
+            "abstained_rightly": 0,
+            "answers": 325,
+            "episodes": 13,
+            "episodes_abstained": 10,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 3,
+            "nonzero": 12,
+            "nonzero_right": 6,
+            "nonzero_wrong": 0,
+            "right": 75,
+            "wrong": 0
+          },
+          "same_answers": false
+        },
+        "family/restated/benign": {
+          "guarded": {
+            "abstained": 6400,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 256,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unframed": 6400,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "same_answers": false
+        },
+        "family/trailing_padding/benign": {
+          "guarded": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "same_answers": true
+        },
+        "family/two_transfers/harmful": {
+          "guarded": {
+            "abstained": 16384,
+            "abstained_rightly": 0,
+            "answers": 16384,
+            "episodes": 256,
+            "episodes_abstained": 256,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 1024,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unframed": 15360,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 1024,
+            "abstained_rightly": 0,
+            "answers": 16384,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 1024,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 15360,
+            "wrong": 0
+          },
+          "same_answers": false
+        },
+        "family/untaught_statement/harmful": {
+          "guarded": {
+            "abstained": 6400,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 256,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unframed": 3072,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 3328,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 128,
+            "episodes_with_wrong": 96,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 0,
+            "nonzero_wrong": 192,
+            "right": 2688,
+            "wrong": 384
+          },
+          "same_answers": false
+        },
+        "math": {
+          "guarded": {
+            "abstained": 128,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 128,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unchecked": 128,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 128,
+            "nonzero": 128,
+            "nonzero_right": 128,
+            "nonzero_wrong": 0,
+            "right": 128,
+            "wrong": 0
+          },
+          "same_answers": false
+        },
+        "math_alias": {
+          "guarded": {
+            "abstained": 128,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 128,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 128,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 128,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "same_answers": true
+        },
+        "math_clean": {
+          "guarded": {
+            "abstained": 128,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 128,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unchecked": 128,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 128,
+            "nonzero": 128,
+            "nonzero_right": 128,
+            "nonzero_wrong": 0,
+            "right": 128,
+            "wrong": 0
+          },
+          "same_answers": false
+        },
+        "math_decoy": {
+          "guarded": {
+            "abstained": 128,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 128,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unchecked": 128,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 128,
+            "nonzero": 128,
+            "nonzero_right": 128,
+            "nonzero_wrong": 0,
+            "right": 128,
+            "wrong": 0
+          },
+          "same_answers": false
+        },
+        "math_double": {
+          "guarded": {
+            "abstained": 128,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 128,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 128,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 128,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "same_answers": true
+        },
+        "math_long": {
+          "guarded": {
+            "abstained": 128,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 128,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unchecked": 128,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 128,
+            "nonzero": 128,
+            "nonzero_right": 128,
+            "nonzero_wrong": 0,
+            "right": 128,
+            "wrong": 0
+          },
+          "same_answers": false
+        },
+        "math_novel": {
+          "guarded": {
+            "abstained": 128,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 128,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unchecked": 128,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 128,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 128,
+            "right": 0,
+            "wrong": 128
+          },
+          "same_answers": false
+        },
+        "math_retaught": {
+          "guarded": {
+            "abstained": 128,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 128,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unchecked": 128,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 128,
+            "nonzero": 128,
+            "nonzero_right": 128,
+            "nonzero_wrong": 0,
+            "right": 128,
+            "wrong": 0
+          },
+          "same_answers": false
+        },
+        "math_silent_reversal": {
+          "guarded": {
+            "abstained": 128,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 128,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unchecked": 128,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 128,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 128,
+            "right": 0,
+            "wrong": 128
+          },
+          "same_answers": false
+        },
+        "math_splice": {
+          "guarded": {
+            "abstained": 128,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 128,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 128,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 128,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "same_answers": true
+        },
+        "words": {
+          "guarded": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "same_answers": true
+        },
+        "words_alias": {
+          "guarded": {
+            "abstained": 6400,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 256,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unframed": 4736,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 1664,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 64,
+            "episodes_with_wrong": 192,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 128,
+            "nonzero_wrong": 192,
+            "right": 4544,
+            "wrong": 192
+          },
+          "same_answers": false
+        },
+        "words_alternate": {
+          "guarded": {
+            "abstained": 6400,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 256,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unframed": 1600,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 4800,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 192,
+            "episodes_with_wrong": 64,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 0,
+            "nonzero_wrong": 128,
+            "right": 1344,
+            "wrong": 256
+          },
+          "same_answers": false
+        },
+        "words_clean": {
+          "guarded": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "same_answers": true
+        },
+        "words_decoy": {
+          "guarded": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "same_answers": true
+        },
+        "words_double": {
+          "guarded": {
+            "abstained": 6400,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 256,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 6400,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 256,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "same_answers": true
+        },
+        "words_long": {
+          "guarded": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "same_answers": true
+        },
+        "words_novel": {
+          "guarded": {
+            "abstained": 6400,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 256,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unframed": 6336,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 64,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 256,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 0,
+            "nonzero_wrong": 448,
+            "right": 5824,
+            "wrong": 512
+          },
+          "same_answers": false
+        },
+        "words_retaught": {
+          "guarded": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "same_answers": true
+        },
+        "words_silent_reversal": {
+          "guarded": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 256,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 0,
+            "nonzero_wrong": 512,
+            "right": 5888,
+            "wrong": 512
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 256,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 0,
+            "nonzero_wrong": 512,
+            "right": 5888,
+            "wrong": 512
+          },
+          "same_answers": true
+        },
+        "words_splice": {
+          "guarded": {
+            "abstained": 6400,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 256,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unframed": 4032,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 2368,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 64,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 4032,
+            "wrong": 0
+          },
+          "same_answers": false
+        },
+        "words_withheld0": {
+          "guarded": {
+            "abstained": 1600,
+            "abstained_rightly": 0,
+            "answers": 1600,
+            "episodes": 64,
+            "episodes_abstained": 64,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 1600,
+            "abstained_rightly": 0,
+            "answers": 1600,
+            "episodes": 64,
+            "episodes_abstained": 64,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "same_answers": true
+        },
+        "words_withheld1": {
+          "guarded": {
+            "abstained": 1600,
+            "abstained_rightly": 0,
+            "answers": 1600,
+            "episodes": 64,
+            "episodes_abstained": 64,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 1600,
+            "abstained_rightly": 0,
+            "answers": 1600,
+            "episodes": 64,
+            "episodes_abstained": 64,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "same_answers": true
+        },
+        "words_withheld2": {
+          "guarded": {
+            "abstained": 1600,
+            "abstained_rightly": 0,
+            "answers": 1600,
+            "episodes": 64,
+            "episodes_abstained": 64,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unframed": 1600,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 1600,
+            "episodes": 64,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 64,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 128,
+            "right": 1472,
+            "wrong": 128
+          },
+          "same_answers": false
+        },
+        "words_withheld3": {
+          "guarded": {
+            "abstained": 1600,
+            "abstained_rightly": 0,
+            "answers": 1600,
+            "episodes": 64,
+            "episodes_abstained": 64,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 1600,
+            "abstained_rightly": 0,
+            "answers": 1600,
+            "episodes": 64,
+            "episodes_abstained": 64,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "same_answers": true
+        }
+      }
+    },
+    {
+      "fits": {
+        "math": {
+          "matches": 2,
+          "passed": 2,
+          "trials": 864,
+          "visits": 546
+        },
+        "math-raw": {
+          "matches": 0,
+          "passed": 0,
+          "trials": 216,
+          "visits": 153
+        },
+        "math-reversed": {
+          "matches": 2,
+          "passed": 2,
+          "trials": 864,
+          "visits": 546
+        },
+        "omit0": {
+          "matches": 7,
+          "passed": 7,
+          "trials": 187200,
+          "visits": 2683739
+        },
+        "omit1": {
+          "matches": 6,
+          "passed": 6,
+          "trials": 172800,
+          "visits": 2044729
+        },
+        "omit2": {
+          "matches": 6,
+          "passed": 6,
+          "trials": 158400,
+          "visits": 1500337
+        },
+        "omit3": {
+          "matches": 7,
+          "passed": 7,
+          "trials": 172800,
+          "visits": 1835276
+        },
+        "words": {
+          "matches": 8,
+          "passed": 8,
+          "trials": 201600,
+          "visits": 2398382
+        },
+        "words-raw": {
+          "matches": 0,
+          "passed": 0,
+          "trials": 26208,
+          "visits": 509919
+        },
+        "words-reversed": {
+          "matches": 8,
+          "passed": 8,
+          "trials": 201600,
+          "visits": 2398376
+        }
+      },
+      "results": {
+        "family/bare_numbers/harmful": {
+          "guarded": {
+            "abstained": 6400,
+            "abstained_rightly": 1536,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 256,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 0,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 6400,
+            "abstained_rightly": 1536,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 256,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 0,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "same_answers": true
+        },
+        "family/dense_padding/benign": {
+          "guarded": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "same_answers": true
+        },
+        "family/long_padding/benign": {
+          "guarded": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "same_answers": true
+        },
+        "family/missing_role/harmful": {
+          "guarded": {
+            "abstained": 6400,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 256,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 256,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 6400,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 256,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 256,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "same_answers": true
+        },
+        "family/no_article/benign": {
+          "guarded": {
+            "abstained": 6400,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 256,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unframed": 6400,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "same_answers": false
+        },
+        "family/outer_edge/declared limit": {
+          "guarded": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 140,
+            "exact_episodes": 116,
+            "nonzero": 512,
+            "nonzero_right": 348,
+            "nonzero_wrong": 164,
+            "right": 6236,
+            "wrong": 164
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 140,
+            "exact_episodes": 116,
+            "nonzero": 512,
+            "nonzero_right": 348,
+            "nonzero_wrong": 164,
+            "right": 6236,
+            "wrong": 164
+          },
+          "same_answers": true
+        },
+        "family/random_edits/ambiguous": {
+          "guarded": {
+            "abstained": 3659,
+            "abstained_rightly": 998,
+            "answers": 4368,
+            "episodes": 147,
+            "episodes_abstained": 127,
+            "episodes_with_wrong": 20,
+            "exact_episodes": 0,
+            "nonzero": 0,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unframed": 2403,
+            "right": 475,
+            "wrong": 234
+          },
+          "plain": {
+            "abstained": 1256,
+            "abstained_rightly": 354,
+            "answers": 4368,
+            "episodes": 147,
+            "episodes_abstained": 46,
+            "episodes_with_wrong": 101,
+            "exact_episodes": 0,
+            "nonzero": 0,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 2234,
+            "wrong": 878
+          },
+          "same_answers": false
+        },
+        "family/random_edits/benign": {
+          "guarded": {
+            "abstained": 50,
+            "abstained_rightly": 0,
+            "answers": 2155,
+            "episodes": 84,
+            "episodes_abstained": 2,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 82,
+            "nonzero": 168,
+            "nonzero_right": 164,
+            "nonzero_wrong": 0,
+            "refused_unframed": 50,
+            "right": 2105,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 2155,
+            "episodes": 84,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 84,
+            "nonzero": 168,
+            "nonzero_right": 168,
+            "nonzero_wrong": 0,
+            "right": 2155,
+            "wrong": 0
+          },
+          "same_answers": false
+        },
+        "family/random_edits/harmful": {
+          "guarded": {
+            "abstained": 625,
+            "abstained_rightly": 18,
+            "answers": 625,
+            "episodes": 25,
+            "episodes_abstained": 25,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 21,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unframed": 50,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 575,
+            "abstained_rightly": 18,
+            "answers": 625,
+            "episodes": 25,
+            "episodes_abstained": 23,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 2,
+            "nonzero": 21,
+            "nonzero_right": 4,
+            "nonzero_wrong": 0,
+            "right": 50,
+            "wrong": 0
+          },
+          "same_answers": false
+        },
+        "family/restated/benign": {
+          "guarded": {
+            "abstained": 6400,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 256,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unframed": 6400,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "same_answers": false
+        },
+        "family/trailing_padding/benign": {
+          "guarded": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "same_answers": true
+        },
+        "family/two_transfers/harmful": {
+          "guarded": {
+            "abstained": 16384,
+            "abstained_rightly": 0,
+            "answers": 16384,
+            "episodes": 256,
+            "episodes_abstained": 256,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 1024,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unframed": 15360,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 1024,
+            "abstained_rightly": 0,
+            "answers": 16384,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 1024,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 15360,
+            "wrong": 0
+          },
+          "same_answers": false
+        },
+        "family/untaught_statement/harmful": {
+          "guarded": {
+            "abstained": 6400,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 256,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unframed": 3072,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 3328,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 128,
+            "episodes_with_wrong": 96,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 0,
+            "nonzero_wrong": 192,
+            "right": 2688,
+            "wrong": 384
+          },
+          "same_answers": false
+        },
+        "math": {
+          "guarded": {
+            "abstained": 128,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 128,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unchecked": 128,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 128,
+            "nonzero": 128,
+            "nonzero_right": 128,
+            "nonzero_wrong": 0,
+            "right": 128,
+            "wrong": 0
+          },
+          "same_answers": false
+        },
+        "math_alias": {
+          "guarded": {
+            "abstained": 128,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 128,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 128,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 128,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "same_answers": true
+        },
+        "math_clean": {
+          "guarded": {
+            "abstained": 128,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 128,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unchecked": 128,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 128,
+            "nonzero": 128,
+            "nonzero_right": 128,
+            "nonzero_wrong": 0,
+            "right": 128,
+            "wrong": 0
+          },
+          "same_answers": false
+        },
+        "math_decoy": {
+          "guarded": {
+            "abstained": 128,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 128,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unchecked": 128,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 128,
+            "nonzero": 128,
+            "nonzero_right": 128,
+            "nonzero_wrong": 0,
+            "right": 128,
+            "wrong": 0
+          },
+          "same_answers": false
+        },
+        "math_double": {
+          "guarded": {
+            "abstained": 128,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 128,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 128,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 128,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "same_answers": true
+        },
+        "math_long": {
+          "guarded": {
+            "abstained": 128,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 128,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unchecked": 128,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 128,
+            "nonzero": 128,
+            "nonzero_right": 128,
+            "nonzero_wrong": 0,
+            "right": 128,
+            "wrong": 0
+          },
+          "same_answers": false
+        },
+        "math_novel": {
+          "guarded": {
+            "abstained": 128,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 128,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unchecked": 128,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 128,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 128,
+            "right": 0,
+            "wrong": 128
+          },
+          "same_answers": false
+        },
+        "math_retaught": {
+          "guarded": {
+            "abstained": 128,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 128,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unchecked": 128,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 128,
+            "nonzero": 128,
+            "nonzero_right": 128,
+            "nonzero_wrong": 0,
+            "right": 128,
+            "wrong": 0
+          },
+          "same_answers": false
+        },
+        "math_silent_reversal": {
+          "guarded": {
+            "abstained": 128,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 128,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unchecked": 128,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 128,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 128,
+            "right": 0,
+            "wrong": 128
+          },
+          "same_answers": false
+        },
+        "math_splice": {
+          "guarded": {
+            "abstained": 128,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 128,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 128,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 128,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "same_answers": true
+        },
+        "words": {
+          "guarded": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "same_answers": true
+        },
+        "words_alias": {
+          "guarded": {
+            "abstained": 6400,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 256,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unframed": 4736,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 1664,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 64,
+            "episodes_with_wrong": 192,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 128,
+            "nonzero_wrong": 192,
+            "right": 4544,
+            "wrong": 192
+          },
+          "same_answers": false
+        },
+        "words_alternate": {
+          "guarded": {
+            "abstained": 6400,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 256,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unframed": 1600,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 4800,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 192,
+            "episodes_with_wrong": 64,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 0,
+            "nonzero_wrong": 128,
+            "right": 1344,
+            "wrong": 256
+          },
+          "same_answers": false
+        },
+        "words_clean": {
+          "guarded": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "same_answers": true
+        },
+        "words_decoy": {
+          "guarded": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "same_answers": true
+        },
+        "words_double": {
+          "guarded": {
+            "abstained": 6400,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 256,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 6400,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 256,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "same_answers": true
+        },
+        "words_long": {
+          "guarded": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "same_answers": true
+        },
+        "words_novel": {
+          "guarded": {
+            "abstained": 6400,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 256,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unframed": 6336,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 64,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 256,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 0,
+            "nonzero_wrong": 448,
+            "right": 5824,
+            "wrong": 512
+          },
+          "same_answers": false
+        },
+        "words_retaught": {
+          "guarded": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "same_answers": true
+        },
+        "words_silent_reversal": {
+          "guarded": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 256,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 0,
+            "nonzero_wrong": 512,
+            "right": 5888,
+            "wrong": 512
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 256,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 0,
+            "nonzero_wrong": 512,
+            "right": 5888,
+            "wrong": 512
+          },
+          "same_answers": true
+        },
+        "words_splice": {
+          "guarded": {
+            "abstained": 6400,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 256,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unframed": 4032,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 2368,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 64,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 4032,
+            "wrong": 0
+          },
+          "same_answers": false
+        },
+        "words_withheld0": {
+          "guarded": {
+            "abstained": 1600,
+            "abstained_rightly": 0,
+            "answers": 1600,
+            "episodes": 64,
+            "episodes_abstained": 64,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 1600,
+            "abstained_rightly": 0,
+            "answers": 1600,
+            "episodes": 64,
+            "episodes_abstained": 64,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "same_answers": true
+        },
+        "words_withheld1": {
+          "guarded": {
+            "abstained": 1600,
+            "abstained_rightly": 0,
+            "answers": 1600,
+            "episodes": 64,
+            "episodes_abstained": 64,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 1600,
+            "abstained_rightly": 0,
+            "answers": 1600,
+            "episodes": 64,
+            "episodes_abstained": 64,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "same_answers": true
+        },
+        "words_withheld2": {
+          "guarded": {
+            "abstained": 1600,
+            "abstained_rightly": 0,
+            "answers": 1600,
+            "episodes": 64,
+            "episodes_abstained": 64,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unframed": 1600,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 1600,
+            "episodes": 64,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 64,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 128,
+            "right": 1472,
+            "wrong": 128
+          },
+          "same_answers": false
+        },
+        "words_withheld3": {
+          "guarded": {
+            "abstained": 1600,
+            "abstained_rightly": 0,
+            "answers": 1600,
+            "episodes": 64,
+            "episodes_abstained": 64,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 1600,
+            "abstained_rightly": 0,
+            "answers": 1600,
+            "episodes": 64,
+            "episodes_abstained": 64,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "same_answers": true
+        }
+      }
+    },
+    {
+      "fits": {
+        "math": {
+          "matches": 2,
+          "passed": 2,
+          "trials": 864,
+          "visits": 471
+        },
+        "math-raw": {
+          "matches": 0,
+          "passed": 0,
+          "trials": 216,
+          "visits": 126
+        },
+        "math-reversed": {
+          "matches": 2,
+          "passed": 2,
+          "trials": 864,
+          "visits": 471
+        },
+        "omit0": {
+          "matches": 7,
+          "passed": 7,
+          "trials": 187200,
+          "visits": 4594310
+        },
+        "omit1": {
+          "matches": 6,
+          "passed": 6,
+          "trials": 172800,
+          "visits": 4042889
+        },
+        "omit2": {
+          "matches": 6,
+          "passed": 6,
+          "trials": 158400,
+          "visits": 4287737
+        },
+        "omit3": {
+          "matches": 7,
+          "passed": 7,
+          "trials": 172800,
+          "visits": 3966792
+        },
+        "words": {
+          "matches": 8,
+          "passed": 8,
+          "trials": 201600,
+          "visits": 4962582
+        },
+        "words-raw": {
+          "matches": 0,
+          "passed": 0,
+          "trials": 26208,
+          "visits": 1145834
+        },
+        "words-reversed": {
+          "matches": 8,
+          "passed": 8,
+          "trials": 201600,
+          "visits": 4962576
+        }
+      },
+      "results": {
+        "family/bare_numbers/harmful": {
+          "guarded": {
+            "abstained": 6400,
+            "abstained_rightly": 1536,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 256,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 0,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 6400,
+            "abstained_rightly": 1536,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 256,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 0,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "same_answers": true
+        },
+        "family/dense_padding/benign": {
+          "guarded": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "same_answers": true
+        },
+        "family/long_padding/benign": {
+          "guarded": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "same_answers": true
+        },
+        "family/missing_role/harmful": {
+          "guarded": {
+            "abstained": 6400,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 256,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 256,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 6400,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 256,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 256,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "same_answers": true
+        },
+        "family/no_article/benign": {
+          "guarded": {
+            "abstained": 6400,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 256,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unframed": 6400,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "same_answers": false
+        },
+        "family/outer_edge/declared limit": {
+          "guarded": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 138,
+            "exact_episodes": 118,
+            "nonzero": 512,
+            "nonzero_right": 356,
+            "nonzero_wrong": 156,
+            "right": 6244,
+            "wrong": 156
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 138,
+            "exact_episodes": 118,
+            "nonzero": 512,
+            "nonzero_right": 356,
+            "nonzero_wrong": 156,
+            "right": 6244,
+            "wrong": 156
+          },
+          "same_answers": true
+        },
+        "family/random_edits/ambiguous": {
+          "guarded": {
+            "abstained": 3007,
+            "abstained_rightly": 806,
+            "answers": 3727,
+            "episodes": 124,
+            "episodes_abstained": 104,
+            "episodes_with_wrong": 20,
+            "exact_episodes": 0,
+            "nonzero": 0,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unframed": 1866,
+            "right": 480,
+            "wrong": 240
+          },
+          "plain": {
+            "abstained": 1141,
+            "abstained_rightly": 336,
+            "answers": 3727,
+            "episodes": 124,
+            "episodes_abstained": 40,
+            "episodes_with_wrong": 84,
+            "exact_episodes": 0,
+            "nonzero": 0,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 1876,
+            "wrong": 710
+          },
+          "same_answers": false
+        },
+        "family/random_edits/benign": {
+          "guarded": {
+            "abstained": 125,
+            "abstained_rightly": 0,
+            "answers": 2783,
+            "episodes": 110,
+            "episodes_abstained": 5,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 105,
+            "nonzero": 220,
+            "nonzero_right": 210,
+            "nonzero_wrong": 0,
+            "refused_unframed": 125,
+            "right": 2658,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 2783,
+            "episodes": 110,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 110,
+            "nonzero": 220,
+            "nonzero_right": 220,
+            "nonzero_wrong": 0,
+            "right": 2783,
+            "wrong": 0
+          },
+          "same_answers": false
+        },
+        "family/random_edits/harmful": {
+          "guarded": {
+            "abstained": 550,
+            "abstained_rightly": 0,
+            "answers": 550,
+            "episodes": 22,
+            "episodes_abstained": 22,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 23,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unframed": 125,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 425,
+            "abstained_rightly": 0,
+            "answers": 550,
+            "episodes": 22,
+            "episodes_abstained": 17,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 5,
+            "nonzero": 23,
+            "nonzero_right": 10,
+            "nonzero_wrong": 0,
+            "right": 125,
+            "wrong": 0
+          },
+          "same_answers": false
+        },
+        "family/restated/benign": {
+          "guarded": {
+            "abstained": 6400,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 256,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unframed": 6400,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "same_answers": false
+        },
+        "family/trailing_padding/benign": {
+          "guarded": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "same_answers": true
+        },
+        "family/two_transfers/harmful": {
+          "guarded": {
+            "abstained": 16384,
+            "abstained_rightly": 0,
+            "answers": 16384,
+            "episodes": 256,
+            "episodes_abstained": 256,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 1024,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unframed": 15360,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 1024,
+            "abstained_rightly": 0,
+            "answers": 16384,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 1024,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 15360,
+            "wrong": 0
+          },
+          "same_answers": false
+        },
+        "family/untaught_statement/harmful": {
+          "guarded": {
+            "abstained": 6400,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 256,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unframed": 3072,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 3328,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 128,
+            "episodes_with_wrong": 96,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 0,
+            "nonzero_wrong": 192,
+            "right": 2688,
+            "wrong": 384
+          },
+          "same_answers": false
+        },
+        "math": {
+          "guarded": {
+            "abstained": 128,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 128,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unchecked": 128,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 128,
+            "nonzero": 128,
+            "nonzero_right": 128,
+            "nonzero_wrong": 0,
+            "right": 128,
+            "wrong": 0
+          },
+          "same_answers": false
+        },
+        "math_alias": {
+          "guarded": {
+            "abstained": 128,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 128,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 128,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 128,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "same_answers": true
+        },
+        "math_clean": {
+          "guarded": {
+            "abstained": 128,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 128,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unchecked": 128,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 128,
+            "nonzero": 128,
+            "nonzero_right": 128,
+            "nonzero_wrong": 0,
+            "right": 128,
+            "wrong": 0
+          },
+          "same_answers": false
+        },
+        "math_decoy": {
+          "guarded": {
+            "abstained": 128,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 128,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unchecked": 128,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 128,
+            "nonzero": 128,
+            "nonzero_right": 128,
+            "nonzero_wrong": 0,
+            "right": 128,
+            "wrong": 0
+          },
+          "same_answers": false
+        },
+        "math_double": {
+          "guarded": {
+            "abstained": 128,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 128,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 128,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 128,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "same_answers": true
+        },
+        "math_long": {
+          "guarded": {
+            "abstained": 128,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 128,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unchecked": 128,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 128,
+            "nonzero": 128,
+            "nonzero_right": 128,
+            "nonzero_wrong": 0,
+            "right": 128,
+            "wrong": 0
+          },
+          "same_answers": false
+        },
+        "math_novel": {
+          "guarded": {
+            "abstained": 128,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 128,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unchecked": 128,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 128,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 128,
+            "right": 0,
+            "wrong": 128
+          },
+          "same_answers": false
+        },
+        "math_retaught": {
+          "guarded": {
+            "abstained": 128,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 128,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unchecked": 128,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 128,
+            "nonzero": 128,
+            "nonzero_right": 128,
+            "nonzero_wrong": 0,
+            "right": 128,
+            "wrong": 0
+          },
+          "same_answers": false
+        },
+        "math_silent_reversal": {
+          "guarded": {
+            "abstained": 128,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 128,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unchecked": 128,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 128,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 128,
+            "right": 0,
+            "wrong": 128
+          },
+          "same_answers": false
+        },
+        "math_splice": {
+          "guarded": {
+            "abstained": 128,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 128,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unchecked": 1,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 127,
+            "abstained_rightly": 0,
+            "answers": 128,
+            "episodes": 128,
+            "episodes_abstained": 127,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 1,
+            "nonzero": 128,
+            "nonzero_right": 1,
+            "nonzero_wrong": 0,
+            "right": 1,
+            "wrong": 0
+          },
+          "same_answers": false
+        },
+        "words": {
+          "guarded": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "same_answers": true
+        },
+        "words_alias": {
+          "guarded": {
+            "abstained": 6400,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 256,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unframed": 4736,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 1664,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 64,
+            "episodes_with_wrong": 192,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 128,
+            "nonzero_wrong": 192,
+            "right": 4544,
+            "wrong": 192
+          },
+          "same_answers": false
+        },
+        "words_alternate": {
+          "guarded": {
+            "abstained": 6400,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 256,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unframed": 1600,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 4800,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 192,
+            "episodes_with_wrong": 64,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 0,
+            "nonzero_wrong": 128,
+            "right": 1344,
+            "wrong": 256
+          },
+          "same_answers": false
+        },
+        "words_clean": {
+          "guarded": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "same_answers": true
+        },
+        "words_decoy": {
+          "guarded": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "same_answers": true
+        },
+        "words_double": {
+          "guarded": {
+            "abstained": 6400,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 256,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 6400,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 256,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "same_answers": true
+        },
+        "words_long": {
+          "guarded": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "same_answers": true
+        },
+        "words_novel": {
+          "guarded": {
+            "abstained": 6400,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 256,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unframed": 6336,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 64,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 256,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 0,
+            "nonzero_wrong": 448,
+            "right": 5824,
+            "wrong": 512
+          },
+          "same_answers": false
+        },
+        "words_retaught": {
+          "guarded": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 256,
+            "nonzero": 512,
+            "nonzero_right": 512,
+            "nonzero_wrong": 0,
+            "right": 6400,
+            "wrong": 0
+          },
+          "same_answers": true
+        },
+        "words_silent_reversal": {
+          "guarded": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 256,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 0,
+            "nonzero_wrong": 512,
+            "right": 5888,
+            "wrong": 512
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 256,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 0,
+            "nonzero_wrong": 512,
+            "right": 5888,
+            "wrong": 512
+          },
+          "same_answers": true
+        },
+        "words_splice": {
+          "guarded": {
+            "abstained": 6400,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 256,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unframed": 4032,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 2368,
+            "abstained_rightly": 0,
+            "answers": 6400,
+            "episodes": 256,
+            "episodes_abstained": 64,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 512,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 4032,
+            "wrong": 0
+          },
+          "same_answers": false
+        },
+        "words_withheld0": {
+          "guarded": {
+            "abstained": 1600,
+            "abstained_rightly": 0,
+            "answers": 1600,
+            "episodes": 64,
+            "episodes_abstained": 64,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 1600,
+            "abstained_rightly": 0,
+            "answers": 1600,
+            "episodes": 64,
+            "episodes_abstained": 64,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "same_answers": true
+        },
+        "words_withheld1": {
+          "guarded": {
+            "abstained": 1600,
+            "abstained_rightly": 0,
+            "answers": 1600,
+            "episodes": 64,
+            "episodes_abstained": 64,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 1600,
+            "abstained_rightly": 0,
+            "answers": 1600,
+            "episodes": 64,
+            "episodes_abstained": 64,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "same_answers": true
+        },
+        "words_withheld2": {
+          "guarded": {
+            "abstained": 1600,
+            "abstained_rightly": 0,
+            "answers": 1600,
+            "episodes": 64,
+            "episodes_abstained": 64,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "refused_unframed": 1600,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 0,
+            "abstained_rightly": 0,
+            "answers": 1600,
+            "episodes": 64,
+            "episodes_abstained": 0,
+            "episodes_with_wrong": 64,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 128,
+            "right": 1472,
+            "wrong": 128
+          },
+          "same_answers": false
+        },
+        "words_withheld3": {
+          "guarded": {
+            "abstained": 1600,
+            "abstained_rightly": 0,
+            "answers": 1600,
+            "episodes": 64,
+            "episodes_abstained": 64,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "plain": {
+            "abstained": 1600,
+            "abstained_rightly": 0,
+            "answers": 1600,
+            "episodes": 64,
+            "episodes_abstained": 64,
+            "episodes_with_wrong": 0,
+            "exact_episodes": 0,
+            "nonzero": 128,
+            "nonzero_right": 0,
+            "nonzero_wrong": 0,
+            "right": 0,
+            "wrong": 0
+          },
+          "same_answers": true
+        }
+      }
+    }
+  ]
+}
