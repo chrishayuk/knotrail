@@ -747,8 +747,12 @@ fn an_occurrence_declared_again_keeps_its_empty_row() {
 #[test]
 fn a_repository_without_notes_can_still_be_read() {
     use std::{fs, os::unix::fs::PermissionsExt};
-    let file = std::env::temp_dir().join(format!("knotrail-old-{}", std::process::id()));
-    let _ = fs::remove_file(&file);
+    // Reading it leaves files beside it that nobody may write. In a directory of its own they
+    // go with it, and no later process with the same number finds them.
+    let dir = std::env::temp_dir().join(format!("knotrail-without-notes-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir(&dir).unwrap();
+    let file = dir.join("graph");
     let mut db = Repository::create(&file, Durability::Device).unwrap();
     let first = commit(&Store::new(), &[], &sheet()).unwrap();
     let root = db.publish(MAIN, &first, &[]).unwrap();
@@ -758,5 +762,5 @@ fn a_repository_without_notes_can_still_be_read() {
     let db = Repository::open(&file, Durability::Device).unwrap();
     assert_eq!(db.head(MAIN).unwrap(), Some(root));
     assert!(receipts(&db, root).unwrap().is_empty());
-    fs::remove_file(&file).unwrap();
+    fs::remove_dir_all(&dir).unwrap();
 }

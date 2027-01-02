@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- **`audit` no longer keeps the graph that it reads.** Of a repository with 5.1 million occurrences and 15.3 million uses it took at most 650 MB and not 2.98 GB, in 13 seconds and not 25. In the compact form it was 638 MB and not 2.97 GB, in 23 seconds and not 34. Load the store with `Verify::OnRead` for that. `verify_history` still keeps what it reads, since commits share most of it.
+
 ## [v0.11.1](https://github.com/chrishayuk/knotrail/releases/tag/v0.11.1) — 2027-01-02
 
 **Python, with `pip install knotrail`.** `from knotrail import Graph` writes a computation as Python, and every tick of it is kept. Wheels are for macOS 11 and newer, on Apple silicon and Intel, and for Linux on x86-64 and arm64 with glibc 2.28 and newer. Elsewhere pip builds from source, with Rust. Repositories and identities are as in v0.11.0, and v0.11.0 reads what this release writes.
