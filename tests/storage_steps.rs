@@ -14,8 +14,15 @@ mod saved;
 mod stored;
 
 use calls::Fault;
-use knotrail::{compute::Session, ordered2::*, Pin};
-use std::{os::unix::process::ExitStatusExt, path::Path};
+use knotrail::{
+    compute::{
+        tables::{self, Failed},
+        Session, Sessions, Unopened,
+    },
+    ordered2::*,
+    Pin,
+};
+use std::{os::unix::process::ExitStatusExt, path::Path, sync::Arc};
 use stored::*;
 
 /// What each kind of work starts from.
@@ -24,22 +31,38 @@ struct Start {
     /// The graph that the saved session runs on.
     store: Store<'static>,
     tip: Pin,
+    /// Another graph, for the ticks after the one that a save adds.
+    next: Pin,
 }
 impl Start {
     fn new() -> Self {
         let mut store = Store::new();
         let tip = saved::graph(&mut store);
-        let sample = Sample::new();
-        Self { sample, store, tip }
+        let edit = Edit::PutNode(saved::NODES + 1, Body::new("Sum", 1, &[]).unwrap());
+        let next = commit(&store, &[tip], &[edit]).unwrap();
+        let next = next.admit(&mut store).unwrap();
+        Self {
+            sample: Sample::new(),
+            store,
+            tip,
+            next,
+        }
     }
     /// A repository and a saved session, both as a stopped process leaves them.
     fn files(&self) -> Scratch {
         let left = self.sample.left_behind("steps");
-        let live = saved::File::new();
-        let archive = live.open(saved::ROOMY);
-        archive.save(saved::NAME, &self.session(TICKS)).unwrap();
+        let live = Scratch::new("steps");
+        let file = live.0.join(SAVED);
+        let mut repo = Repository::create(&file, Durability::Device).unwrap();
+        repo.compact(&self.store, &[self.tip, self.next], 9)
+            .unwrap();
+        let sessions = Sessions::of(&mut repo, saved::Bytes, saved::ROOMY).unwrap();
+        let mut session = self.session(TICKS);
+        sessions
+            .save_on(&mut repo, saved::NAME, Some(BRANCH), &mut session)
+            .unwrap();
         copy_files(&live.0, &left.0);
-        assert!(left.0.join("archive-wal").exists());
+        assert!(left.0.join(format!("{SAVED}-wal")).exists());
         left
     }
     fn graph(&self) -> Graph<'_> {
@@ -51,18 +74,27 @@ impl Start {
     /// Opens, works, says that the work was reported as done, and closes.
     fn work(&self, work: Work, dir: &Path, done: impl FnOnce()) -> Result<(), Failure> {
         if work == Work::Save {
-            let file = dir.join("archive");
-            let archive = knotrail::compute::Archive::open(&file, saved::Bytes, saved::ROOMY)?;
-            let archive = std::sync::Arc::new(archive);
-            let g = self.graph();
-            let resumed = archive.resume(saved::NAME, saved::Sums, &self.store, saved::LIMITS);
-            let resumed = resumed.map_err(|e| match e {
-                knotrail::compute::Unresumed::Archive(failure) => failure,
+            let stored = |failed| match failed {
+                Failed::Store(failure) => failure,
+                other => panic!("{other:?}"),
+            };
+            let mut repo = Repository::open(&dir.join(SAVED), Durability::Device)?;
+            let sessions = Sessions::of(&mut repo, saved::Bytes, saved::ROOMY)?;
+            let sessions = Arc::new(sessions);
+            let opened = sessions.open(&repo, saved::NAME, saved::Sums, &self.store, saved::LIMITS);
+            let opened = opened.map_err(|e| match e {
+                Unopened::Saved(failed) => stored(failed),
                 other => panic!("{other:?}"),
             })?;
-            let mut session = resumed.expect("a saved session is never missing");
+            let mut session = opened.expect("a saved session is never missing");
+            let g = self.graph();
             session.observe(&g, [(1, TICKS + 1)]).unwrap();
-            archive.save(saved::NAME, &session)?;
+            // The branch goes on to another graph with the session.
+            let next = Graph::open(&self.store, self.next).unwrap();
+            session.revise_from(&next, TICKS + 1, None).unwrap();
+            sessions
+                .save_on(&mut repo, saved::NAME, Some(BRANCH), &mut session)
+                .map_err(stored)?;
             calls::aside(done);
             return Ok(());
         }
@@ -77,14 +109,22 @@ impl Start {
         if work != Work::Save {
             return self.sample.check(dir);
         }
-        let file = saved::File(dir.into());
-        let mut session = saved::resume(&file.open(saved::ROOMY), &self.store);
+        let mut repo = Repository::open(&dir.join(SAVED), Durability::Device).unwrap();
+        let sessions = Arc::new(Sessions::of(&mut repo, saved::Bytes, saved::ROOMY).unwrap());
+        let opened = sessions.open(&repo, saved::NAME, saved::Sums, &self.store, saved::LIMITS);
+        let mut session = opened.unwrap().unwrap();
+        assert_eq!(sessions.rejected(), 0);
         let ticks = session.ticks();
+        // The branch moved with the session or not at all.
+        assert_eq!(repo.head(BRANCH).unwrap(), Some(session.revision()));
+        assert_eq!(session.revision() == self.next, ticks > TICKS);
         assert!(ticks == TICKS || ticks == TICKS + 1, "{ticks}");
-        session.settle(&self.graph()).unwrap();
+        let tip = Graph::open(&self.store, session.revision()).unwrap();
+        session.settle(&tip).unwrap();
         assert_eq!(saved::live(&session), saved::live(&self.session(ticks)));
-        // Whoever owns the directory removes it.
-        std::mem::forget(file);
+        let mut db = rusqlite::Connection::open(dir.join(SAVED)).unwrap();
+        let tx = db.transaction().unwrap();
+        drop(tables::audit(&tx, &repo.lineage(), saved::NAME).unwrap());
         ticks > TICKS
     }
     /// Whatever was reported as done is there.
@@ -106,6 +146,9 @@ impl Start {
     }
 }
 const TICKS: u64 = 2;
+/// The repository with the session.
+const SAVED: &str = "sessions";
+const BRANCH: &str = "main";
 const FAILURES: [Fault; 3] = [
     Fault::Fail(libc::EIO),
     Fault::FailFrom(libc::ENOSPC),
@@ -184,6 +227,16 @@ fn a_packed_publication_is_there_or_not_wherever_the_process_stops() {
 fn a_compaction_loses_nothing_wherever_the_process_stops() {
     stop_everywhere(Work::Compact);
 }
+#[cfg(feature = "dense")]
+#[test]
+fn a_dense_compaction_loses_nothing_wherever_the_process_stops() {
+    stop_everywhere(Work::CompactDense);
+}
+#[cfg(feature = "dense")]
+#[test]
+fn indexes_that_go_and_come_lose_nothing_wherever_the_process_stops() {
+    stop_everywhere(Work::Reindex);
+}
 #[test]
 fn a_backup_is_there_or_not_wherever_the_process_stops() {
     stop_everywhere(Work::Backup);
@@ -244,6 +297,16 @@ fn failing_calls_of_a_packed_publication_are_reported_and_lose_nothing() {
 fn failing_calls_of_a_compaction_are_reported_and_lose_nothing() {
     fail_everywhere(Work::Compact);
 }
+#[cfg(feature = "dense")]
+#[test]
+fn failing_calls_of_a_dense_compaction_are_reported_and_lose_nothing() {
+    fail_everywhere(Work::CompactDense);
+}
+#[cfg(feature = "dense")]
+#[test]
+fn failing_calls_while_indexes_go_and_come_are_reported_and_lose_nothing() {
+    fail_everywhere(Work::Reindex);
+}
 #[test]
 fn failing_calls_of_a_backup_are_reported_and_lose_nothing() {
     fail_everywhere(Work::Backup);
@@ -257,16 +320,33 @@ fn failing_calls_of_a_save_are_reported_and_lose_nothing() {
 fn a_pack_is_synced_before_it_gets_its_name_and_before_a_row_names_it() {
     let start = Start::new();
     let files = start.files();
-    for work in [Work::PublishPacked, Work::Compact] {
+    let works = Work::of_repository().filter(|work| !matches!(work, Work::Publish | Work::Backup));
+    for work in works {
         let scratch = files.copy("order");
         let mut repo = Repository::open(&scratch.file(), Durability::Device).unwrap();
         let act = || start.sample.act(&mut repo, work, &scratch.0);
         let (out, mut names) = calls::with(Fault::None, 0, act);
         out.unwrap();
         names.retain(|name| *name != "open");
-        let expected = ["write", "full sync", "rename", "full sync", "pwrite"];
-        assert_eq!(names[..5], expected);
-        assert!(names[5..].contains(&"full sync"));
+        // Only packs use this call. SQLite writes its rows with the other.
+        const PACK: [&str; 4] = ["write", "full sync", "rename", "full sync"];
+        let mut rest = &names[..];
+        let (mut packs, mut named) = (0, 0);
+        while !rest.is_empty() {
+            if rest[0] == PACK[0] {
+                assert!(rest.starts_with(&PACK), "{work:?}: {names:?}");
+                (packs, rest) = (packs + 1, &rest[PACK.len()..]);
+            } else {
+                assert_ne!(rest[0], "rename", "{work:?}: {names:?}");
+                // The first row comes after a pack.
+                assert!(rest[0] != "pwrite" || packs > 0, "{work:?}: {names:?}");
+                named += usize::from(rest[0] == "pwrite");
+                rest = &rest[1..];
+            }
+        }
+        assert!(packs > 0 && named > 0, "{work:?}: {names:?}");
+        let row = names.iter().position(|name| *name == "pwrite").unwrap();
+        assert!(names[row..].contains(&"full sync"), "{work:?}: {names:?}");
     }
 }
 /// The caller keeps the repository open and tries again with it.
@@ -274,7 +354,7 @@ fn a_pack_is_synced_before_it_gets_its_name_and_before_a_row_names_it() {
 fn a_repository_goes_on_after_any_failed_call() {
     let start = Start::new();
     let files = start.files();
-    for work in [Work::Publish, Work::PublishPacked, Work::Compact] {
+    for work in Work::of_repository().filter(|work| *work != Work::Backup) {
         for fault in FAILURES {
             for at in 0.. {
                 let scratch = files.copy("open");

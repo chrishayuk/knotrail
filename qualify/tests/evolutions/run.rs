@@ -27,9 +27,9 @@ use std::{
 const COLD: &str = "cold";
 const LIVE: &str = "live";
 const ATTACKED: &str = "after probes and refused calls";
-const NO_ROOM: &str = "resumed, archive without room";
-const TINY: &str = "resumed, archive with room for a few results";
-const LARGE: &str = "resumed, archive with room for all";
+const NO_ROOM: &str = "resumed, no room for results";
+const TINY: &str = "resumed, room for a few results";
+const LARGE: &str = "resumed, room for all results";
 const ON_DEMAND: &str = "resumed on demand";
 const TINY_ROOM: u64 = 48;
 const LARGE_ROOM: u64 = 1 << 20;
@@ -405,7 +405,7 @@ impl<'a> Run<'a> {
             let name = member.name;
             let checked = member.evolution.check(&member.store, 0..ticks);
             let wrong = checked.map_err(during(CHECK))?;
-            if !wrong.is_empty() {
+            if !wrong.is_clean() {
                 return Err(format!(
                     "{name:?} finds results of its own wrong: {wrong:?}"
                 ));

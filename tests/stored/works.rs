@@ -6,15 +6,24 @@ use super::{
     stored::*,
 };
 use knotrail::{
-    compute::{Archive, Evolution, Session},
-    journal::{self, Journal},
+    compute::{Evolution, Session, Sessions},
     ordered2::*,
-    snapshot::{encode, Node},
     Pin,
 };
 use rusqlite::Connection;
 use std::{collections::BTreeSet, fmt::Debug, fs, io, path::Path, sync::Arc};
 
+/// The only use of a node, which leads to the next one.
+#[cfg(feature = "dense")]
+fn one(owner: u64) -> EdgeDecl {
+    EdgeDecl {
+        id: owner,
+        target: 1 + owner % NODES,
+        port: 0,
+        weight: 1.0,
+        body: Body::new("next", 1, &[]).unwrap(),
+    }
+}
 /// What somebody finds who opens the files again.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Look {
@@ -35,11 +44,6 @@ pub trait Work {
     /// only reach the cache of the device.
     fn safe(&self, done: usize) -> usize {
         done
-    }
-    /// Whether it bears a file system that shows what a removed file held where a
-    /// new one grew.
-    fn bears_old_bytes(&self) -> bool {
-        true
     }
     /// Do all of it, close, and say each time that a step is done.
     fn act(&self, dir: &Path);
@@ -76,6 +80,22 @@ pub enum Step {
     /// A commit, with a row in a table of the caller in the same transaction.
     Rows,
     Compact,
+    /// Into the dense form.
+    #[cfg(feature = "dense")]
+    CompactDense,
+    /// A commit made from what the repository has. Only such a one can be written as
+    /// changes of older chunks, and only in a dense repository.
+    #[cfg(feature = "dense")]
+    Later,
+    /// The same for uses: one for every node at first, and then another target for one.
+    #[cfg(feature = "dense")]
+    Uses,
+    /// Leave out an index, whose packs can be deleted then.
+    #[cfg(feature = "dense")]
+    DropIndex,
+    /// Build it again.
+    #[cfg(feature = "dense")]
+    BuildIndex,
     Backup,
     /// Delete the packs that a compaction replaced, as its caller may.
     Sweep,
@@ -102,6 +122,8 @@ struct Seen {
     heads: Heads,
     notes: Vec<Vec<u8>>,
     packs: BTreeSet<Pin>,
+    /// Which indexes are left out.
+    without: String,
     /// The level of each segment in the database.
     levels: Vec<i64>,
     /// How many rows the table of the caller has.
@@ -150,6 +172,19 @@ impl History {
         let levels = |n: usize| self.states[n].as_ref().map(|seen| seen.levels.clone());
         levels(0) == Some(vec![0; 15]) && levels(1) == Some(vec![1])
     }
+    /// Whether the backup that this work makes has chunks that are written as changes.
+    #[cfg(feature = "dense")]
+    pub fn has_changes(&self) -> bool {
+        let live = self.files.copy("power");
+        let mut repo = None;
+        for step in &self.steps {
+            self.step(*step, &mut repo, &live.0).unwrap();
+        }
+        let db = Connection::open(backup_in(&live.0)).unwrap();
+        let sql = "SELECT EXISTS(SELECT 1 FROM knotrail_part
+            WHERE substr(data,1,8)=CAST('KTSEG005' AS BLOB))";
+        db.query_row(sql, [], |r| r.get(0)).unwrap()
+    }
     fn is_new(&self) -> bool {
         self.steps[0] == Step::Create
     }
@@ -175,7 +210,21 @@ impl History {
     fn step(&self, step: Step, repo: &mut Option<Repository>, dir: &Path) -> Result<(), Failure> {
         let file = &dir.join("graph");
         if step == Step::Create {
-            *repo = Some(Repository::create(file, self.durability)?);
+            let create = || Repository::create(file, self.durability);
+            *repo = Some(match create() {
+                // Nobody can tell whose it is without its beginning. Do what the refusal says.
+                Err(Failure::Io(e)) if e.kind() == io::ErrorKind::Interrupted => {
+                    assert!(
+                        e.to_string().contains("delete the file and its journal"),
+                        "{e}"
+                    );
+                    for name in ["graph", "graph-journal"] {
+                        fs::remove_file(dir.join(name))?;
+                    }
+                    create()?
+                }
+                created => created?,
+            });
             return Ok(());
         }
         if step == Step::Reopen || repo.is_none() {
@@ -206,6 +255,40 @@ impl History {
             Step::Join => _ = repo.publish(SMALL, self.small.last().unwrap(), &[])?,
             Step::Rows => _ = repo.publish(MAIN, &sample.next, &[note])?,
             Step::Compact => _ = repo.compact(&repo.load(Verify::Now)?, &[], LIMIT)?,
+            #[cfg(feature = "dense")]
+            Step::CompactDense => {
+                _ = repo.compact_dense(&repo.load(Verify::Now)?, &[], LIMIT)?;
+            }
+            #[cfg(feature = "dense")]
+            Step::Later => {
+                let store = repo.load(Verify::OnRead)?;
+                let tip = repo.head(MAIN)?.unwrap();
+                // Another value each time, and the same one whenever this is done again.
+                let value = 1000 + i64::from(tip[0]);
+                let next = commit(&store, &[tip], &[put(1, value), put(NODES, value)])?;
+                repo.publish(MAIN, &next, &[])?;
+            }
+            #[cfg(feature = "dense")]
+            Step::Uses => {
+                let store = repo.load(Verify::OnRead)?;
+                let tip = repo.head(MAIN)?.unwrap();
+                let edits = match Graph::open(&store, tip)?.row(1)?.uses().first() {
+                    Some(first) => {
+                        let mut first = first.declaration();
+                        first.target = 1 + first.target % NODES;
+                        vec![Edit::ReplaceEdge(first)]
+                    }
+                    None => (1..=NODES)
+                        .map(|id| Edit::SetRow(id, vec![one(id)]))
+                        .collect(),
+                };
+                let next = commit(&store, &[tip], &edits)?;
+                repo.publish(MAIN, &next, &[])?;
+            }
+            #[cfg(feature = "dense")]
+            Step::DropIndex => _ = repo.drop_index(Derived::Incoming)?,
+            #[cfg(feature = "dense")]
+            Step::BuildIndex => _ = repo.build_index(Derived::Incoming, 1_000)?,
             Step::Backup => _ = repo.backup(&backup_in(dir))?,
             Step::Sweep => {
                 for path in repo.unreferenced()? {
@@ -226,6 +309,10 @@ impl History {
     fn see(&self, dir: &Path) -> Result<Option<Seen>, Failure> {
         let repo = match quick(&dir.join("graph")) {
             Err(Failure::Io(e)) if self.is_new() && is_absent(&e) => return Ok(None),
+            // Made in part. The advice is to create it again, and going on does that.
+            Err(Failure::Io(e)) if self.is_new() && e.kind() == io::ErrorKind::Interrupted => {
+                return Ok(None);
+            }
             repo => repo?,
         };
         let copy = backup_in(dir);
@@ -239,18 +326,45 @@ impl History {
             0 => 0,
             _ => db.query_row("SELECT count(*) FROM caller", [], |r| r.get(0))?,
         };
+        #[cfg(feature = "dense")]
+        let without = repo.without()?;
+        #[cfg(not(feature = "dense"))]
+        let without: Vec<()> = vec![];
+        let mut packs = BTreeSet::new();
+        for pack in repo.packs()? {
+            // An index that is being built is in its pack before it counts as there. Whoever
+            // goes on then builds it with that.
+            if without.is_empty() || !is_of_incoming(&pack.path)? {
+                packs.insert(pack.pin);
+            }
+        }
         Ok(Some(Seen {
+            without: format!("{without:?}"),
+            packs,
             levels,
             rows,
             heads: check_all(&repo)?,
             notes: repo.notes(WHY)?,
-            packs: repo.packs()?.into_iter().map(|pack| pack.pin).collect(),
             backup: match copy.try_exists()? {
                 true => Some(check_all(&quick(&copy)?)?),
                 false => None,
             },
         }))
     }
+}
+/// Whether the first block of a dense pack has chunks of the index that says who uses what.
+/// Each index has packs of its own, so then nothing else is in there.
+fn is_of_incoming(pack: &Path) -> io::Result<bool> {
+    const MAGIC: &[u8] = b"KTSEG004";
+    /// Behind what a chunk begins with.
+    const LETTER: usize = 5;
+    Ok(match fs::read(pack)?.strip_prefix(MAGIC) {
+        // Chunks in columns, with the letter of their map.
+        Some([1, letter, ..]) => *letter == b'R',
+        // One object as it is, with its length: the empty root.
+        Some([0, 1, _, object @ ..]) => object.get(LETTER) == Some(&b'R'),
+        _ => false,
+    })
 }
 const SMALL: &str = "small";
 /// With the two of the sample they are sixteen.
@@ -383,64 +497,72 @@ pub struct Saving {
     steps: u64,
 }
 impl Saving {
-    /// In a new archive if nothing was saved before.
+    /// In a repository that has the graph, and no session if nothing was saved before.
     pub fn new(what: Saves, before: u64, steps: u64) -> Self {
+        let live = Scratch::new("power");
+        let mut repo = Repository::create(&live.0.join(SAVED), Durability::Device).unwrap();
+        let mut store = Store::new();
+        let tip = saved::graph(&mut store);
+        repo.compact(&store, &[tip], 9).unwrap();
         let mut work = Self {
             name: format!("{what:?} after {before} ticks"),
             files: Scratch::new("power"),
             what,
-            before: 0,
-            steps: before,
-        };
-        if before > 0 {
-            // As a stopped process leaves it, with everything still in the log.
-            let live = Scratch::new("power");
-            let (mut store, archive) = (Store::new(), open(&live.0).unwrap());
-            let mut learner = work.resume(&archive, &mut store).unwrap();
-            work.save_up_to(before, &archive, &mut store, &mut learner);
-            work.files = live.copy("power");
-        }
-        Self {
             before,
             steps,
-            ..work
+        };
+        if before > 0 {
+            let mut desk = Desk::over(repo).unwrap();
+            let mut learner = work.resume(&mut desk).unwrap();
+            work.save_up_to(before, &mut desk, &mut learner);
+            // As a stopped process leaves it, with everything still in the log.
+            work.files = live.copy("power");
+        } else {
+            // Closed, so it has no log, and the first save has to make one.
+            drop(repo);
+            work.files = live.copy("power");
         }
+        work
     }
     /// What was saved, or a new one.
-    fn resume(&self, archive: &Arc<Archive<Bytes>>, store: &mut Store<'_>) -> Result<Live, Look> {
-        let tip = saved::graph(store);
-        let graph = Graph::open(store, tip).unwrap();
+    fn resume(&self, desk: &mut Desk) -> Result<Live, Look> {
+        let tip = saved::graph(&mut Store::new());
+        let (repo, store) = (&desk.repo, &mut desk.store);
         Ok(match self.what {
             Saves::Sessions => {
-                let found = archive.resume(NAME, Sums, store, LIMITS);
+                let found = desk.sessions.open(repo, NAME, Sums, store, LIMITS);
+                let graph = Graph::open(store, tip).map_err(refused)?;
                 let found = found.map_err(refused)?;
                 Live::Session(found.unwrap_or_else(|| Session::new(Sums, &graph, LIMITS).unwrap()))
             }
             Saves::Evolutions => {
-                let new = Evolution::new(Sums, &graph, LIMITS).unwrap();
-                let found = archive.resume_evolution(NAME, Sums, store, LIMITS);
-                Live::Evolution(found.map_err(refused)?.map_or(new, |(found, _)| found))
+                let found = desk
+                    .sessions
+                    .open_evolution(repo, NAME, Sums, store, LIMITS);
+                let found = found.map_err(refused)?;
+                let graph = Graph::open(store, tip).map_err(refused)?;
+                let new = || Evolution::new(Sums, &graph, LIMITS).unwrap();
+                Live::Evolution(found.unwrap_or_else(new))
             }
         })
     }
-    fn save_up_to(
-        &self,
-        ticks: u64,
-        archive: &Archive<Bytes>,
-        store: &mut Store<'_>,
-        live: &mut Live,
-    ) {
+    fn save_up_to(&self, ticks: u64, desk: &mut Desk, live: &mut Live) {
+        let Desk {
+            repo,
+            sessions,
+            store,
+        } = desk;
         for tick in live.session().ticks()..ticks {
             let values = [(1, tick + 1)];
             match live {
                 Live::Session(session) => {
                     let graph = Graph::open(store, session.revision()).unwrap();
                     session.observe(&graph, values).unwrap();
-                    archive.save(NAME, session).unwrap();
+                    sessions.save(repo, NAME, session).unwrap();
                 }
                 Live::Evolution(evolution) => {
                     evolution.observe(store, values).unwrap();
-                    archive.save_evolution(NAME, evolution).unwrap();
+                    sessions.save_evolution(repo, NAME, evolution).unwrap();
                 }
             }
             trace::done();
@@ -458,7 +580,7 @@ impl Saving {
         let places = (0..session.ticks()).flat_map(|t| (1..=saved::NODES).map(move |n| (t, n)));
         places.map(|(t, n)| session.cause(t, n).unwrap()).collect()
     }
-    /// The same without any archive.
+    /// The same without saving anything.
     fn expected(&self, ticks: u64) -> Vec<Pin> {
         let mut store = Store::new();
         let tip = saved::graph(&mut store);
@@ -477,9 +599,26 @@ impl Saving {
         Self::causes(&mut live, &store)
     }
 }
-fn open(dir: &Path) -> Result<Arc<Archive<Bytes>>, Failure> {
-    let archive = Archive::open(&dir.join("archive"), Bytes, ROOMY)?;
-    Ok(Arc::new(archive))
+/// The repository of [`Saving`].
+const SAVED: &str = "sessions";
+struct Desk {
+    repo: Repository,
+    sessions: Arc<Sessions<Bytes>>,
+    store: Store<'static>,
+}
+impl Desk {
+    fn open(dir: &Path) -> Result<Self, Failure> {
+        Self::over(Repository::open(&dir.join(SAVED), Durability::Device)?)
+    }
+    fn over(mut repo: Repository) -> Result<Self, Failure> {
+        let store = repo.load(Verify::Now)?;
+        let sessions = Arc::new(Sessions::of(&mut repo, Bytes, ROOMY)?);
+        Ok(Self {
+            repo,
+            sessions,
+            store,
+        })
+    }
 }
 impl Work for Saving {
     fn name(&self) -> &str {
@@ -492,27 +631,27 @@ impl Work for Saving {
         self.steps as usize
     }
     fn act(&self, dir: &Path) {
-        let (mut store, archive) = (Store::new(), open(dir).unwrap());
-        let mut live = self.resume(&archive, &mut store).unwrap();
-        self.save_up_to(self.before + self.steps, &archive, &mut store, &mut live);
+        let mut desk = Desk::open(dir).unwrap();
+        let mut live = self.resume(&mut desk).unwrap();
+        self.save_up_to(self.before + self.steps, &mut desk, &mut live);
     }
     fn look(&self, dir: &Path) -> Look {
-        let (mut store, archive) = match open(dir) {
-            Ok(archive) => (Store::new(), archive),
+        let mut desk = match Desk::open(dir) {
+            Ok(desk) => desk,
             Err(e) => return refused(e),
         };
-        let mut live = match self.resume(&archive, &mut store) {
+        let mut live = match self.resume(&mut desk) {
             Ok(live) => live,
             Err(refused) => return refused,
         };
         let ticks = live.session().ticks();
-        if Self::causes(&mut live, &store) != self.expected(ticks) {
+        if Self::causes(&mut live, &desk.store) != self.expected(ticks) {
             return Look::Damaged("other results".into());
         }
-        if archive.rejected() > 0 {
+        if desk.sessions.rejected() > 0 {
             return Look::Refused("a result is damaged".into());
         }
-        if !is_sound(&dir.join("archive")) {
+        if !is_sound(&dir.join(SAVED)) {
             return Look::Damaged("SQLite finds the file damaged".into());
         }
         match ticks.checked_sub(self.before) {
@@ -523,90 +662,5 @@ impl Work for Saving {
     fn go_on(&self, dir: &Path, _: usize) -> Look {
         self.act(dir);
         self.look(dir)
-    }
-}
-
-// ---- Journals ----
-
-/// Publishes one graph after the other, and reopens the journal before the last.
-pub struct Ledger {
-    files: Scratch,
-    graphs: Vec<(Pin, Vec<u8>)>,
-}
-impl Ledger {
-    pub fn new(steps: i64) -> Self {
-        let (mut parent, mut graphs) = ([0; 32], vec![]);
-        for value in 1..=steps {
-            let node = Node {
-                id: 1,
-                label: "Op",
-                value,
-                origin: 1,
-            };
-            let bytes = encode(&[(node, &[])], parent, LIMIT).unwrap();
-            parent = knotrail::pin(&bytes);
-            graphs.push((parent, bytes));
-        }
-        let files = Scratch::new("power");
-        Self { files, graphs }
-    }
-    fn open(dir: &Path) -> Result<Journal, journal::Failure> {
-        Journal::open(&dir.join("journal"), LIMIT)
-    }
-    fn publish(&self, dir: &Path, step: usize) -> Result<(), journal::Failure> {
-        let mut journal = Self::open(dir)?;
-        for (n, (_, bytes)) in self.graphs.iter().enumerate().skip(step) {
-            if n + 1 == self.graphs.len() {
-                drop(journal);
-                journal = Self::open(dir)?;
-            }
-            let head = journal.head()?;
-            journal.publish(head, bytes)?;
-            trace::done();
-        }
-        Ok(())
-    }
-    fn see(&self, dir: &Path) -> Result<Look, journal::Failure> {
-        let mut journal = Self::open(dir)?;
-        let head = journal.head()?;
-        let steps = journal.audit(head, self.graphs.len())?;
-        for (root, bytes) in &self.graphs[..steps] {
-            if journal.read(*root)? != *bytes {
-                return Ok(Look::Damaged("another graph".into()));
-            }
-        }
-        let expected = steps.checked_sub(1).map_or([0; 32], |n| self.graphs[n].0);
-        Ok(match head == expected && is_sound(&dir.join("journal")) {
-            true => Look::Step(steps),
-            false => Look::Damaged(format!("{steps} graphs, another head or a damaged file")),
-        })
-    }
-}
-impl Work for Ledger {
-    fn name(&self) -> &str {
-        "Journal"
-    }
-    /// SQLite makes a new file for each commit, to undo it. If that begins with the
-    /// bytes of the one before, the commit before is undone.
-    fn bears_old_bytes(&self) -> bool {
-        false
-    }
-    fn files(&self) -> &Scratch {
-        &self.files
-    }
-    fn steps(&self) -> usize {
-        self.graphs.len()
-    }
-    fn act(&self, dir: &Path) {
-        self.publish(dir, 0).unwrap();
-    }
-    fn look(&self, dir: &Path) -> Look {
-        self.see(dir).unwrap_or_else(refused)
-    }
-    fn go_on(&self, dir: &Path, step: usize) -> Look {
-        match self.publish(dir, step) {
-            Ok(()) => self.look(dir),
-            Err(e) => refused(e),
-        }
     }
 }

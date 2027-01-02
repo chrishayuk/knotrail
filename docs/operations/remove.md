@@ -1,6 +1,6 @@
 # Remove
 
-[Operations](README.md) · Mutate · Experimental · ordered2 and compute
+[Operations](README.md) · Mutate · ordered2 and compute
 
 Withdraw an earlier correction while keeping the graph intact.
 

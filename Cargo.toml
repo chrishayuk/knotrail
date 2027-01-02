@@ -1,6 +1,6 @@
 [package]
 name = "knotrail"
-version = "0.8.0"
+version = "0.11.0"
 edition = "2021"
 rust-version = "1.88"
 repository = "https://github.com/chrishayuk/knotrail"
@@ -15,35 +15,40 @@ include = ["src/**", "examples/**", "tests/**", "docs/**", "README.md", "LICENSE
 default = []
 # Names content by its SHA-256. The features that store graphs bring it along.
 digest = ["dep:sha2"]
-snapshot = ["digest"]
-# Runs over ordered2 graphs, and with `snapshot` over ordered1 snapshots too.
-query = ["ordered2", "snapshot"]
-# Files for ordered2 and compute, and with `snapshot` the journal of ordered1.
+# Runs over ordered2 graphs.
+query = ["ordered2"]
+# Files for ordered2 and compute.
 sqlite = ["ordered2", "dep:rusqlite"]
-# Experimental. The bytes and API will change without notice.
+# Versioned graphs. The API can change before 1.0, and the format on disk is experimental.
 ordered2 = ["digest"]
-# Experimental. Incremental execution over ordered2 graphs.
+# An experiment: stored graphs in fewer bytes, see docs/compact-storage.md. Off unless asked for.
+dense = ["sqlite"]
+# Incremental execution over ordered2 graphs. The API can change before 1.0.
 compute = ["ordered2"]
 
 [dependencies]
 sha2 = { version = "0.11", optional = true, default-features = false }
-rusqlite = { version = "0.40.2", optional = true, features = ["bundled"] }
+rusqlite = { version = "0.40.2", optional = true, features = ["backup", "bundled"] }
 
 [[example]]
-name = "grid"
-required-features = ["sqlite", "query"]
-
-[[example]]
-name = "evolve"
-required-features = ["ordered2", "sqlite", "snapshot"]
+name = "dense"
+required-features = ["dense"]
 
 [[example]]
 name = "branches"
 required-features = ["ordered2", "sqlite"]
 
 [[example]]
+name = "long_row"
+required-features = ["ordered2"]
+
+[[example]]
 name = "scale"
-required-features = ["ordered2", "sqlite", "snapshot"]
+required-features = ["ordered2", "sqlite"]
+
+[[example]]
+name = "visit"
+required-features = ["ordered2", "sqlite"]
 
 [[example]]
 name = "outgrown"
@@ -51,7 +56,7 @@ required-features = ["ordered2", "sqlite"]
 
 [[example]]
 name = "incremental"
-required-features = ["compute", "sqlite", "snapshot"]
+required-features = ["compute", "sqlite"]
 
 [[example]]
 name = "learning"
@@ -98,6 +103,14 @@ name = "memory"
 required-features = ["compute"]
 
 [[example]]
+name = "limits"
+required-features = ["compute", "sqlite"]
+
+[[example]]
+name = "long_run"
+required-features = ["compute", "sqlite"]
+
+[[example]]
 name = "propagation"
 required-features = ["compute"]
 
@@ -106,11 +119,19 @@ name = "trials"
 required-features = ["compute"]
 
 [[example]]
+name = "tries"
+required-features = ["compute"]
+
+[[example]]
 name = "rates"
 required-features = ["compute"]
 
 [[example]]
 name = "saving"
+required-features = ["compute", "sqlite"]
+
+[[example]]
+name = "totals"
 required-features = ["compute", "sqlite"]
 
 [[example]]
@@ -124,7 +145,7 @@ memmap2 = "0.9"
 
 [workspace]
 resolver = "2"
-members = ["bindings/c", "cli", "convert", "importers/contract", "importers/vindex3", "mcp", "qualify"]
+members = ["bindings/c", "cli", "importers/contract", "importers/vindex3", "mcp", "qualify"]
 default-members = [".", "cli"]
 
 # The tests run long random histories. A little optimisation saves more time than

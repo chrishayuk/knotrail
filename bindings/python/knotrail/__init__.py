@@ -7,9 +7,10 @@ as it is: see docs/bindings.md for what crosses the boundary and who owns it.
 from ._library import CAPACITY, pin
 from .computation import Graph
 from .errors import (
-    Absent, BadRequest, Busy, Closed, Conflict, Cycle, Damaged, DatabaseFailed, FileExists,
-    FileFailed, Foreign, Invalid, LimitExceeded, Misfit, Missing, NoFile, OperationRefused, OtherGraph,
-    OutOfBudget, Panicked, Refused, Stale, Stopped, Stranded, TooManyOperations, Unread, Unsupported,
+    Absent, BadRequest, Busy, Closed, Committed, Conflict, Cycle, Damaged, DatabaseFailed,
+    FileExists, FileFailed, Foreign, Incomplete, Invalid, LimitExceeded, Lost, Misfit, Missing,
+    NoFile, NoProgress, OperationRefused, OtherContract, OtherGraph, OutOfBudget, Panicked,
+    Refused, Stale, Stopped, Stranded, TooManyOperations, Unpublished, Unread, Unsupported,
     WrongFormat)
 from .expression import Expression
 from .graph import (
@@ -24,11 +25,12 @@ from .work import UnknownName, Waiting
 
 __all__ = [
     "Absent", "Amounts", "BadRequest", "Busy", "CAPACITY", "Call", "CannotReplace", "Closed",
-    "Conflict", "Cycle", "DECLARATION", "Damaged", "DatabaseFailed", "Declaration", "Effect", "Expression",
-    "FileExists", "FileFailed", "Foreign", "Graph", "HistoryChanged", "Input", "InsertUse",
-    "Invalid", "LimitExceeded", "Misfit", "Missing", "NoFile", "OBSERVATION", "Occurrence",
-    "OpenedElsewhere", "OperationRefused", "Operations", "OtherGraph", "OutOfBudget", "Panicked", "Probed",
-    "PutNode", "Refused", "RemoveNode", "RemoveUse", "ReplaceUse", "Resource", "Result", "Role",
-    "Session", "SetRow", "Spent", "Stale", "Status", "Stopped", "Store", "Stranded",
-    "TooManyOperations", "Tried", "Uint", "UnknownName", "Unread", "Unsupported", "Use", "Waiting",
+    "Committed", "Conflict", "Cycle", "DECLARATION", "Damaged", "DatabaseFailed", "Declaration",
+    "Effect", "Expression", "FileExists", "FileFailed", "Foreign", "Graph", "HistoryChanged",
+    "Incomplete", "Input", "InsertUse", "Invalid", "LimitExceeded", "Lost", "Misfit", "Missing",
+    "NoFile", "NoProgress", "OBSERVATION", "Occurrence", "OpenedElsewhere", "OperationRefused",
+    "Operations", "OtherContract", "OtherGraph", "OutOfBudget", "Panicked", "Probed", "PutNode",
+    "Refused", "RemoveNode", "RemoveUse", "ReplaceUse", "Resource", "Result", "Role", "Session",
+    "SetRow", "Spent", "Stale", "Status", "Stopped", "Store", "Stranded", "TooManyOperations",
+    "Tried", "Uint", "UnknownName", "Unpublished", "Unread", "Unsupported", "Use", "Waiting",
     "WrongFormat", "pin"]

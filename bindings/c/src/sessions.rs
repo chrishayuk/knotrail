@@ -10,26 +10,19 @@ use crate::{
 };
 use knotrail::{
     compute::{
-        Archive, Budget, Evaluation, Options, Outcome, Refusal, Session, Spent, Status, Trace, Work,
+        tables::Failed, Budget, Entry, Evaluation, Fact, Log, Options, Outcome, Refusal, Session,
+        Sessions, Spent, Status, Trace, Work,
     },
-    ordered2::{Failure, Graph, Store},
+    ordered2::{Graph, Store},
     Error, Id, Pin,
 };
-use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use serde_json::{json, Value};
 use std::{
-    collections::BTreeMap,
-    io::ErrorKind,
-    path::{absolute, Path, PathBuf},
+    collections::HashMap,
     sync::{atomic::Ordering::Relaxed, Arc, Mutex},
-    time::Duration,
 };
 
 type Result<T> = std::result::Result<T, Refused>;
-
-const SAVED: &str = "SELECT digest FROM compute_session WHERE name=?1";
-/// How long to wait for somebody who is saving.
-const PATIENCE: Duration = Duration::from_secs(5);
 
 /// A session that is open.
 pub(crate) struct Running {
@@ -40,42 +33,20 @@ pub(crate) struct Running {
 }
 struct Active {
     session: Session<Hosted>,
-    /// Where it was last saved. Saving there again writes only what is new.
-    archive: Option<Kept>,
+    home: Option<Home>,
+    /// All that it was told up to its last save, if it began here. So it can be copied
+    /// although the file is gone. What was opened is read from the file instead.
+    told: Option<Log>,
     /// What the last change took, if it was several for the engine.
     spent: Option<Spent>,
-    /// The digest of what was last saved, by file and name.
-    saved: BTreeMap<(PathBuf, String), Pin>,
 }
-impl Active {
-    fn new(session: Session<Hosted>, archive: Option<Kept>) -> Self {
-        Self {
-            session,
-            archive,
-            spent: None,
-            saved: BTreeMap::new(),
-        }
-    }
-}
-/// An archive that is open.
-struct Kept {
-    path: PathBuf,
+/// Where a session was saved, and what saves it.
+struct Home {
+    shelf: Arc<Shelf>,
+    name: String,
+    /// Bytes of results.
     capacity: u64,
-    archive: Arc<Archive<Raw>>,
-}
-impl Kept {
-    fn open(path: PathBuf, capacity: u64) -> Result<Self> {
-        let archive = Arc::new(Archive::open(&path, Raw, capacity)?);
-        Ok(Self {
-            path,
-            capacity,
-            archive,
-        })
-    }
-}
-/// A path as it is meant now, whatever directory the process goes to later.
-fn located(request: &Value) -> Result<PathBuf> {
-    Ok(absolute(text(request, "path")?).map_err(Failure::Io)?)
+    sessions: Arc<Sessions<Raw>>,
 }
 #[cfg(test)]
 impl Running {
@@ -110,26 +81,48 @@ pub(crate) fn open(request: &Value) -> Result<Value> {
         let store = shelf.read()?;
         Session::new(operations, &Graph::open(&store, commit)?, options)?
     };
-    Ok(start(shelf, stop, Active::new(session, None)))
+    let (home, told, spent) = (None, None, None);
+    Ok(start(
+        shelf,
+        stop,
+        Active {
+            session,
+            home,
+            told,
+            spent,
+        },
+    ))
 }
 pub(crate) fn resume(request: &Value) -> Result<Value> {
     let (shelf, stop) = (stores::find(request)?, Flag::default());
     let operations = Hosted::new(&request["operations"])?;
     let options = bounds::options(request, &stop)?;
-    let path = located(request)?;
-    // Opening an archive would create it.
-    if !path.try_exists().map_err(Failure::Io)? {
-        return Err(Failure::Io(ErrorKind::NotFound.into()).into());
-    }
-    let capacity = bounds::capacity(request)?;
-    let kept = Kept::open(path, capacity)?;
-    let session = {
+    let (name, capacity) = (text(request, "name")?, bounds::capacity(request)?);
+    let (session, sessions) = {
+        // The store first, like every call that needs both.
         let store = shelf.read()?;
-        kept.archive
-            .resume(text(request, "name")?, operations, &store, options)?
+        let mut repository = shelf.repository()?;
+        let sessions = Arc::new(Sessions::of(&mut repository, Raw, capacity)?);
+        let session = sessions.open(&repository, name, operations, &store, options)?;
+        (session.ok_or(Error::Missing)?, sessions)
     };
-    let session = session.ok_or(Error::Missing)?;
-    Ok(start(shelf, stop, Active::new(session, Some(kept))))
+    let home = Home {
+        shelf: shelf.clone(),
+        name: name.into(),
+        capacity,
+        sessions,
+    };
+    let (home, told, spent) = (Some(home), None, None);
+    Ok(start(
+        shelf,
+        stop,
+        Active {
+            session,
+            home,
+            told,
+            spent,
+        },
+    ))
 }
 /// Change a session with the host at hand, and say what happened.
 fn change(
@@ -418,8 +411,8 @@ pub(crate) fn probe(request: &Value, host: Option<Host>) -> Result<Value> {
                     let mut told = json!({
                         "tick": effect.tick,
                         "node": effect.node,
-                        "before": effect.before.as_ref().map(stands),
-                        "after": effect.after.as_ref().map(stands),
+                        "before": effect.before.as_ref().map(stands).transpose()?,
+                        "after": effect.after.as_ref().map(stands).transpose()?,
                     });
                     if is_waiting_traced && matches!(effect.after, Some(Status::Pending(_))) {
                         let blockers = probe.blockers(&graph, effect.tick, effect.node)?;
@@ -431,7 +424,7 @@ pub(crate) fn probe(request: &Value, host: Option<Host>) -> Result<Value> {
                 Ok(json!({
                     "events": trace.events().map(event).collect::<Vec<_>>(),
                     "effects": effects,
-                    "results": nodes.iter().map(|node| result(probe, tick, *node)).collect::<Vec<_>>(),
+                    "results": nodes.iter().map(|node| result(probe, tick, *node)).collect::<std::result::Result<Vec<_>, _>>()?,
                     "spent": amounts(spent.unwrap_or_default()),
                 }))
             })
@@ -501,7 +494,8 @@ pub(crate) fn describe(request: &Value) -> Result<Value> {
     let running = find(request)?;
     let active = taken(running.active.try_lock())?;
     let session = &active.session;
-    Ok(json!({"commit": hex(&session.revision()), "ticks": session.ticks()}))
+    let saved = standing(session.last_save());
+    Ok(json!({"commit": hex(&session.revision()), "ticks": session.ticks(), "saved": saved}))
 }
 pub(crate) fn results(request: &Value) -> Result<Value> {
     let (running, tick) = (find(request)?, count(request, "tick")?);
@@ -509,76 +503,203 @@ pub(crate) fn results(request: &Value) -> Result<Value> {
     let nodes = ids(request, "nodes")?.into_iter();
     Ok(nodes
         .map(|node| result(&active.session, tick, node))
-        .collect())
+        .collect::<std::result::Result<_, Error>>()?)
 }
-fn stands(status: &Status<'_, Vec<u8>>) -> Value {
-    match status {
+fn stands(status: &Status<'_, Vec<u8>>) -> std::result::Result<Value, Error> {
+    Ok(match status {
+        Status::Lost => return Err(Error::Lost),
         Status::Value(value) => json!({"value": hex(value), "waits": null}),
         Status::Pending(waits) => {
             json!({"value": null, "waits": waits.iter().map(named).collect::<Vec<_>>()})
         }
-    }
+    })
 }
 /// Null if none is known.
-fn result(session: &Session<Hosted>, tick: u64, node: Id) -> Value {
+fn result(session: &Session<Hosted>, tick: u64, node: Id) -> std::result::Result<Value, Error> {
     let Some(status) = session.status(tick, node) else {
-        return Value::Null;
+        return Ok(Value::Null);
     };
-    let mut result = stands(&status);
+    let mut result = stands(&status)?;
     result["cause"] = session.cause(tick, node).map(|pin| hex(&pin)).into();
     result["provenance"] = session.provenance(tick, node).map(|pin| hex(&pin)).into();
-    result
+    Ok(result)
 }
+/// Save in the repository of its store, or of another one that is named. It keeps that
+/// place and that name.
 pub(crate) fn save(request: &Value) -> Result<Value> {
-    let (path, name) = (located(request)?, text(request, "name")?);
-    let capacity = bounds::capacity(request)?;
+    let (name, capacity) = (text(request, "name")?, bounds::capacity(request)?);
     let running = find(request)?;
     let active = &mut *taken(running.active.try_lock())?;
-    // A file that was moved or deleted meanwhile is opened anew, and so is one that
-    // refused the last save.
-    let held = active.archive.take().filter(|kept| {
-        (&kept.path, kept.capacity) == (&path, capacity) && path.try_exists().unwrap_or(false)
-    });
-    let kept = match held {
-        Some(kept) => kept,
-        None => Kept::open(path.clone(), capacity)?,
+    let shelf = match request["store"] {
+        Value::Null => running.shelf.clone(),
+        _ => stores::find(request)?,
     };
-    kept.archive.save(name, &active.session)?;
-    active.archive = Some(kept);
-    // Noted here, because the caller can be interrupted before it notes anything.
-    if let Some(digest) = digest(&path, name)? {
-        active.saved.insert((path, name.into()), digest);
+    let mut repository = shelf.repository()?;
+    let is_it = |home: &Home| home.capacity == capacity && Arc::ptr_eq(&home.shelf, &shelf);
+    let sessions = match active.home.as_ref().filter(|home| is_it(home)) {
+        Some(home) => home.sessions.clone(),
+        None => Arc::new(Sessions::of(&mut repository, Raw, capacity)?),
+    };
+    // Before the save, since the session lets go of what was saved.
+    let before = active.session.last_save();
+    let told = match (&before, active.told.take()) {
+        (None, _) => Some(Log::of(repository.lineage(), name, &Raw, &active.session)?.0),
+        (Some(_), Some(mut log)) => match log.add(&Raw, &active.session) {
+            Ok(_) => Some(log),
+            Err(error) => {
+                active.told = Some(log);
+                return Err(error.into());
+            }
+        },
+        (Some(_), None) => None,
+    };
+    if let Err(failed) = sessions.save(&mut repository, name, &mut active.session) {
+        // As it was, unless it was written and only something after that failed.
+        active.told = match active.session.last_save() == before {
+            true => told.and_then(|log| log.until(before?.0.checked_sub(1)?)),
+            false => told,
+        };
+        return Err(failed.into());
     }
+    drop(repository);
+    active.told = told;
+    active.home = Some(Home {
+        shelf,
+        name: name.into(),
+        capacity,
+        sessions,
+    });
     Ok(Value::Null)
 }
-/// The digest of all that is saved under a name, or null. It is another one once
-/// something else was saved there. With a session, that of what this session
-/// saved there last, or null if it did not.
+/// What is saved under a name: how many entries, and the digest of the last one. Null if
+/// there is no such session.
 pub(crate) fn saved(request: &Value) -> Result<Value> {
-    let (path, name) = (located(request)?, text(request, "name")?);
-    let found = match request["session"] {
-        Value::Null => digest(&path, name)?,
-        _ => {
-            let running = find(request)?;
-            let active = taken(running.active.try_lock())?;
-            active.saved.get(&(path, name.into())).copied()
-        }
-    };
-    Ok(found.map(|digest| hex(&digest)).into())
+    let (shelf, name) = (stores::find(request)?, text(request, "name")?);
+    let mut repository = shelf.repository()?;
+    // This only reads, so how much it could keep does not matter.
+    let sessions = Sessions::of(&mut repository, Raw, 0)?;
+    let row = sessions.look(&repository, name)?;
+    Ok(standing(row.map(|row| (row.entries, row.last))))
 }
-/// The archive has no request for this, so it is read from its table. A save
-/// cannot be made to depend on it: somebody may save in between.
-fn digest(path: &Path, name: &str) -> Result<Option<Pin>> {
-    if !path.try_exists().map_err(Failure::Io)? {
-        return Ok(None);
+fn standing(end: Option<(u64, Pin)>) -> Value {
+    end.map(|(entries, last)| json!([entries, hex(&last)]))
+        .into()
+}
+/// All that a session was told since it began. What it has saved is read from there.
+fn told(active: &Active) -> Result<Log> {
+    let Some((entries, last)) = active.session.last_save() else {
+        let (log, _) = Log::of([0; 32], "", &Raw, &active.session)?;
+        return Ok(log);
+    };
+    let log = match (&active.told, &active.home) {
+        (Some(log), _) => Some(log.clone()),
+        (None, Some(home)) => home.sessions.log(&*home.shelf.repository()?, &home.name)?,
+        (None, None) => return Err(Error::Incomplete.into()),
+    };
+    // Somebody else can have saved more there since.
+    let log = log.and_then(|log| log.until(entries.checked_sub(1)?));
+    let mut log = log.ok_or(Error::Stale)?;
+    if log.entries().last().map(|entry| entry.digest()) != Some(last) {
+        return Err(Error::Stale.into());
     }
-    let path = path.canonicalize().map_err(Failure::Io)?;
-    let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX;
-    let digest = Connection::open_with_flags(path, flags).and_then(|db| {
-        db.busy_timeout(PATIENCE)?;
-        db.query_row(SAVED, [name], |row| row.get(0)).optional()
-    });
-    Ok(digest.map_err(Failure::Database)?)
+    // The session keeps them, since nothing was saved.
+    _ = log.add(&Raw, &active.session)?;
+    Ok(log)
+}
+/// Another session that was told the same and has the same results. Nothing is saved of
+/// it, so it can get a name of its own. What is in doubt stays so.
+pub(crate) fn copy(request: &Value, host: Option<Host>) -> Result<Value> {
+    let running = find(request)?;
+    let active = &mut *taken(running.active.try_lock())?;
+    let computing = running.shelf.compute()?;
+    let store = &computing.store;
+    let log = told(active)?;
+    let from = &active.session;
+    let stop = Flag::default();
+    let kept = bounds::with_stop(from.options(), &stop);
+    // Following what was done already is no call that anybody bounds.
+    let options = Options {
+        evaluation: Evaluation::OnDemand,
+        budget: Budget::UNLIMITED,
+        operations: usize::MAX,
+        ..kept.clone()
+    };
+    let begun = log.entries().first().ok_or(Error::Invalid)?.commit();
+    let operations = from.operations().another(host);
+    let mut session = Session::new(operations, &Graph::open(store, begun)?, options)?;
+    for entry in &log.entries()[1..] {
+        follow(&mut session, store, entry)?;
+    }
+    take_results(from, &mut session, store)?;
+    session.operations().attach(None);
+    session.change_options(|options| *options = kept);
+    let (home, told, spent) = (None, None, None);
+    let shelf = running.shelf.clone();
+    drop(computing);
+    Ok(start(
+        shelf,
+        stop,
+        Active {
+            session,
+            home,
+            told,
+            spent,
+        },
+    ))
+}
+fn follow(session: &mut Session<Hosted>, store: &Store<'_>, entry: &Entry) -> Result<()> {
+    let fact = entry.fact().map_err(Failed::Unread)?;
+    if let Fact::Revise { from, .. } = fact {
+        session.revise_from(&Graph::open(store, entry.commit())?, from, None)?;
+        return Ok(());
+    }
+    let graph = Graph::open(store, session.revision())?;
+    match fact {
+        Fact::Observe { values, .. } => {
+            let values = values.into_iter().map(|(id, value)| (id, value.to_vec()));
+            session.observe(&graph, values)?;
+        }
+        Fact::Replace { tick, node, value } => {
+            session.intervene(&graph, tick, node, value.map(<[u8]>::to_vec))?;
+        }
+        Fact::Withdraw { tick, node } => _ = session.withdraw(&graph, tick, node)?,
+        Fact::Reinstate { tick, node } => _ = session.reinstate(&graph, tick, node)?,
+        // They say nothing that changes a result.
+        Fact::Checkpoint { .. } | Fact::Verified(_) => {}
+        _ => return Err(Error::Unsupported.into()),
+    }
+    Ok(())
+}
+/// Give a session that was told the same the results that another one holds. They are
+/// taken only if each has the same cause and provenance there.
+fn take_results(
+    from: &Session<Hosted>,
+    session: &mut Session<Hosted>,
+    store: &Store<'_>,
+) -> Result<()> {
+    let tip = Graph::open(store, session.revision())?;
+    for tick in 0..from.ticks() {
+        let ran_on = from.revision_at(tick).ok_or(Error::Invalid)?;
+        let (mut known, mut held) = (HashMap::new(), vec![]);
+        for node in Graph::open(store, ran_on)?.nodes()? {
+            match from.status(tick, node.id) {
+                Some(Status::Value(value)) => _ = known.insert(node.id, value.clone()),
+                Some(Status::Pending(_)) => {}
+                // In doubt or lost.
+                _ => continue,
+            }
+            held.push(node.id);
+        }
+        session.operations().take_as_known(known);
+        session.demand(&tip, tick, held.iter().copied())?;
+        let why =
+            |session: &Session<Hosted>, id| (session.cause(tick, id), session.provenance(tick, id));
+        if held.iter().any(|id| why(from, *id) != why(session, *id)) {
+            return Err(Refused::different_cause(tick));
+        }
+    }
+    session.operations().take_as_known(HashMap::new());
+    Ok(())
 }
 /// End the change that is running. Without one this does nothing.
 pub(crate) fn stop(request: &Value) -> Result<Value> {

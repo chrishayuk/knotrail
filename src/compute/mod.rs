@@ -1,4 +1,4 @@
-//! Experimental incremental execution over `ordered2` graphs.
+//! Incremental execution over `ordered2` graphs. The API can change before 1.0.
 //!
 //! An occurrence is an operation and its ordered uses are its inputs. The
 //! consumer supplies what operations do through [`Operations`]. This module
@@ -37,40 +37,48 @@
 //!
 //! | Layer | Modules |
 //! |---|---|
-//! | What a caller holds | `evolution`, `session`, `probe`, `archive`, `trace` |
+//! | What a caller holds | `evolution`, `session`, `probe`, `sessions`, `trace` |
 //! | What a session was told | `log` |
 //! | What must run | `reach`, `order`, `pass`, `step`, `trail` |
 //! | What is kept beside a graph | `index` |
-//! | What is known | `state`, `revisions`, `editors`, `evidence`, `timeline`, `stale`, `memo` |
+//! | What is known | `state`, `revisions`, `editors`, `evidence`, `timeline`, `stale`, `memo`, `rows` |
 //! | What a call may spend | `budget`, `meter` |
 //! | Identity and the consumer's side | `cause`, `operation`, `refusal` |
 #[cfg(feature = "sqlite")]
-mod archive;
+mod bases;
 mod basis;
 mod budget;
 mod cause;
 mod check;
 mod codec;
 mod contract;
+mod dirty;
 mod editors;
 mod evidence;
 mod evolution;
+mod evolution_again;
 mod evolution_probe;
+mod grow;
 mod index;
 mod log;
+mod lost;
 mod memo;
 mod meter;
+mod names;
 mod operation;
 mod options;
 mod order;
 mod pass;
+mod past;
 mod probe;
-mod progress;
 mod reach;
 mod refusal;
 mod revisions;
+mod rows;
 mod runs;
 mod session;
+#[cfg(feature = "sqlite")]
+mod sessions;
 mod stale;
 mod state;
 mod step;
@@ -80,27 +88,34 @@ mod trace;
 mod trail;
 mod unread;
 mod unwind;
+mod window;
 
 #[cfg(feature = "sqlite")]
-pub use archive::{Archive, Resumed, Unresumed, Written};
+pub use bases::{BaseTrust, Refuted, Suspect, Unsure};
 pub use basis::{Basis, Given, Used};
 pub use budget::{Budget, Measure, Resource, Spent, Stop, Work};
 pub use cause::CAUSE_VERSION;
-pub use check::Mismatch;
+pub use check::{Checked, Mismatch};
 pub use codec::Codec;
 pub use contract::ExecutionContract;
 pub use evidence::Observed;
 pub use evolution::{Evolution, Evolve, Evolved};
+pub use evolution_again::{Amend, Misplaced, NoPlace, Relearned, Supply, Trust};
 pub use evolution_probe::EvolutionProbe;
 pub use index::{DeclaredIndex, Index, OrderIndex};
 #[cfg(feature = "sqlite")]
 pub use log::tables;
-pub use log::{Begin, Entry, Fact, Kind, Log, Saved, Unmade, Unread};
-pub use operation::{Call, Dependence, Input, Operations, Read, Topic, Wait};
+pub use log::{
+    Begin, Checkpoint, Entry, Fact, Finding, Kind, Log, Receipt, Saved, Serving, Standing, Subject,
+    Unadmitted, Unmade, Unread,
+};
+pub use operation::{Call, Dependence, Input, Methods, Operations, Read, Topic, Wait};
 pub use options::Options;
 pub use probe::{Effect, Probe};
-pub use refusal::{Absent, Refusal};
-pub use session::{Evaluation, Schedule, Session, Status};
+pub use refusal::{Absent, Refusal, Unindexed};
+pub use session::{Evaluation, Schedule, Session, Settling, Status};
+#[cfg(feature = "sqlite")]
+pub use sessions::{Changed, Corrected, Origin, Sessions, Uncorrected, Unopened};
 pub use trace::{Outcome, Trace};
 
 /// One operation at one tick, ordered by tick.

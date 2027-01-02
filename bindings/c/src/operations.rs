@@ -5,7 +5,7 @@ use crate::{
     wire::{a_use, count, flag, hex, list, node, only, option, pin, text, unhex},
 };
 use knotrail::{
-    compute::{Call, Codec, Dependence, Input, Operations, Read, Wait},
+    compute::{Call, Codec, Dependence, Input, Methods, Operations, Read, Wait},
     ordered2::{Occurrence, Outgoing},
     Id, Pin,
 };
@@ -40,6 +40,8 @@ pub(crate) struct Hosted {
     host: Mutex<Option<Host>>,
     /// Where to keep every value, for evidence that has only identities.
     kept: Option<Kept>,
+    /// Results that are known already, by occurrence. Nobody is asked for these.
+    known: Mutex<HashMap<Id, Vec<u8>>>,
 }
 fn entries<T>(
     from: &Value,
@@ -83,10 +85,18 @@ impl Hosted {
             waits: flag(from, "waits")?,
             host: Mutex::default(),
             kept: None,
+            known: Mutex::default(),
         })
     }
     /// The same operations for another session, with a host of their own.
     pub fn twin(&self, host: Option<Host>, kept: &Kept) -> Self {
+        Self {
+            kept: Some(kept.clone()),
+            ..self.another(host)
+        }
+    }
+    /// The same operations once more, with nothing kept or known.
+    pub fn another(&self, host: Option<Host>) -> Self {
         Self {
             version: self.version,
             roles: self.roles.clone(),
@@ -95,8 +105,14 @@ impl Hosted {
             selects: self.selects,
             waits: self.waits,
             host: Mutex::new(host),
-            kept: Some(kept.clone()),
+            kept: None,
+            known: Mutex::default(),
         }
+    }
+    /// Take these as the results of whatever runs from now on. Whoever says so has
+    /// to compare the causes afterwards.
+    pub fn take_as_known(&self, known: HashMap<Id, Vec<u8>>) {
+        *self.known.lock().unwrap_or_else(PoisonError::into_inner) = known;
     }
     /// Use this host from now on, or none.
     pub fn attach(&self, host: Option<Host>) {
@@ -171,16 +187,41 @@ fn input(input: &Input<'_, Vec<u8>>) -> Value {
     out["history"] = input.history().map(|pin| hex(&pin)).into();
     out
 }
+/// The host declares them by label, so what it declared names them all.
+impl Methods for Hosted {
+    fn name(&self) -> Pin {
+        let mut all: Vec<_> = self.methods.iter().collect();
+        all.sort_unstable();
+        let mut bytes = vec![];
+        for (label, method) in all {
+            bytes.extend((label.len() as u64).to_le_bytes());
+            bytes.extend(label.as_bytes());
+            bytes.extend(method);
+        }
+        knotrail::pin(&bytes)
+    }
+    fn of(&self, node: &Occurrence<'_>) -> Option<Pin> {
+        self.methods.get(node.record.label).copied()
+    }
+}
 impl Operations for Hosted {
     type Value = Vec<u8>;
     type Error = String;
     fn version(&self) -> Pin {
         self.version
     }
-    fn method(&self, node: &Occurrence<'_>) -> Option<Pin> {
-        self.methods.get(node.record.label).copied()
+    fn methods(&self) -> Option<&dyn Methods> {
+        (!self.methods.is_empty()).then_some(self)
     }
     fn run(&self, call: Call<'_, Vec<u8>>) -> Result<Vec<u8>, String> {
+        let known = self.known.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(value) = known.get(&call.node.id) {
+            // The engine notes what is read, and a change of anything else runs nothing.
+            // The host is told of every input, so this one was made from all of them.
+            call.inputs.iter().for_each(|one| _ = input(one));
+            return Ok(value.clone());
+        }
+        drop(known);
         let reply = self.ask("run", "value", &call)?;
         unhex(&reply["value"]).map_err(message)
     }

@@ -1,5 +1,7 @@
 # Qualification by consumers
 
+**This plan is a record of 27 December 2026.** It was written when v0.8.0 was the latest release, and what it says about each program is from that day. v0.9.0 and v0.10.0 have been released since. Where it says "before v0.10", that was the plan then. [What is open now](../roadmap.md#open-after-v0100).
+
 Tests in this repository show that Knotrail does what it says. They do not show that it is what a program needs. Before v0.10, three programs with different purposes have to do their own normal work on one engine, through its documented public API.
 
 **Nothing here has been done yet.** By [the rule of the acceptance register](acceptance.md), a capability counts only once a program really uses it. An experiment, a demonstration or a test suite that calls Knotrail does not count.
@@ -58,7 +60,7 @@ A program that is slower on Knotrail can still pass 1 to 4. The report says how 
 Found by programs in their own work, for after v0.9:
 
 - Publishing a commit to a new branch takes two calls, `branch` and `publish`. A stop between them leaves a branch at the old commit, which the program has to recognise. One call should do both. (The second program)
-- A program cannot ask whether an occurrence exists. It asks for it and takes `Missing` as the answer. (The second program)
+- A program could not ask whether an occurrence exists. Since v0.10.0 `Graph::occurrence` tells. (The second program)
 - A store in memory keeps every commit. One call should let go of what the named commits do not need. (QLM)
 
 ## Who does what

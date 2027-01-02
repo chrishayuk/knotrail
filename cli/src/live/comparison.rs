@@ -31,6 +31,7 @@ impl Results {
                     let value = match status {
                         Status::Value(value) => Some(*value),
                         Status::Pending(_) => None,
+                        Status::Lost => checked(Err(knotrail::Error::Lost))?,
                     };
                     seen.insert((*id, tick), value);
                 }

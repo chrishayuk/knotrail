@@ -4,7 +4,7 @@ use super::{
     Check, Contract, Receipt,
 };
 use crate::{
-    ordered2::{diff, revert, Commit, Conflict, Graph, Merged, Store},
+    ordered2::{diff, revert_if_there, Commit, Conflict, Graph, Merged, Store},
     Error, Id, Pin,
 };
 use std::{collections::BTreeSet, error, fmt};
@@ -71,7 +71,7 @@ pub struct Standing<T> {
 /// The replacement must still be there as it was made. Otherwise this is
 /// [`Refusal::Displaced`], which says why. This adds the commit without the
 /// replacement to the store and publishes nothing. The limit bounds how many
-/// commits are searched, as for [`revert`].
+/// commits are searched, as for [`revert`](crate::ordered2::revert).
 pub fn requalify_at<C: Contract>(
     store: &mut Store<'_>,
     receipt: &Receipt,
@@ -118,9 +118,8 @@ fn without(
     let now = Graph::open(store, commit)?;
     // So that what is taken back is what the receipt describes.
     receipt.rebuild(store)?;
-    let undone = match revert(store, commit, receipt.candidate, limit) {
-        Err(Error::Missing) => return Ok(Err(Displaced::Never)),
-        undone => undone?,
+    let Some(undone) = revert_if_there(store, commit, receipt.candidate, limit)? else {
+        return Ok(Err(Displaced::Never));
     };
     let original = Graph::open(store, receipt.original)?;
     let candidate = Graph::open(store, receipt.candidate)?;

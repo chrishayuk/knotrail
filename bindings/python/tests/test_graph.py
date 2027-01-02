@@ -332,10 +332,13 @@ class Shared(unittest.TestCase):
             self.second.save(self.path)
         self.second.save(self.path, "mine")
         self.assertEqual((self.kept(), self.kept("mine")), ((6, 19), (2, 307)))
-        self.second.save(self.path, replace=True)
-        self.assertEqual(self.kept(), (2, 307))
-        with self.assertRaises(kt.HistoryChanged):
-            self.first.save(self.path)
+        # The first one goes on with its own.
+        self.first.observe(x=7)
+        self.first.save(self.path)
+        self.assertEqual((self.kept(), self.kept("mine")), ((7, 28), (2, 307)))
+        # Under the other name there is a copy, which goes on by itself.
+        with self.assertRaises(FileExistsError):
+            self.second.save(self.path, "mine")
 
     def test_a_value_changed_by_somebody_else_counts_too(self):
         self.first.run(self.first["y"], x=5)
@@ -348,13 +351,12 @@ class Shared(unittest.TestCase):
         self.first.swap(self.first["y"])
         self.first.observe(x=2)
         self.first.save(self.path)
-        for replace in (False, True):
-            # Without a change of its graph, and then with one.
-            for _ in range(2):
-                self.second.observe(x=3)
-                with self.assertRaisesRegex(kt.HistoryChanged, "does not come from it"):
-                    self.second.save(self.path, replace=replace)
-                self.second.set_number(self.second["y"].operands[1], 8)
+        # Without a change of its graph, and then with one.
+        for _ in range(2):
+            self.second.observe(x=3)
+            with self.assertRaisesRegex(kt.HistoryChanged, "does not come from it"):
+                self.second.save(self.path)
+            self.second.set_number(self.second["y"].operands[1], 8)
         self.assertEqual(self.kept(), (2, 13))
         self.assertEqual(str(Graph.open(self.path)["y"]), "7 + 3 * x")
 

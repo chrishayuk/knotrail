@@ -48,19 +48,6 @@ pub(crate) fn is_empty(db: &Connection) -> rusqlite::Result<bool> {
 pub(crate) fn has_table(db: &Connection, name: &str) -> rusqlite::Result<bool> {
     db.query_row(HAS_TABLE, [name], |r| r.get(0))
 }
-/// Give an empty file its tables, and leave any other as it is.
-#[cfg(any(feature = "snapshot", feature = "compute"))]
-pub(crate) fn create(db: &mut Connection, schema: &str) -> rusqlite::Result<()> {
-    if !patiently(|| is_empty(db))? {
-        return Ok(());
-    }
-    let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-    // Somebody else may have done it meanwhile.
-    if is_empty(&tx)? {
-        tx.execute_batch(schema)?;
-    }
-    tx.commit()
-}
 /// Do this, again and again while others are in the way. Some steps need the
 /// file for a moment without anybody else, and SQLite does not wait for that.
 pub(crate) fn patiently<T>(mut step: impl FnMut() -> rusqlite::Result<T>) -> rusqlite::Result<T> {
@@ -74,7 +61,7 @@ pub(crate) fn patiently<T>(mut step: impl FnMut() -> rusqlite::Result<T>) -> rus
         }
     }
 }
-fn is_busy(error: &rusqlite::Error) -> bool {
+pub(crate) fn is_busy(error: &rusqlite::Error) -> bool {
     error.sqlite_error_code() == Some(ErrorCode::DatabaseBusy)
 }
 pub(crate) fn log_ahead(db: &Connection) -> rusqlite::Result<()> {

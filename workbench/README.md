@@ -35,7 +35,7 @@ Choose **Run → Live Graph…** (**⇧⌘L**), then **Create the Shop…** and 
 5. **Try Another Plan…** runs a plan on everything observed so far, lists what would change and saves nothing. **Follow This Plan** then makes it real.
 6. **Compare with a Run from Nothing** works everything out again and compares it with what is shown.
 
-The line at the bottom is the same command for a terminal. The window runs the CLI's own code on the same directory, so you can take turns between the two. Up to 120 operations appear as cards, more as a list. This is experimental, and the directory format will change.
+The line at the bottom is the same command for a terminal. The window runs the CLI's own code on the same directory, so you can take turns between the two. Up to 120 operations appear as cards, more as a list. This is available, and can change with a minor release, and the directory format will change.
 
 ## Same answer, different reason
 
@@ -60,7 +60,7 @@ The script builds a static Rust library, runs the Swift integration test, builds
 4. Select **Repoint** on slot 1 and enter 5. Apply, then run the query again. The result becomes 4, 5, 5. Click the comparison control beside the older commit to see the changed use. Select that commit to recover its original behaviour.
 5. **⌘S** writes everything to a new repository, also when an earlier commit is selected. **⌘O** opens a repository at its branch main, or at the only one it has. If there are several, choose another under **Branches**. A commit does not say who published it, so compare it with one that you kept elsewhere when that matters.
 
-Opening a repository, another branch or the example replaces the window's in-memory timeline, and edits that were not saved are lost. Editing is available at the latest commit only. The app never publishes to a repository that it opened. A saved one is a copy of it with all branches and the new commits. If the branch has moved since it was opened, saving edits is refused.
+Opening a repository, another branch or the example replaces the window's in-memory timeline, and edits that were not saved are lost. Editing is available at the latest commit only. The app never publishes to a repository that it opened. A saved one is a copy of it with all branches and the new commits. If the branch has moved since it was opened, saving edits is refused. **A save that fails midway, for example on a full disk, can leave an incomplete copy under the new name.** The repository that was opened stays as it was. Delete the copy with its packs and save again, or save under another name.
 
 The snapshots (`.ktr`) and journals of version 0.8 and before are refused. [Turn them into repositories](../docs/cli.md#files-of-earlier-versions) first.
 

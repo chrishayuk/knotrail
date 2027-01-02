@@ -27,10 +27,12 @@ const HELP: &str = r#"Knotrail · persistent computational graphs
   knotrail reach REPOSITORY COMMIT ID
   knotrail why REPOSITORY COMMIT ID INPUT
   knotrail audit REPOSITORY [COMMIT] STEPS
+  knotrail forget-results REPOSITORY [--i-have-a-copy]
   knotrail live                          (experimental, lists its commands)
 
 COMMIT is a branch, or a commit by at least its first four digits.
-verify needs all 64 digits. Only demo, repoint and live write. repoint publishes on a branch that ends at
+verify needs all 64 digits. Only demo, repoint, forget-results and live write.
+forget-results drops all saved results and says first what that means. repoint publishes on a branch that ends at
 COMMIT, or begins a new one there. Slots start at zero. knotrail-convert turns
 the snapshots and journals of earlier versions into repositories. See docs/cli.md."#;
 
@@ -58,8 +60,16 @@ fn run(args: &[&str]) -> Result<Value> {
         ["diff", file, from, to] => Opened::read(file)?.diff(from, to),
         ["reach", file, at, node] => Opened::read(file)?.reach(at, node),
         ["why", file, at, node, input] => Opened::read(file)?.why(at, node, input),
-        ["audit", file, steps] => Opened::read(file)?.audit_all(count(steps)?),
-        ["audit", file, at, steps] => Opened::read(file)?.audit(at, count(steps)?),
+        ["audit", file, steps] => {
+            let most = count(steps)?;
+            Opened::audited(file, most, |all| all.audit_all(most))
+        }
+        ["audit", file, at, steps] => {
+            let most = count(steps)?;
+            Opened::audited(file, most, |all| all.audit(at, most))
+        }
+        ["forget-results", file] => change::forget_results(file, false),
+        ["forget-results", file, change::COPIED] => change::forget_results(file, true),
         ["live", rest @ ..] => live::run(rest),
         _ => Err(HELP.into()),
     }

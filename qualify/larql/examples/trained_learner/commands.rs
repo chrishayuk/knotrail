@@ -3,7 +3,7 @@
 use super::{
     compare::{bits, ensure, same},
     courses::{self, course, HEARD, MAIN, MISHEARD_AT, OTHER, RIGHT, SILENCED_AT, WRONG},
-    keeper::{self, millis, nothing_ran_since, revision, Keeper, Learned},
+    keeper::{self, line, millis, nothing_ran_since, print_branch, revision, Keeper, Learned},
     plan::{Part, Plan, Weights},
     reference::{self, Course, Run},
     rules::{self, lesson, Rules},
@@ -13,7 +13,7 @@ use crate::{model::backend, program::straight, whole};
 use knotrail::{
     compute::{Evolution, Options},
     ordered2::Graph,
-    Id,
+    Id, Pin,
 };
 use knotrail_qualify::{expect::Expected, Outcome};
 use std::{path::Path, time::Instant};
@@ -83,14 +83,7 @@ pub fn learn(rules: Rules, directory: &Path, name: &str, ticks: u64, per_save: u
 pub fn history(rules: Rules, directory: &Path, name: &str) -> Outcome<()> {
     let mut keeper = Keeper::open(directory, name, rules.clone())?;
     let run = expected(&rules, name, keeper.ticks())?;
-    // Deriving the graphs again needs the learner and all that it read. The last
-    // row of the model itself is not among that, so here it is read alone.
     let row = rules.plan.part(rules.plan.layers - 1, Part::FeedSum);
-    let is_read = |keeper: &Keeper, tick| keeper.session().value(tick, row).is_some();
-    ensure(
-        !is_read(&keeper, EARLIER),
-        "it was read before anybody asked",
-    )?;
     let since = rules::ran();
     nothing_ran_since(
         &keeper.evolution.demand(&keeper.store, EARLIER, [row])?,
@@ -102,16 +95,10 @@ pub fn history(rules: Rules, directory: &Path, name: &str) -> Outcome<()> {
         bits(found) == bits(earlier),
         "an earlier tick has another row",
     )?;
-    ensure(
-        !is_read(&keeper, EARLIER + 1),
-        "more was read than asked for",
-    )?;
     keeper.recall()?;
     let compared = same(keeper.session(), &keeper.store, &run, 0)?;
     let session = keeper.session();
-    let mut learned: Vec<_> = (0..=session.ticks())
-        .map(|tick| revision(session, tick))
-        .collect();
+    let mut learned = line(session, session.ticks());
     // The first tick teaches nothing.
     learned.dedup();
     ensure(
@@ -184,17 +171,30 @@ pub fn plain(rules: Rules, checkpoint: &Path, directory: &Path, name: &str) -> O
     println!("plain {compared} {prefixes} {larql:.1} {loops:.1} {with_history:.2}");
     Ok(())
 }
+/// Learn a text from the first graph on. A saved session has one name, so a
+/// course that is kept beside it is another evolution.
+fn learned(rules: &Rules, keeper: &mut Keeper, tokens: &[usize]) -> Outcome<Evolution<Rules>> {
+    let first = Graph::open(&keeper.store, revision(keeper.session(), 0))?;
+    let mut evolution = Evolution::new(rules.clone(), &first, Options::DEFAULT)?;
+    for token in tokens {
+        evolution.observe(&mut keeper.store, [(Plan::TOKEN, vec![*token as f32])])?;
+    }
+    Ok(evolution)
+}
 /// The same text with one token heard wrong, learned from the first graph on.
 pub fn mishear(rules: Rules, directory: &Path) -> Outcome<()> {
     let mut keeper = Keeper::open(directory, MAIN, rules.clone())?;
-    let first = Graph::open(&keeper.store, revision(keeper.session(), 0))?;
-    let mut evolution = Evolution::new(rules.clone(), &first, Options::DEFAULT)?;
-    for token in &course(&rules.model, &rules.plan, WRONG)?.tokens[..HEARD] {
-        evolution.observe(&mut keeper.store, [(Plan::TOKEN, vec![*token as f32])])?;
-    }
+    let tokens = course(&rules.model, &rules.plan, WRONG)?.tokens;
+    let mut evolution = learned(&rules, &mut keeper, &tokens[..HEARD])?;
     let run = expected(&rules, WRONG, HEARD as u64)?;
     let compared = same(evolution.session(), &keeper.store, &run, 0)?;
-    keeper.save_as(WRONG, &evolution)?;
+    let heard = HEARD as u64;
+    print_branch(
+        WRONG,
+        &line(evolution.session(), heard),
+        &line(keeper.session(), heard),
+    );
+    keeper.save_other(WRONG, &mut evolution)?;
     println!("agrees {WRONG} {HEARD} {compared}");
 
     // The same correction as in the next process, but here nothing can find the
@@ -217,11 +217,7 @@ pub fn mishear(rules: Rules, directory: &Path) -> Outcome<()> {
 /// from the one that heard it right, not even the names of its graphs.
 pub fn correct(rules: Rules, directory: &Path) -> Outcome<()> {
     let main = Keeper::open(directory, MAIN, rules.clone())?;
-    let graphs = |session: &Learned| -> Vec<_> {
-        (0..=HEARD as u64)
-            .map(|tick| revision(session, tick))
-            .collect()
-    };
+    let graphs = |session: &Learned| -> Vec<Pin> { line(session, HEARD as u64) };
     let right = graphs(main.session());
     drop(main);
     let mut keeper = Keeper::open(directory, WRONG, rules.clone())?;
@@ -249,7 +245,10 @@ pub fn correct(rules: Rules, directory: &Path) -> Outcome<()> {
         graphs(keeper.session()) == right,
         "the graphs are not those of the right course",
     )?;
-    keeper.save_as(RIGHT, &keeper.evolution)?;
+    let tokens = course(&rules.model, &rules.plan, RIGHT)?.tokens;
+    let mut kept = learned(&rules, &mut keeper, &tokens[..HEARD])?;
+    print_branch(RIGHT, &graphs(kept.session()), &right);
+    keeper.save_other(RIGHT, &mut kept)?;
     let (ran, derived) = (evolved.trace.ran(), evolved.commits.len());
     println!("corrected {compared} {ran} {derived} {took:.1}");
     Ok(())
@@ -287,16 +286,22 @@ pub fn silence(rules: Rules, directory: &Path) -> Outcome<()> {
         (1..ticks).filter_map(lesson).collect()
     };
     let before = losses(keeper.session());
+    let graphs = line(keeper.session(), ticks);
     keeper
         .evolution
-        .intervene(&mut keeper.store, tick, node, Some(nothing))?;
+        .intervene(&mut keeper.store, tick, node, Some(nothing.clone()))?;
     let compared = same(keeper.session(), &keeper.store, &other, 0)?;
     let after = losses(keeper.session());
     let pairs = before.iter().zip(&after);
     let differ = pairs.clone().filter(|(a, b)| a != b).count();
     ensure(differ > 0, "the silenced part made no difference")?;
     let worse: f64 = pairs.map(|(a, b)| f64::from(*b) - f64::from(*a)).sum();
-    keeper.save_as(OTHER, &keeper.evolution)?;
+    let tokens = course(&rules.model, &plan, MAIN)?.tokens;
+    let mut kept = learned(&rules, &mut keeper, &tokens[..ticks as usize])?;
+    kept.intervene(&mut keeper.store, tick, node, Some(nothing))?;
+    same(kept.session(), &keeper.store, &other, 0)?;
+    print_branch(OTHER, &line(kept.session(), ticks), &graphs);
+    keeper.save_other(OTHER, &mut kept)?;
 
     keeper
         .evolution

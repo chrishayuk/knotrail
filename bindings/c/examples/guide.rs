@@ -151,13 +151,13 @@ fn main() -> Result<(), Box<dyn Error>> {
     for commit in [&first, &swapped, &eight] {
         published.publish("main", commit, &[])?;
     }
-    let archive = Archive::open(&directory.join("results"), Bits, CAPACITY)?;
-    archive.save("main", &session)?;
+    let sessions = Sessions::of(&mut published, Bits, CAPACITY)?;
+    sessions.save(&mut published, "main", &mut session)?;
 
-    let repository = Repository::open(&directory.join("graph"), Durability::Device)?;
+    let mut repository = Repository::open(&directory.join("graph"), Durability::Device)?;
     let mut store = repository.load(Verify::Now)?;
-    let archive = Arc::new(Archive::open(&directory.join("results"), Bits, CAPACITY)?);
-    let session = archive.resume("main", Arithmetic, &store, Options::DEFAULT)?;
+    let sessions = Arc::new(Sessions::of(&mut repository, Bits, CAPACITY)?);
+    let session = sessions.open(&repository, "main", Arithmetic, &store, Options::DEFAULT)?;
     let mut session = session.ok_or("no history of that name")?;
     let graph = Graph::open(&store, session.revision())?;
     let trace = session.demand(&graph, 2, [y])?;

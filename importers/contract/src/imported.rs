@@ -121,11 +121,9 @@ impl<'a> Imported<'a> {
     pub fn open(graph: &Graph<'a>) -> Result<Self, Error> {
         let source = graph.get(SOURCE)?;
         let format = text(&source, property::FORMAT).ok_or(Error::Invalid)?;
-        let program = match graph.get(PROGRAM) {
-            Ok(node) => Some(Program::read(graph, &node)?),
-            Err(Error::Missing) => None,
-            Err(e) => return Err(e),
-        };
+        let program = graph.occurrence(PROGRAM)?;
+        let program = program.map(|node| Program::read(graph, &node));
+        let program = program.transpose()?;
         Ok(Self { format, program })
     }
 }

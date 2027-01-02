@@ -3,7 +3,9 @@
 //! says what went in and what came out, and scripts/check-causes.py computes
 //! the same from the page and that file alone.
 use knotrail::{
-    compute::{Call, Dependence, Evolution, Evolve, Operations, Options, Session, Topic, Wait},
+    compute::{
+        Call, Dependence, Evolution, Evolve, Methods, Operations, Options, Session, Topic, Wait,
+    },
     ordered2::{commit, Body, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Record, Store, Value},
     pin, Id, Pin,
 };
@@ -62,6 +64,14 @@ const METHOD: &[u8] = b"left to right, binary64";
 struct Rules(Option<&'static [u8]>);
 const RULES: Rules = Rules(Some(b"wrapping, 64 bits"));
 const UNDECLARED: Rules = Rules(None);
+impl Methods for Rules {
+    fn name(&self) -> Pin {
+        pin(METHOD)
+    }
+    fn of(&self, node: &Occurrence<'_>) -> Option<Pin> {
+        (node.record.label == does::FAST).then(|| pin(METHOD))
+    }
+}
 impl Operations for Rules {
     type Value = u64;
     type Error = String;
@@ -71,8 +81,8 @@ impl Operations for Rules {
     fn numerics(&self) -> Option<Pin> {
         self.0.map(pin)
     }
-    fn method(&self, node: &Occurrence<'_>) -> Option<Pin> {
-        (node.record.label == does::FAST).then(|| pin(METHOD))
+    fn methods(&self) -> Option<&dyn Methods> {
+        Some(self)
     }
     fn identity(&self, value: &u64) -> Pin {
         pin(&value.to_le_bytes())
@@ -291,9 +301,9 @@ fn fixture(store: &Store<'_>, session: &Session<Rules>) -> String {
             });
             let (uses, record) = (list(uses), declared(&node.record));
             let (found, watches) = (RULES.topics(node, row), RULES.watches(node));
-            let mut observed = session.observed(node.id);
+            let mut observed = session.observed(node.id).map(Result::unwrap);
             let observed = observed.find(|o| o.tick == tick && o.counts);
-            let observed = quoted(observed.map(|o| RULES.identity(o.value)));
+            let observed = quoted(observed.map(|o| RULES.identity(o.value())));
             let is_replaced = (tick, node.id) == (REPLACED.0, REPLACED.1);
             let replaced = quoted(is_replaced.then(|| RULES.identity(&REPLACED.2)));
             let value = session.value(tick, node.id).map(|v| RULES.identity(v));
@@ -306,7 +316,7 @@ fn fixture(store: &Store<'_>, session: &Session<Rules>) -> String {
   "cause":{},
   "provenance":{},
   "uses":{uses}}}"#,
-                quoted(RULES.method(node)),
+                quoted(Methods::of(&RULES, node)),
                 topics(found),
                 topics(watches),
                 quoted(value),

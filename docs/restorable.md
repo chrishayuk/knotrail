@@ -2,7 +2,7 @@
 
 [Computation](compute.md) · [Storage for v0.9](storage-0.9.md)
 
-**For v0.9, which is not built yet.** The rules hold for v0.8.0 too, except where it says otherwise.
+**For v0.9.** The rules hold for v0.8.0 too, except where it says otherwise.
 
 Knotrail can stop a session and go on in another process as if nothing had happened. That covers what it can see: the graph, what was observed, and results. **State that is kept anywhere else is lost, and the session goes on differently without anybody noticing.** This page says where each kind of state belongs.
 
@@ -22,7 +22,7 @@ Knotrail can stop a session and go on in another process as if nothing had happe
 | A cache whose loss costs only time | Nowhere |
 | What a call has cost, if it is only reported | Nowhere. If it steers a later decision, it is a statistic, see above |
 
-Budgets in `Options` count one call and start again at the next, so there is nothing to restore. **But a limit also decides which corrections are accepted.** The log does not record yet under which limits a call was accepted, so a consumer that holds a corrected step to its old limit keeps that limit in a result or an observation of the step. Recording it with the call is planned.
+Budgets in `Options` count one call and start again at the next, so there is nothing to restore. **But a limit also decides which corrections are accepted.** Since v0.9.0 the log [records the logical limit](session-format.md) under which each call was accepted, but it is only stored and read back. No call is held to it. So a consumer that holds a corrected step to its old limit still keeps that limit in a result or an observation of the step.
 
 ## What to declare
 

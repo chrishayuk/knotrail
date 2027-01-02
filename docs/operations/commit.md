@@ -1,6 +1,6 @@
 # Commit
 
-[Operations](README.md) · Persist · Experimental · ordered2 and compute
+[Operations](README.md) · Persist · ordered2 and compute
 
 Prepare a child revision before advancing a branch.
 

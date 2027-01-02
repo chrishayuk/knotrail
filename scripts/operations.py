@@ -18,7 +18,7 @@ intro = """# Fundamental operations
 
 North (1) → East (4) → Town (6). South (2) → West (5) → Town (6). Reserve (3) supplies East only when ordinary supply falls below 50. The application defines this rule. The engine follows the declared inputs.
 
-Follow supply arrows downstream in the inspection snapshot. In the execution graph, a consumer holds its inputs in order, so Town reads East first and West second. Three extra delayed reads connect plants to their own previous tick.
+Follow supply arrows downstream in the inspection view. In the execution graph, a consumer holds its inputs in order, so Town reads East first and West second. Three extra delayed reads connect plants to their own previous tick.
 
 In [Workbench](../../workbench/README.md), choose **Learn → Grid operations**. A blue outline selects a node. Green marks activation, amber marks execution, red flags low supply, grey marks unchanged or pending values and purple identifies a branch. Read the labels too. “Not examined” means this step left a node alone. “Same cause” means the engine checked its inputs and found no reason to run it again. “Remembered” retrieves an earlier result from memory. “Recalled” retrieves a saved result after reopening. A dashed line is on standby.
 
@@ -39,7 +39,7 @@ A tick records inputs. A commit records a graph revision. The same commit can yi
 
 ## Find an operation
 
-This preview includes traversal, ordered1 snapshots, bounded queries and the journal. The six-node execution example uses experimental ordered2 and compute features. Operations that wait or edit the graph use the same features and a different story, a [small shop](../cli.md#run-a-graph-that-waits-and-changes) that you can run from the command line. Substitution has its own [guide](../substitution.md). A general visual editor for these experiments is planned. This guide and its recordings require the tutorial checkout.
+This preview includes traversal, bounded queries and repositories. The six-node execution example uses the ordered2 and compute features. Operations that wait or edit the graph use the same features and a different story, a [small shop](../cli.md#run-a-graph-that-waits-and-changes) that you can run from the command line. Substitution has its own [guide](../substitution.md). A general visual editor for these experiments is planned. This guide and its recordings require the tutorial checkout.
 
 """
 queries = {
@@ -67,7 +67,7 @@ if "--write" in sys.argv:
     (dest/'queries.json').write_text(encoded)
 else:
     assert (dest/'queries.json').read_text()==encoded
-steps = dict(node=1,edge=1,property=1,identity=2,update=2,remove=7,snapshot=1,commit=2,reopen=5,verify=5,branch=8,diff=2,merge=9,restore=10,evaluate=1,demand=4,schedule=1,cache=5,invalidate=3,recompute=2,observe=3,propose=4,apply=2,replay=6,trace=2,explain=4,profile=6,compare=10)
+steps = dict(node=1,edge=1,property=1,identity=2,update=2,remove=7,load=1,commit=2,reopen=5,verify=5,branch=8,diff=2,merge=9,restore=10,evaluate=1,demand=4,schedule=1,cache=5,invalidate=3,recompute=2,observe=3,propose=4,apply=2,replay=6,trace=2,explain=4,profile=6,compare=10)
 tours = {
  'shop':('demo shop','Waiting and changing','run-a-graph-that-waits-and-changes'),
  'audit':('start sales cli/plans/audit.json','Same answer, different reason','change-the-computation-and-not-the-answer'),
@@ -83,7 +83,7 @@ for line in Path('scripts/lessons.txt').read_text().splitlines():
     title=name.capitalize()
     intro+=f'- [{title}]({name}.md) — {why}\n'
     demo='recipes' if name in ('insert','repoint') else 'substitute' if group=='Substitute' else 'incremental'
-    status='Experimental · ordered2 and compute'
+    status=('Experimental · ' if group=='Substitute' else '')+'ordered2 and compute'
     more=''
     if name in live:
         tour,demo,step=live[name]
@@ -131,7 +131,7 @@ Expect `{json.dumps(res)}` in {n} visits. Reduce the budget to {n-1} to see refu
             i=steps[name]
             f=frames[i-1]
             ui=f'Choose **Learn → Grid operations → {f["label"]}** (step {i}). Select a node to inspect its declared inputs and outcome. This replays the example without editing your open file.'
-        if name in ('repoint','restore','verify','snapshot','commit'):
+        if name in ('repoint','restore','verify','load','commit'):
             more='\nTo do this from the command line follow the [CLI walkthrough](../cli.md). It uses the twelve-node grid.\n'
         if name=='propose':
             more+='\nTo propose a new connection instead of choosing a declared one, see [learn](learn.md). The grid tests selection only.\n'

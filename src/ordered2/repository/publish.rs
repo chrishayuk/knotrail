@@ -1,52 +1,61 @@
 //! What changes a repository: branches, publications, notes and compaction.
+#[cfg(feature = "compute")]
+use super::files::connect_safely;
+#[cfg(not(feature = "compute"))]
+use super::soundness;
 use super::{
     files::Files,
     heads,
     levels::{add_pack, add_segment, drop_segment, settle, LARGEST},
     meta::may_write,
+    notes, seal,
     segments::{packs, Listing},
     shelf::Shelf,
-    sql, tip, Note, Pack, Repository,
+    sql, Note, Pack, Repository,
 };
+#[cfg(feature = "dense")]
+use crate::ordered2::schema::Derived;
 use crate::{
     database::{sibling, LOG_FILE},
     ordered2::{
         header::Header, history::Walk, outside::Outside, place::Place, segment::Segment, Commit,
-        Failure, Graph, Store,
+        Damage, Failure, Graph, Store,
     },
-    pin, Error, Pin,
+    Error, Pin,
 };
-use rusqlite::{params, Connection, Transaction, TransactionBehavior};
+#[cfg(feature = "compute")]
+use rusqlite::ErrorCode;
+#[cfg(feature = "compute")]
+use rusqlite::OpenFlags;
+use rusqlite::{Connection, Transaction, TransactionBehavior};
 use std::{
     collections::{BTreeSet, HashSet},
     fs::{self, File},
-    io::Write,
+    io::{self, Write},
+};
+#[cfg(feature = "compute")]
+use {
+    super::{
+        pages::Written,
+        seen::{Left, Seen},
+    },
+    std::mem,
 };
 
-fn add_notes(tx: &Transaction<'_>, notes: &[Note]) -> rusqlite::Result<()> {
-    if notes.is_empty() {
-        return Ok(());
-    }
-    let mut add = tx.prepare(sql::ADD_NOTE)?;
-    for note in notes {
-        add.execute(params![note.kind, pin(&note.data), note.data])?;
-    }
-    Ok(())
-}
-fn install(files: &Files, segment: &Segment) -> Result<Pack, Failure> {
-    files.install(|out| {
+/// A branch, and the commit that it is to name.
+#[cfg(feature = "compute")]
+type Named<'n> = Option<(&'n str, Pin)>;
+/// A new branch, the commit that it is to name, and whether another name will do if that one
+/// is taken. If not, it is refused as [`Error::Stale`].
+#[cfg(feature = "compute")]
+type Kept<'n> = Option<(&'n str, Pin, bool)>;
+fn install(files: &Files, segment: &Segment, made: &mut Vec<Pack>) -> Result<Pack, Failure> {
+    files.install(made, |out| {
         out.write_all(segment.bytes())?;
         Ok(segment.pin())
     })
 }
-/// A head write that matched no row lost a race or named a taken branch.
-fn moved(rows: usize) -> Result<(), Failure> {
-    match rows {
-        1 => Ok(()),
-        _ => Err(Error::Stale.into()),
-    }
-}
-/// Every write begins here, and ends with another look at the files.
+/// Every write begins here, and ends with a new seal and another look at the files.
 fn begin<'d>(
     db: &'d mut Connection,
     place: &Place,
@@ -54,6 +63,7 @@ fn begin<'d>(
 ) -> Result<Transaction<'d>, Failure> {
     place.check()?;
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    seal::check(&tx)?;
     may_write(&tx, &files.file)?;
     Ok(tx)
 }
@@ -67,8 +77,14 @@ impl<'t> Contents<'t> {
         let listing = Listing::read(tx, files, Listing::default(), |_| true)?;
         Ok(Self { tx, listing })
     }
+    /// Whether it is found. If not, writing it again does no harm.
     fn has(&mut self, id: &Pin) -> Result<bool, Failure> {
         Ok(self.listing.find(self.tx, id)?.is_some())
+    }
+    /// Whether it is not there, for whoever refuses something for that reason. A damaged
+    /// directory that could hide it is an error.
+    fn lacks(&mut self, id: &Pin) -> Result<bool, Failure> {
+        Ok(self.listing.find_surely(self.tx, id)?.is_none())
     }
     /// How many commits this one reaches, itself included.
     fn count(&mut self, commit: Pin) -> Result<i64, Failure> {
@@ -79,6 +95,15 @@ impl<'t> Contents<'t> {
         }
         Ok(seen.len() as i64)
     }
+}
+/// Add what is new in a commit, in the form that this repository has for it.
+fn add_commit(tx: &Transaction<'_>, files: &Files, commit: &Commit) -> Result<(), Failure> {
+    #[cfg(feature = "dense")]
+    if super::changes::add_commit(tx, files, commit)? {
+        return Ok(());
+    }
+    let _ = files;
+    add_segment(tx, commit.segment())
 }
 /// What a commit needs beyond its segment and its first parent, and nobody
 /// published here. Refuses a merge with a parent that is not published.
@@ -93,7 +118,7 @@ fn lacking(
     }
     let mut here = Contents::of(tx, files)?;
     for parent in others {
-        if !here.has(parent)? {
+        if here.lacks(parent)? {
             return Err(Error::Missing.into());
         }
     }
@@ -105,6 +130,141 @@ fn lacking(
     }
     Ok((!lacking.is_empty()).then(|| Segment::seal(lacking)))
 }
+/// Commits that saved sessions name.
+#[cfg(feature = "compute")]
+pub(super) fn saved(db: &Connection) -> Result<Vec<Pin>, Failure> {
+    crate::compute::tables::named(db)
+}
+#[cfg(not(feature = "compute"))]
+pub(super) fn saved(_: &Connection) -> Result<Vec<Pin>, Failure> {
+    Ok(vec![])
+}
+/// The objects of the indexes that saved sessions open with, without those that are lost
+/// or damaged. A session that runs reads its index on use and cannot go on without it. So
+/// one that only could not be read just now is an error, and is not left out.
+#[cfg(feature = "compute")]
+fn indexes(db: &Connection, store: &Store<'_>) -> Result<Vec<Segment>, Failure> {
+    use crate::compute::{tables, DeclaredIndex};
+    let pins: BTreeSet<Pin> = tables::indexes(db)?.into_iter().collect();
+    let extract = |pin| DeclaredIndex::open(store, pin)?.extract();
+    let mut found = vec![];
+    for pin in pins {
+        match extract(pin) {
+            Ok(segment) => found.push(segment),
+            Err(Error::Unread) => return Err(Error::Unread.into()),
+            Err(_) => {}
+        }
+    }
+    Ok(found)
+}
+#[cfg(not(feature = "compute"))]
+fn indexes(_: &Connection, _: &Store<'_>) -> Result<Vec<Segment>, Failure> {
+    Ok(vec![])
+}
+/// The first thing that SQLite finds wrong in the whole file, and whether that is only in
+/// what `Sessions::forget_results` can repair.
+#[cfg(feature = "compute")]
+pub(super) fn damage(tx: &Transaction<'_>) -> Result<Option<(String, bool)>, Failure> {
+    crate::compute::tables::damage(tx)
+}
+#[cfg(not(feature = "compute"))]
+pub(super) fn damage(tx: &Transaction<'_>) -> Result<Option<(String, bool)>, Failure> {
+    let found = soundness::whole(tx)?;
+    Ok(found.into_iter().next().map(|said| (said, false)))
+}
+#[cfg(feature = "compute")]
+fn is_harm<T>(done: &Result<T, Failure>) -> bool {
+    matches!(done, Err(Failure::Database(e))
+        if e.sqlite_error_code() == Some(ErrorCode::DatabaseCorrupt))
+}
+/// Returns a commit of `named` that is neither here nor among these.
+#[cfg(feature = "compute")]
+fn write_commits(
+    tx: &Transaction<'_>,
+    files: &Files,
+    commits: &[&Commit],
+    named: &[Pin],
+    made: &mut Vec<Pack>,
+) -> Result<Option<Pin>, Failure> {
+    let mut here = Contents::of(tx, files)?;
+    let (mut added, mut exact) = (HashSet::new(), None);
+    for commit in commits {
+        if here.has(&commit.pin())? {
+            continue;
+        }
+        if added.is_empty() {
+            exact = Listing::check(tx, commits.len())?;
+        }
+        if let Some(lacking) = lacking(tx, files, commit)? {
+            add_segment(tx, &lacking)?;
+        }
+        add_commit(tx, files, commit)?;
+        added.insert(commit.pin());
+    }
+    for pin in named {
+        if !added.contains(pin) && here.lacks(pin)? {
+            return Ok(Some(*pin));
+        }
+    }
+    if !added.is_empty() {
+        settle(tx, files, exact, made)?;
+    }
+    Ok(None)
+}
+/// Write commits that a session learned and move its branch.
+#[cfg(feature = "compute")]
+fn write_learned<E: From<Failure>>(
+    tx: &Transaction<'_>,
+    files: &Files,
+    (commits, made): (&[&Commit], &mut Vec<Pack>),
+    (named, absent): (&[Pin], impl FnOnce(Pin) -> E),
+    (branch, kept): (Named<'_>, Kept<'_>),
+) -> Result<(), E> {
+    if let Some(pin) = write_commits(tx, files, commits, named, made)? {
+        return Err(absent(pin));
+    }
+    if let Some((branch, to)) = branch {
+        advance(tx, files, branch, to)?;
+    }
+    if let Some((branch, at, is_any)) = kept {
+        let mut here = Contents::of(tx, files)?;
+        if here.lacks(&at)? {
+            return Err(absent(at));
+        }
+        let commits = here.count(at)?;
+        match is_any {
+            true => heads::start_free(tx, branch, (at, commits))?,
+            false => heads::start(tx, branch, (at, commits))?,
+        }
+    }
+    Ok(())
+}
+/// Move a branch to a commit that is here and descends from its tip through first
+/// parents, or make it there.
+#[cfg(feature = "compute")]
+fn advance(tx: &Transaction<'_>, files: &Files, branch: &str, to: Pin) -> Result<(), Failure> {
+    let mut here = Contents::of(tx, files)?;
+    if here.lacks(&to)? {
+        return Err(Error::Missing.into());
+    }
+    let Some(from) = heads::tip(tx, branch)? else {
+        let commits = here.count(to)?;
+        return heads::start(tx, branch, (to, commits));
+    };
+    let (tip, commits) = from;
+    let (mut next, mut steps, mut merges) = (to, 0, false);
+    while next != tip {
+        let header = Header::decode(&here.listing.get(tx, &next)?)?;
+        merges |= header.parents.len() > 1;
+        next = *header.parents.first().ok_or(Error::Stale)?;
+        steps += 1;
+    }
+    let commits = match merges {
+        true => here.count(to)?,
+        false => commits + steps,
+    };
+    heads::advance(tx, branch, from, (to, commits))
+}
 impl Repository {
     /// Write to other tables of this database, all of it or nothing.
     ///
@@ -115,18 +275,200 @@ impl Repository {
         &mut self,
         write: impl FnOnce(&Transaction<'_>) -> Result<T, Failure>,
     ) -> Result<T, Failure> {
+        let done = self.transact_as(write);
+        // SQLite met a broken page. A later write may take others and not notice.
+        #[cfg(feature = "compute")]
+        if is_harm(&done) {
+            self.check_once(damage);
+        }
+        done
+    }
+    /// Make sure of a transaction that stopped naming packs. Whatever the durability, since
+    /// the caller may delete them now.
+    pub(super) fn sync_log(&self) -> Result<(), Failure> {
+        self.committed(|| {
+            File::open(sibling(&self.files.file, LOG_FILE))?.sync_all()?;
+            self.place.check()
+        })
+    }
+    /// Do what is left after a transaction was committed. The caller has to be able to
+    /// tell a failure from one that left everything as it was.
+    fn committed(&self, rest: impl FnOnce() -> io::Result<()>) -> Result<(), Failure> {
+        #[cfg(feature = "compute")]
+        self.checked.set(None);
+        rest().map_err(|e| Failure::Committed(Box::new(e.into())))
+    }
+    /// The same for a caller with refusals of its own.
+    fn transact_as<T, E: From<Failure>>(
+        &mut self,
+        write: impl FnOnce(&Transaction<'_>) -> Result<T, E>,
+    ) -> Result<T, E> {
+        self.is_writable()?;
         let tx = begin(&mut self.db, &self.place, &self.files)?;
+        #[cfg(feature = "compute")]
+        self.seen
+            .renew(&tx, self.place.log())
+            .map_err(Failure::from)?;
         let out = write(&tx)?;
-        tx.commit()?;
-        self.place.check()?;
+        seal::renew(&tx)?;
+        #[cfg(feature = "compute")]
+        if self.seen.is_strange(&tx, self.place.log()) {
+            if let Some((said, false)) = damage(&tx)? {
+                drop(tx);
+                self.give_up(&said);
+                return Err(Failure::File(said).into());
+            }
+        }
+        tx.commit().map_err(Failure::from)?;
+        #[cfg(feature = "compute")]
+        self.seen.look(&self.db, self.place.log());
+        self.committed(|| self.place.check())?;
         Ok(out)
+    }
+    /// Write commits that a session learned, move a branch, and write to other
+    /// tables, all in one transaction. The commits come in the order in which
+    /// they were made. Those that are here already are left out.
+    ///
+    /// Everything in `named` has to be here afterwards, or this is refused by what
+    /// comes with it. The branch moves to a commit that descends from its tip,
+    /// or is made there. If the tip is elsewhere, this is refused as
+    /// [`Error::Stale`]. The second branch is made at a commit that is here, so that a
+    /// compaction keeps it. If its name is taken, a number is added.
+    #[cfg(feature = "compute")]
+    pub(crate) fn save_with<T, E: From<Failure>>(
+        &mut self,
+        commits: &[&Commit],
+        (named, absent): (&[Pin], impl FnOnce(Pin) -> E),
+        (branch, kept): (Named<'_>, Kept<'_>),
+        more: impl FnOnce(&Transaction<'_>) -> Result<T, E>,
+    ) -> Result<T, E> {
+        // Nobody says here what this changes.
+        self.seen.forget();
+        let (files, mut made) = (self.files.clone(), vec![]);
+        let out = self.transact_as(|tx| {
+            write_learned(
+                tx,
+                &files,
+                (commits, &mut made),
+                (named, absent),
+                (branch, kept),
+            )?;
+            more(tx)
+        });
+        out.inspect_err(|_| self.discard(&made))
+    }
+    /// The same for the save of a session. `more` gets what is known from the save before it
+    /// and says what this one leaves. `again` is the last thing before the commit: it gets
+    /// what the transaction has written over, refuses it if something is lost, and says
+    /// whether what is remembered of the pages still holds.
+    #[cfg(feature = "compute")]
+    pub(crate) fn save_seen<T, E: From<Failure>>(
+        &mut self,
+        commits: &[&Commit],
+        named: (&[Pin], impl FnOnce(Pin) -> E),
+        branches: (Named<'_>, Kept<'_>),
+        more: impl FnOnce(&Transaction<'_>, &Seen) -> Result<(T, Left), E>,
+        again: impl FnOnce(&Transaction<'_>, &T, Written) -> Result<bool, E>,
+    ) -> Result<T, E> {
+        self.is_writable()?;
+        let (files, mut made) = (self.files.clone(), vec![]);
+        let mut seen = mem::take(&mut self.seen);
+        let (db, place, log) = (&mut self.db, &self.place, self.place.log());
+        let save = || {
+            let tx = begin(db, place, &files)?;
+            seen.renew(&tx, log).map_err(Failure::from)?;
+            write_learned(&tx, &files, (commits, &mut made), named, branches)?;
+            let (out, left) = more(&tx, &seen)?;
+            seal::renew(&tx)?;
+            if let Some(written) = seen.written(&tx, log, left.read) {
+                if !again(&tx, &out, written)? {
+                    seen.lose_map();
+                }
+            }
+            #[cfg(test)]
+            seen.meet_refusal()?;
+            tx.commit().map_err(Failure::from)?;
+            Ok((out, left))
+        };
+        let done = save();
+        let done = match done {
+            Ok((out, left)) => {
+                seen.keep(&self.db, log, left);
+                let whole = self.committed(|| self.place.check());
+                whole.map(|()| out).map_err(E::from)
+            }
+            Err(refused) => {
+                seen.doubt();
+                Err(refused)
+            }
+        };
+        self.seen = seen;
+        done.inspect_err(|_| self.discard(&made))
+    }
+    /// Keep the new objects of something that belongs to no commit, and write to
+    /// other tables.
+    #[cfg(feature = "compute")]
+    pub(crate) fn keep_with<T, E: From<Failure>>(
+        &mut self,
+        (pin, segment): (Pin, &Segment),
+        more: impl FnOnce(&Transaction<'_>) -> Result<T, E>,
+    ) -> Result<T, E> {
+        let (files, mut made) = (self.files.clone(), vec![]);
+        self.seen.forget();
+        let out = self.transact_as(|tx| {
+            if !Contents::of(tx, &files)?.has(&pin)? {
+                let exact = Listing::check(tx, 1)?;
+                add_segment(tx, segment)?;
+                settle(tx, &files, exact, &mut made)?;
+            }
+            more(tx)
+        });
+        out.inspect_err(|_| self.discard(&made))
+    }
+    /// Read other tables of this database at one moment. Refused inside
+    /// [`Self::look`], which lends its own.
+    #[cfg(feature = "compute")]
+    pub(crate) fn read<T, E: From<Failure>>(
+        &self,
+        read: impl FnOnce(&Transaction<'_>) -> Result<T, E>,
+    ) -> Result<T, E> {
+        if self.is_looking() {
+            return Err(Failure::from(Error::Unsupported).into());
+        }
+        self.place.check().map_err(Failure::from)?;
+        let tx = self.db.unchecked_transaction().map_err(Failure::from)?;
+        seal::check(&tx)?;
+        read(&tx)
+    }
+    /// Another connection that only reads, or None for a database in memory.
+    #[cfg(feature = "compute")]
+    pub(crate) fn reader(&self) -> Result<Option<Connection>, Failure> {
+        if !self.can_lend() {
+            return Ok(None);
+        }
+        let db = connect_safely(&self.files.file, OpenFlags::empty())?;
+        db.pragma_update(None, sql::ONLY_READ, true)?;
+        self.place.check()?;
+        Ok(Some(db))
+    }
+    /// Let the file grow no more, as if the disk were full.
+    #[cfg(all(test, feature = "compute"))]
+    pub(crate) fn stay_this_long(&self) -> rusqlite::Result<()> {
+        let pages: i64 = self.db.query_row("PRAGMA page_count", [], |r| r.get(0))?;
+        let limit = format!("PRAGMA max_page_count={pages}");
+        self.db.query_row(&limit, [], |_| Ok(()))
+    }
+    /// Let a database in memory write its packs beside this file.
+    #[cfg(all(test, feature = "compute"))]
+    pub(crate) fn pack_beside(&mut self, file: std::path::PathBuf) {
+        self.files.file = file;
     }
     /// Start a branch at the current tip of another one.
     pub fn branch(&mut self, name: &str, from: &str) -> Result<Pin, Failure> {
         self.transact(|tx| {
-            let (start, commits) = tip(tx, from)?.ok_or(Error::Missing)?;
-            moved(tx.execute(sql::CREATE_HEAD, params![name, start, commits])?)?;
-            Ok(start)
+            let head = heads::tip(tx, from)?.ok_or(Error::Missing)?;
+            heads::start(tx, name, head)?;
+            Ok(head.0)
         })
     }
     /// Start a branch at any commit that was published here, however long ago.
@@ -144,8 +486,12 @@ impl Repository {
         Graph::open(store, commit)?;
         let files = self.files.clone();
         self.transact(|tx| {
-            let commits = Contents::of(tx, &files)?.count(commit)?;
-            moved(tx.execute(sql::CREATE_HEAD, params![name, commit, commits])?)?;
+            let mut here = Contents::of(tx, &files)?;
+            if here.lacks(&commit)? {
+                return Err(Error::Missing.into());
+            }
+            let commits = here.count(commit)?;
+            heads::start(tx, name, (commit, commits))?;
             Ok(commit)
         })
     }
@@ -163,6 +509,14 @@ impl Repository {
     ///
     /// Notes about the commit are kept with it. The store in memory does not
     /// change. To read the commit there, follow this with [`Commit::admit`].
+    ///
+    /// Segments that are out of order in the database, or whose beginning is not found,
+    /// are refused as [`Damage::Segments`] before anything is written, and
+    /// [`Self::recover`] can put them in order. Every sixteenth time segments are joined,
+    /// and all parts have to be exactly those of the segments before. If a page of them is
+    /// there twice, this is refused from then on. Of the branches only this one is
+    /// compared. If the list is damaged elsewhere, this can still succeed: the branch has
+    /// moved, and [`Self::branches`] and [`Self::head`] refuse the list as before.
     pub fn publish(
         &mut self,
         branch: &str,
@@ -188,27 +542,28 @@ impl Repository {
         let is_packed = commit.segment().bytes().len() > LARGEST;
         self.publish_as(branch, commit, notes, is_packed, more)
     }
-    /// Keep notes without publishing a commit. An equal note is kept once.
+    /// Keep notes without publishing a commit. An equal note is kept once. If the
+    /// index of the notes is damaged, it can be there twice, and none is lost. A kind
+    /// that begins with `knotrail.` is refused as [`Failure::Reserved`], here and
+    /// by every other call that takes notes.
+    ///
+    /// If the last note is not the one that has to be last, the list is out of order or
+    /// not whole, and this is refused as [`Damage::Notes`] before anything is written.
+    /// If only others have changed places, this succeeds: the note is there, and
+    /// [`Self::notes`] refuses the list as before.
     pub fn add_notes(&mut self, notes: &[Note]) -> Result<(), Failure> {
-        self.transact(|tx| Ok(add_notes(tx, notes)?))
+        notes::may_say(notes)?;
+        self.transact(|tx| notes::add(tx, notes))
     }
     /// The content of all notes of one kind, oldest first. A damaged one is an
     /// error.
     pub fn notes(&self, kind: &str) -> Result<Vec<Vec<u8>>, Failure> {
-        let mut notes = vec![];
-        let mut stmt = self.db.prepare(sql::NOTES)?;
-        for row in stmt.query_map([kind], |r| Ok((r.get(0)?, r.get(1)?)))? {
-            let (expected, data): (Pin, Vec<u8>) = row?;
-            if pin(&data) != expected {
-                return Err(Error::Damaged.into());
-            }
-            notes.push(data);
-        }
-        Ok(notes)
+        self.sealed(|db| notes::of(db, kind))
     }
     /// Like [`Repository::publish`], with the segment written straight to a pack
     /// file. Use it for a first import, or whenever a segment is many
-    /// megabytes, which SQLite would write twice.
+    /// megabytes, which SQLite would write twice. A repository with dense packs gets
+    /// another one, so its name is not the pin of the segment.
     pub fn publish_packed(
         &mut self,
         branch: &str,
@@ -226,45 +581,68 @@ impl Repository {
         is_packed: bool,
         more: impl FnOnce(&Transaction<'_>) -> Result<T, Failure>,
     ) -> Result<T, Failure> {
+        notes::may_say(notes)?;
         let segment = commit.segment();
+        let mut made = vec![];
+        #[cfg(feature = "dense")]
+        let is_dense = is_packed && super::dense::is_allowed(&self.db)?;
+        #[cfg(not(feature = "dense"))]
+        let is_dense = false;
         let pack = is_packed
-            .then(|| install(&self.files, segment))
+            .then(|| match is_dense {
+                #[cfg(feature = "dense")]
+                true => (self.files)
+                    .install(&mut made, |out| super::import::write_segment(segment, out)),
+                _ => install(&self.files, segment, &mut made),
+            })
             .transpose()?;
-        let mut made = Vec::from_iter(pack.clone());
         let files = self.files.clone();
         let out = self.transact(|tx| {
+            let exact = Listing::check(tx, usize::from(!is_packed))?;
             if let Some(lacking) = lacking(tx, &files, commit)? {
                 add_segment(tx, &lacking)?;
             }
+            #[cfg(feature = "dense")]
+            if is_dense {
+                // A compaction can have ended it meanwhile.
+                super::dense::begin(tx)?;
+            }
             match &pack {
                 Some(pack) => add_pack(tx, pack)?,
-                None => add_segment(tx, segment)?,
+                None => add_commit(tx, &files, commit)?,
             }
-            add_notes(tx, notes)?;
+            notes::add(tx, notes)?;
             let pin = commit.pin();
-            moved(match commit.parents().first() {
-                Some(parent) => tx.execute(sql::MOVE_HEAD, params![branch, pin, parent])?,
-                None => tx.execute(sql::CREATE_HEAD, params![branch, pin, 1])?,
-            })?;
-            if commit.parents().len() > 1 {
-                let commits = Contents::of(tx, &files)?.count(pin)?;
-                tx.execute(sql::COUNT_HEAD, params![branch, commits])?;
+            if let Some(parent) = commit.parents().first() {
+                let from = heads::tip(tx, branch)?.filter(|(tip, _)| tip == parent);
+                let from = from.ok_or(Error::Stale)?;
+                let commits = match commit.parents().len() {
+                    // It reaches one commit more than before.
+                    1 => from.1 + 1,
+                    _ => Contents::of(tx, &files)?.count(pin)?,
+                };
+                heads::advance(tx, branch, from, (pin, commits))?;
+            } else {
+                heads::start(tx, branch, (pin, 1))?;
             }
-            settle(tx, &files, &mut made)?;
+            settle(tx, &files, exact, &mut made)?;
             more(tx)
         });
         out.inspect_err(|_| self.discard(&made))
     }
-    /// Remove packs of a write that failed. Best effort.
+    /// Remove packs that a failed write has made itself, see [`Files::install`]. Best
+    /// effort. If the repository is damaged, the rows do not say what is needed, and all
+    /// of them stay. One too many does no harm.
     ///
     /// Somebody else may have written one with the same content and be about to
     /// name it. That happens inside a write transaction, which looks for the
     /// file. So does this, and whichever comes second notices the other.
-    fn discard(&mut self, made: &[Pack]) {
+    pub(super) fn discard(&mut self, made: &[Pack]) {
         let mut remove = || -> Result<(), Failure> {
             self.place.check()?;
             let immediate = TransactionBehavior::Immediate;
             let tx = self.db.transaction_with_behavior(immediate)?;
+            seal::check(&tx)?;
             let used = packs(&tx, &self.files)?;
             for pack in made {
                 if used.iter().all(|used| used.pin != pack.pin) {
@@ -277,21 +655,64 @@ impl Repository {
             let _ = remove();
         }
     }
+    /// Refuse a compaction or a backup of a damaged file. Every later write is refused too, unless it
+    /// can be the one that repairs this.
+    pub(super) fn refuse(&self, (said, can_repair): (String, bool)) -> Failure {
+        if !can_repair {
+            self.give_up(&said);
+        }
+        Failure::File(said)
+    }
     /// Pack all history reachable from every branch and from these further
-    /// commits, and drop everything else. What nothing names is gone then.
+    /// commits, and drop everything else. What nothing names is gone then. A saved
+    /// session names every commit that it cannot do without.
+    ///
+    /// **Save every running session before a compaction,** also before one by another
+    /// process. Nothing in the file names the graphs of a correction that is not saved, so
+    /// they can go. If the store of that session has a limit ([`Store::hold_at_most`]), its
+    /// next call can be refused as [`Error::Incomplete`]. Nothing saved is lost, and a save
+    /// cures it.
     ///
     /// Publications may continue meanwhile. What they need stays in SQLite until
     /// the next compaction. Commit identities do not change. The store must hold
     /// every current head.
     ///
     /// The database file does not shrink. SQLite uses the space again.
+    ///
+    /// **SQLite checks the whole database first,** in the transaction that then drops the
+    /// rest. That takes longer the larger it is, and others wait with their writes.
+    /// Whatever it finds, this is refused as [`Failure::File`] and writes nothing. Then the
+    /// parts are compared with the segments. If they are not exactly those, it is refused as
+    /// [`Damage::Segments`]. If only the order of rows or an index is wrong,
+    /// [`Self::recover`] is a way out.
+    ///
+    /// If an index was left out (feature `dense`), this is refused as
+    /// [`Error::Unindexed`]. Build it first.
+    ///
+    /// The index that a saved session opens with is kept, unless it is lost or damaged. If
+    /// it could not be read just then, this is refused as [`Error::Unread`] and writes
+    /// nothing. Try again.
     pub fn compact(
         &mut self,
         store: &Store<'_>,
         roots: &[Pin],
         limit: usize,
     ) -> Result<Pack, Failure> {
-        self.compact_with(store, limit, |_| Ok(roots.to_vec()))
+        let mut packs = self.compact_as(store, roots, limit, false)?;
+        Ok(packs.remove(0))
+    }
+    pub(super) fn compact_as(
+        &mut self,
+        store: &Store<'_>,
+        roots: &[Pin],
+        limit: usize,
+        is_dense: bool,
+    ) -> Result<Vec<Pack>, Failure> {
+        self.compact_with(store, (limit, is_dense), |db| {
+            let mut all = roots.to_vec();
+            all.extend(saved(db)?);
+            Ok(all)
+        })
     }
     /// The same with commits that other tables of the database name. `roots`
     /// reads them at the moment for which the branches are read too. It is asked
@@ -311,62 +732,149 @@ impl Repository {
     pub(crate) fn compact_with(
         &mut self,
         store: &Store<'_>,
-        limit: usize,
+        (limit, is_dense): (usize, bool),
         mut roots: impl FnMut(&Connection) -> Result<Vec<Pin>, Failure>,
-    ) -> Result<Pack, Failure> {
+    ) -> Result<Vec<Pack>, Failure> {
         let mut named = |db: &Connection| -> Result<Vec<Pin>, Failure> {
-            let tips = heads(db)?.into_iter().map(|(_, tip, _)| tip);
+            let tips = heads::all(db)?.into_iter().map(|(_, tip, _)| tip);
             Ok(tips.chain(roots(db)?).collect())
         };
+        #[cfg(not(feature = "dense"))]
+        debug_assert!(!is_dense);
+        self.is_writable()?;
         let tips = {
             let tx = self.db.unchecked_transaction()?;
             // A compaction for nothing would take long.
-            may_write(&tx, &self.files.file)?;
-            named(&tx)?
+            let tips = seal::check(&tx)
+                .and_then(|()| may_write(&tx, &self.files.file))
+                .and_then(|()| packs(&tx, &self.files))
+                .and_then(|_| Listing::check_found(&tx))
+                .and_then(|_| named(&tx));
+            tips.map_err(|failure| match damage(&tx) {
+                Ok(Some(found)) => self.refuse(found),
+                _ => failure,
+            })?
         };
+        #[cfg(feature = "dense")]
+        let without: Vec<_> = Derived::ALL
+            .into_iter()
+            .filter(|derived| store.may_lack(derived.map()))
+            .collect();
+        #[cfg(feature = "dense")]
+        if !is_dense && !without.is_empty() {
+            // Nobody else could read it.
+            return Err(Error::Unindexed.into());
+        }
         let mut walk = Walk::default();
+        #[cfg(feature = "dense")]
+        {
+            walk.without.clone_from(&without);
+            walk.is_dense = is_dense;
+        }
         let order = walk.add(store, &tips, limit)?;
-        let pack = self.files.install(|out| store.pack(&order, out))?;
-        let mut made = vec![pack.clone()];
+        let mut made = vec![];
+        let mut packed = vec![];
+        #[cfg(feature = "dense")]
+        if is_dense {
+            // Each index has a pack of its own, so that it can go.
+            for part in [None].into_iter().chain(Derived::ALL.map(Some)) {
+                if part.is_some_and(|derived| without.contains(&derived)) {
+                    continue;
+                }
+                let ids = order.of(part);
+                let pack = (self.files)
+                    .install(&mut made, |out| store.pack_dense(&ids, &order.bases, out));
+                match pack {
+                    Ok(pack) => packed.push(pack),
+                    Err(e) => {
+                        self.discard(&made);
+                        return Err(e);
+                    }
+                }
+            }
+        }
+        if !is_dense {
+            packed.push((self.files).install(&mut made, |out| store.pack(&order.pins, out))?);
+        }
+        let mut found = None;
         let (files, can_lend) = (self.files.clone(), self.can_lend());
         let done = self.transact(|tx| {
+            // Dropping rows of a damaged tree can give back pages of another one. Nobody
+            // else writes between this and what follows.
+            if let Some(damage) = damage(tx)? {
+                let said = damage.0.clone();
+                found = Some(damage);
+                return Err(Failure::File(said));
+            }
             let tips = named(tx)?;
             let mut rest = None;
+            // Another connection sees what this one does, since nothing was
+            // written yet. A database in memory has no other writers.
+            let mut now = Store::new();
+            if can_lend {
+                // Whatever limit the caller has, this one is gone soon.
+                now.read_from(Outside::new(Shelf::open(&files, BTreeSet::new(), Some(0))?));
+            }
+            let now = if can_lend { &now } else { store };
+            #[cfg(feature = "dense")]
+            if super::derived::left_out(tx)?
+                .iter()
+                .any(|d| !without.contains(d))
+                && !walk.has(&tips)
+            {
+                // A new commit may lack what the others here have.
+                return Err(Error::Stale.into());
+            }
+            let indexes = indexes(tx, now)?;
             if !walk.has(&tips) {
-                // Another connection sees what this one does, since nothing was
-                // written yet. A database in memory has no other writers.
-                let mut now = Store::new();
-                if can_lend {
-                    now.read_from(Outside::new(Shelf::open(&files, BTreeSet::new())?));
-                }
-                let now = if can_lend { &now } else { store };
                 let order = walk.add(now, &tips, limit)?;
                 let mut bytes = vec![];
-                let pin = now.pack(&order, &mut bytes)?;
+                let pin = now.pack(&order.pins, &mut bytes)?;
                 rest = Some(Segment::from_parts(pin, bytes));
             }
-            for held in &Listing::read(tx, &files, Listing::default(), |_| false)?.0 {
-                drop_segment(tx, held)?;
+            // Again, since others could write meanwhile.
+            let listing = Listing::to_write(tx)?;
+            let exact = listing.check_parts(tx)?;
+            for held in &listing.0 {
+                drop_segment(tx, held, &exact)?;
             }
             for old in packs(tx, &files)? {
-                tx.execute(sql::DROP_PACK, [old.pin])?;
+                let dropped = tx.execute(sql::DROP_PACK, [old.pin])?;
+                seal::one_row(dropped, Damage::Repository)?;
             }
-            add_pack(tx, &pack)?;
+            #[cfg(feature = "dense")]
+            {
+                match is_dense {
+                    true => super::dense::begin(tx)?,
+                    false => super::dense::end(tx)?,
+                }
+                // Every chunk was written whole.
+                super::changes::end(tx)?;
+            }
+            #[cfg(feature = "dense")]
+            super::derived::say(tx, &without)?;
+            for pack in &packed {
+                add_pack(tx, pack)?;
+            }
+            for index in &indexes {
+                add_segment(tx, index)?;
+            }
             match rest {
                 Some(rest) if rest.bytes().len() > LARGEST => {
-                    let pack = install(&files, &rest)?;
-                    made.push(pack.clone());
+                    let pack = install(&files, &rest, &mut made)?;
                     add_pack(tx, &pack)
                 }
                 Some(rest) => add_segment(tx, &rest),
                 None => Ok(()),
             }
         });
+        if let Some(found) = found {
+            self.discard(&made);
+            return Err(self.refuse(found));
+        }
         done.inspect_err(|_| self.discard(&made))?;
-        // Whatever the durability, since the caller may delete the old packs now.
-        File::open(sibling(&self.files.file, LOG_FILE))?.sync_all()?;
-        self.place.check()?;
-        Ok(pack)
+        self.sync_log()?;
+        Ok(packed)
     }
 }
 
@@ -374,7 +882,7 @@ impl Repository {
 mod tests {
     use super::*;
     use crate::ordered2::{commit, verify_history, Body, Durability, Edit, Verify};
-    use std::{env, fs, io, path::PathBuf, process};
+    use std::{env, path::PathBuf, process};
 
     struct Scratch(PathBuf);
     impl Scratch {
@@ -407,7 +915,7 @@ mod tests {
         let first = commit(&store, &[], &[put(1)]).unwrap();
         // The closure sees the head that the same transaction has moved.
         let save = |tx: &Transaction<'_>| -> Result<Pin, Failure> {
-            let (tip, commits) = tip(tx, "main")?.ok_or(Error::Missing)?;
+            let (tip, commits) = heads::tip(tx, "main")?.ok_or(Error::Missing)?;
             assert_eq!(commits, 1);
             tx.execute("INSERT INTO other VALUES(?1)", [tip])?;
             Ok(tip)
@@ -439,7 +947,7 @@ mod tests {
     #[test]
     fn compaction_reads_the_roots_of_other_tables() {
         let mut repo = Repository::create(":memory:".as_ref(), Durability::System).unwrap();
-        let refused = repo.compact_with(&Store::new(), 9, |_| Err(Error::Limit.into()));
+        let refused = repo.compact_with(&Store::new(), (9, false), |_| Err(Error::Limit.into()));
         assert!(matches!(refused, Err(Failure::Graph(Error::Limit))));
         let scratch = Scratch::new("named");
         let mut repo = Repository::create(&scratch.0.join("graph"), Durability::System).unwrap();
@@ -457,7 +965,7 @@ mod tests {
                 db.query_row("SELECT tip FROM other", [], |r| r.get(0))?
             ])
         };
-        repo.compact_with(&store, 9, roots).unwrap();
+        repo.compact_with(&store, (9, false), roots).unwrap();
         let kept = repo.load(Verify::Now).unwrap();
         assert!(Graph::open(&kept, learned).unwrap().get(1).is_ok());
         repo.compact(&store, &[], 9).unwrap();
@@ -487,7 +995,7 @@ mod tests {
             }
             Ok(vec![])
         };
-        repo.compact_with(&store, 9, racing).unwrap();
+        repo.compact_with(&store, (9, false), racing).unwrap();
         let now = repo.load(Verify::Now).unwrap();
         assert!(repo
             .branches()
@@ -498,6 +1006,126 @@ mod tests {
             verify_history(&now, tip, 9).unwrap();
         }
         repo.check_heads(&now, 9).unwrap();
+    }
+    /// It is found in the transaction that would drop the rest, and not only before.
+    #[test]
+    fn damage_done_during_a_compaction_refuses_it_and_leaves_no_pack() {
+        let scratch = Scratch::new("race-damage");
+        let file = scratch.0.join("graph");
+        let mut repo = Repository::create(&file, Durability::System).unwrap();
+        let mut store = Store::new();
+        let first = commit(&store, &[], &[put(1)]).unwrap();
+        repo.publish("main", &first, &[]).unwrap();
+        first.admit(&mut store).unwrap();
+        let packs = || {
+            let all = fs::read_dir(&scratch.0).unwrap();
+            let names = all.map(|entry| entry.unwrap().file_name());
+            let packs = names.filter(|name| name.to_string_lossy().ends_with(".pack"));
+            packs.count()
+        };
+        let damaging = |also: &'static str| {
+            let file = file.clone();
+            move |_: &Connection| {
+                let row = "PRAGMA ignore_check_constraints=1;
+                    INSERT INTO knotrail_note(kind,pin,data) VALUES('a',x'00',x'00');";
+                let db = Connection::open(&file)?;
+                db.execute_batch("DELETE FROM knotrail_note")?;
+                db.execute_batch(&format!("{row}{also}"))?;
+                Ok(vec![])
+            }
+        };
+        let refused = repo.compact_with(&store, (9, false), damaging(""));
+        assert!(matches!(refused, Err(Failure::File(_))), "{refused:?}");
+        assert_eq!(packs(), 0);
+        let next = repo.branch("other", "main");
+        assert!(matches!(next, Err(Failure::File(_))), "{next:?}");
+        drop(repo);
+
+        // The list loses a pack that is in use, and the new one would have its name. The
+        // seal finds that before SQLite is asked.
+        let heal = Connection::open(&file).unwrap();
+        heal.execute_batch("DELETE FROM knotrail_note").unwrap();
+        let mut repo = Repository::open(&file, Durability::System).unwrap();
+        repo.compact(&store, &[], 9).unwrap();
+        let refused = repo.compact_with(&store, (9, false), damaging("DELETE FROM knotrail_pack"));
+        let is_named = matches!(refused, Err(Failure::Damaged(Damage::Repository)));
+        assert!(is_named, "{refused:?}");
+        assert_eq!(packs(), 1);
+    }
+    /// Whoever refuses something because a commit is not here has compared the directories
+    /// before that could hide it. One that is in no pack is still said to be missing.
+    #[test]
+    fn a_commit_that_a_damaged_pack_hides_is_not_refused_as_missing() {
+        let scratch = Scratch::new("hidden");
+        let mut repo = Repository::create(&scratch.0.join("graph"), Durability::System).unwrap();
+        let mut store = Store::new();
+        let mut made = |edits: &[Edit], repo: &mut Repository| {
+            let next = commit(&store, &[], edits).unwrap();
+            let name = format!("at {}", edits.len());
+            repo.publish(&name, &next, &[]).unwrap();
+            next.admit(&mut store).unwrap()
+        };
+        let one = made(&[put(1)], &mut repo);
+        let hidden = made(&[put(1), put(2)], &mut repo);
+        let unknown = commit(&store, &[], &[put(7)]).unwrap();
+        let unknown = unknown.admit(&mut store).unwrap();
+        let pack = repo.compact(&store, &[], 9).unwrap();
+        let mut bytes = fs::read(&pack.path).unwrap();
+        let at = bytes.windows(32).position(|pin| pin == hidden).unwrap();
+        bytes[at + 31] ^= 1;
+        fs::write(&pack.path, bytes).unwrap();
+
+        type Way<'w> = &'w dyn Fn(&mut Repository, Pin) -> Result<(), Failure>;
+        let merge = |repo: &mut Repository, pin| {
+            let merge = commit(&store, &[one, pin], &[put(9)])?;
+            repo.publish("at 1", &merge, &[]).map(drop)
+        };
+        #[cfg(feature = "compute")]
+        let files = repo.files.clone();
+        #[cfg(feature = "compute")]
+        let move_to =
+            |repo: &mut Repository, pin| repo.transact(|tx| advance(tx, &files, "moved", pin));
+        #[cfg(feature = "compute")]
+        let absent = |_: Pin| Failure::from(Error::Missing);
+        #[cfg(feature = "compute")]
+        let name_it = |repo: &mut Repository, pin| {
+            repo.save_with(&[], (&[pin], absent), (None, None), |_| Ok(()))
+        };
+        #[cfg(feature = "compute")]
+        let keep_it = |repo: &mut Repository, pin| {
+            repo.save_with(
+                &[],
+                (&[], absent),
+                (None, Some(("kept", pin, true))),
+                |_| Ok(()),
+            )
+        };
+        let branch = |repo: &mut Repository, pin| repo.branch_at("made", pin, &store).map(drop);
+        let ways: &[(&str, Way<'_>)] = &[
+            ("merge", &merge),
+            #[cfg(feature = "compute")]
+            ("advance", &move_to),
+            #[cfg(feature = "compute")]
+            ("named", &name_it),
+            #[cfg(feature = "compute")]
+            ("kept", &keep_it),
+            ("branch_at", &branch),
+        ];
+        let before = repo.branches().unwrap();
+        for (way, act) in ways {
+            let refused = act(&mut repo, hidden).unwrap_err();
+            let is_damaged = matches!(refused, Failure::Graph(Error::Damaged));
+            assert!(is_damaged, "{way}: {refused:?}");
+        }
+        // With a whole pack all of them say what is missing.
+        let whole = repo.compact(&store, &[], 9).unwrap();
+        assert_eq!(whole.pin, pack.pin);
+        for (way, act) in ways {
+            let refused = act(&mut repo, unknown).unwrap_err();
+            let is_missing = matches!(refused, Failure::Graph(Error::Missing));
+            assert!(is_missing, "{way}: {refused:?}");
+        }
+        assert_eq!(repo.branches().unwrap(), before);
     }
     #[test]
     fn a_branch_made_during_a_compaction_keeps_its_commits() {

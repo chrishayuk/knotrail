@@ -1,0 +1,36 @@
+{
+  "lessons": [
+    {
+      "budget": {
+        "candidates": 64,
+        "questions": 12
+      },
+      "evidence": {
+        "digest": "463b4781db8a717203edb70d39208722ef590c786cc7e35a2bcc9c51ed393abf",
+        "rows": 15
+      },
+      "id": "1211012",
+      "scope": {
+        "2cac522940af8e116d741406fde01b5ee3e09520fec60d874d1aeced088d56e5": "stream10/1211005/s",
+        "3805201bfbb34fde15eb58ca5c4dd4ee12b182778d74472bfc1eced98483c253": "stream10/1211007/pg",
+        "55867083fec291b23438795ec1ee22832b78ab9b43cff207190abbda0a342174": "stream10/1211006/pd",
+        "695c741e762ca6d18b7ce62d7d07d0cfd362104a5fa13e099522803f7686a298": "stream10/1211003/g",
+        "7ed870e3fad88644fc96d14bdce93603daefbf92c858ebca9d26cb3713a097cb": "stream10/1211009/gc",
+        "82768baa85889435305eac9851a290c8f6f28c62ded32ed11f98f4359f5c84b9": "stream10/1211008/sc",
+        "a0a2121a2d85934bbbcd7f9c183b775060834310059abfa2c61b2c2aca82178e": "stream10/1211011/scd",
+        "a7904964ceaecf8c95f1697d0531585a31722ecb5559f1283d233982b26c0126": "stream10/1211004/c",
+        "c60f5ea5410c4d6ecefbc0138bd769624b839d12731d440f7540b7a541f783ac": "stream10/1211002/d",
+        "fa82968c499443d037d9aa1b3ca66e5bf47e2d9bedf60d5c54795708bc8a43f6": "stream10/1211001/p"
+      },
+      "seed": [
+        1211012,
+        1211853,
+        1211904
+      ]
+    }
+  ],
+  "panel": "f5a8bf935044eea50d54d81f89bddee9b8c7ecf5597431a0a1d633f6c2d58099",
+  "producer": "c84541888273787c4fd2748195bfb62ebeec2676bf58a66665bfd20818cfef3f",
+  "start": "e28840ffc2f8b007f97928b68eb0d2aba0c03d25fc7b734877119247abefa042",
+  "target": "stream10/1211007/pg"
+}

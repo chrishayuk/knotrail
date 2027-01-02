@@ -1,7 +1,8 @@
-#![cfg(all(feature = "ordered2", feature = "sqlite", feature = "snapshot"))]
+#![cfg(all(feature = "ordered2", feature = "sqlite"))]
 //! Opening never creates or changes a file that is not a repository, and
 //! creating never touches one that holds something.
-use knotrail::{journal::Journal, ordered2::*};
+use knotrail::ordered2::*;
+use rusqlite::Connection;
 use std::{
     env, fs, io,
     path::{Path, PathBuf},
@@ -10,6 +11,9 @@ use std::{
 
 const MAIN: &str = "main";
 const HOW: Durability = Durability::System;
+/// A database of another program, with something in it.
+const OTHER: &str = "CREATE TABLE other_program(name TEXT PRIMARY KEY, data BLOB NOT NULL) STRICT;
+    INSERT INTO other_program VALUES('first',zeroblob(64));";
 
 struct Scratch(PathBuf);
 impl Scratch {
@@ -56,8 +60,11 @@ fn a_mistyped_path_is_an_error_that_names_it_and_leaves_no_file() {
 #[test]
 fn other_files_are_refused_and_stay_as_they_were() {
     let scratch = Scratch::new("foreign");
-    let journal = scratch.file("journal");
-    drop(Journal::open(&journal, 1 << 20).unwrap());
+    let other = scratch.file("other");
+    Connection::open(&other)
+        .unwrap()
+        .execute_batch(OTHER)
+        .unwrap();
     let text = scratch.file("text");
     fs::write(
         &text,
@@ -66,7 +73,7 @@ fn other_files_are_refused_and_stay_as_they_were() {
     .unwrap();
     let empty = scratch.file("empty");
     fs::write(&empty, "").unwrap();
-    for path in [&journal, &text, &empty] {
+    for path in [&other, &text, &empty] {
         let before = fs::read(path).unwrap();
         let refused = Repository::open(path, HOW).err().unwrap();
         match refused {
@@ -79,7 +86,7 @@ fn other_files_are_refused_and_stay_as_they_were() {
         }
         assert_eq!(fs::read(path).unwrap(), before);
     }
-    for path in [&journal, &text] {
+    for path in [&other, &text] {
         let before = fs::read(path).unwrap();
         assert!(Repository::create(path, HOW).is_err());
         assert_eq!(fs::read(path).unwrap(), before);
@@ -125,6 +132,24 @@ fn a_repository_is_created_once_and_its_content_outlives_a_second_try() {
     assert!(Repository::create(&file, HOW).is_err());
     let repository = Repository::open(&file, HOW).unwrap();
     assert_eq!(repository.head(MAIN).unwrap(), Some(tip));
+}
+/// SQLite would read such a name as a URI and make another file, or none.
+#[test]
+fn a_name_that_looks_like_a_uri_is_a_path() {
+    let scratch = Scratch::new("uri");
+    // Every other test here uses full paths.
+    env::set_current_dir(&scratch.0).unwrap();
+    let names = ["copy", "graph"].map(|n| format!("file:{n}?mode=memory"));
+    let [copy, graph] = names.each_ref().map(Path::new);
+    let repository = Repository::create(graph, HOW).unwrap();
+    drop(repository.backup(copy).unwrap());
+    drop(repository);
+    let there = fs::read_dir(&scratch.0).unwrap();
+    let there = there.map(|entry| entry.unwrap().file_name().into_string().unwrap());
+    let mut there: Vec<_> = there.collect();
+    there.sort();
+    assert_eq!(there, names);
+    Repository::open(copy, HOW).unwrap();
 }
 #[test]
 fn notes_are_kept_with_a_packed_commit_too() {

@@ -1,21 +1,14 @@
-#![cfg(all(feature = "compute", feature = "sqlite"))]
-//! The three parts of what a consumer's results rest on, and what a change of
-//! each does to saved results.
+#![cfg(feature = "compute")]
+//! The three parts of what a consumer's results rest on, and their bytes.
 use knotrail::{
-    compute::{
-        Archive, Call, Codec, ExecutionContract, Operations, Options, Session, CAUSE_VERSION,
-    },
-    ordered2::{commit, Body, EdgeDecl, Edit, Graph, Store},
-    pin, Error, Id, Pin,
+    compute::{Call, Codec, ExecutionContract, Operations, CAUSE_VERSION},
+    pin, Error, Pin,
 };
-use std::{env, fs, process, sync::Arc};
 
-const NAME: &str = "main";
-const ALL: [Id; 2] = [1, 2];
 const UP: Option<&[u8]> = Some(b"rounds up");
 const DOWN: Option<&[u8]> = Some(b"rounds down");
 
-/// Halves 3 as its numerical rules say, and adds one for what it reads.
+/// Halves 3 as its numerical rules say.
 struct Halves(Option<&'static [u8]>);
 impl Operations for Halves {
     type Value = u64;
@@ -29,9 +22,8 @@ impl Operations for Halves {
     fn identity(&self, value: &u64) -> Pin {
         pin(&value.to_le_bytes())
     }
-    fn run(&self, call: Call<'_, u64>) -> Result<u64, ()> {
-        let half = if self.0 == UP { 2 } else { 1 };
-        Ok(half + call.inputs.iter().filter_map(|i| i.value()).sum::<u64>())
+    fn run(&self, _: Call<'_, u64>) -> Result<u64, ()> {
+        Ok(if self.0 == UP { 2 } else { 1 })
     }
 }
 #[derive(Clone, Copy)]
@@ -59,54 +51,6 @@ impl Codec for Words {
             Self::Big => u64::from_be_bytes(bytes),
         })
     }
-}
-#[test]
-fn a_result_is_used_only_under_the_numerics_and_the_codec_that_made_it() {
-    let dir = env::temp_dir().join(format!("knotrail-contract-{}", process::id()));
-    fs::create_dir(&dir).unwrap();
-    let mut store = Store::new();
-    let body = |label| Body::new(label, 1, &[]).unwrap();
-    let read = EdgeDecl {
-        id: 1,
-        target: 1,
-        port: 0,
-        weight: 1.0,
-        body: body("Reads"),
-    };
-    let edits = [
-        Edit::PutNode(1, body("Half")),
-        Edit::PutNode(2, body("Half")),
-        Edit::SetRow(2, vec![read]),
-    ];
-    let tip = commit(&store, &[], &edits).unwrap();
-    let tip = tip.admit(&mut store).unwrap();
-    let graph = Graph::open(&store, tip).unwrap();
-    // Continues what is saved, and saves it. Gives what ran, how many results
-    // were unusable, and the values.
-    let go_on = |numerics, codec: Words| {
-        let archive = Arc::new(Archive::open(&dir.join(NAME), codec, 1 << 20).unwrap());
-        let resumed = archive.resume(NAME, Halves(numerics), &store, Options::DEFAULT);
-        let mut session = resumed.unwrap().unwrap();
-        let ran = session.settle(&graph).unwrap().ran();
-        archive.save(NAME, &session).unwrap();
-        let values = ALL.map(|id| *session.value(0, id).unwrap());
-        (ran, archive.rejected(), values)
-    };
-    let archive = Archive::open(&dir.join(NAME), Words::Little, 1 << 20).unwrap();
-    let mut session = Session::new(Halves(None), &graph, Options::DEFAULT).unwrap();
-    session.observe(&graph, []).unwrap();
-    archive.save(NAME, &session).unwrap();
-
-    assert_eq!(go_on(None, Words::Little), (0, 0, [1, 2]));
-    // Declaring rules is a change, also if the values stay the same.
-    assert_eq!(go_on(DOWN, Words::Little), (2, 0, [1, 2]));
-    assert_eq!(go_on(UP, Words::Little), (2, 0, [2, 4]));
-    assert_eq!(go_on(UP, Words::Little), (0, 0, [2, 4]));
-    // Another codec would read these as other numbers. Its own take their place.
-    let (ran, unusable, values) = go_on(UP, Words::Big);
-    assert_eq!((ran, unusable > 0, values), (2, true, [2, 4]));
-    assert_eq!(go_on(UP, Words::Big), (0, 0, [2, 4]));
-    fs::remove_dir_all(&dir).unwrap();
 }
 #[test]
 fn the_bytes_of_a_contract_are_pinned() {

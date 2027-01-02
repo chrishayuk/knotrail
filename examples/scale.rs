@@ -7,11 +7,7 @@ mod support;
 #[path = "support/synthetic.rs"]
 mod synthetic;
 
-use knotrail::{
-    ordered2::*,
-    snapshot::{self, Snapshot},
-    visit, Pin,
-};
+use knotrail::{ordered2::*, visit, Pin};
 use memmap2::Mmap;
 use std::{
     collections::HashMap,
@@ -29,8 +25,6 @@ use synthetic::*;
 const WALKS: u64 = 100_000;
 const COLD_ROWS: u64 = 200;
 const REVISIONS: u64 = 1_000;
-/// `ordered1` cannot address more than this many nodes and edges.
-const COMPARABLE: u64 = 80_000_000;
 
 /// A repository's own objects: commits, directories and files, with names and
 /// modes on the uses. Degrees and sizes vary by orders of magnitude.
@@ -174,80 +168,6 @@ fn walk<'a>(rows: &Rows<'a>, n: u64, from: u64, walks: u64) -> Outcome<u64> {
     }
     Ok(seen)
 }
-fn compare(store: &Store, tip: Pin, n: u64) -> Outcome<()> {
-    // Drop what ordered1 cannot express so that both hold the same graph.
-    let g = Graph::open(store, tip)?;
-    let start = Instant::now();
-    let nodes = g.nodes()?;
-    let rows = g.rows()?;
-    let wires = nodes
-        .iter()
-        .map(|node| {
-            let row = rows.row(node.id)?;
-            let edge = |u: &Outgoing| {
-                Ok(snapshot::Edge {
-                    target: u.target,
-                    port: u.port,
-                    role: "USES",
-                    weight: u.weight,
-                    origin: 1,
-                })
-            };
-            row.uses()
-                .iter()
-                .map(edge)
-                .collect::<Result<Vec<_>, knotrail::Error>>()
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    let plain = |id| snapshot::Node {
-        id,
-        label: "Item",
-        origin: 1,
-        value: 1,
-    };
-    let pairs: Vec<_> = nodes
-        .iter()
-        .map(|x| plain(x.id))
-        .zip(wires.iter().map(|w| &w[..]))
-        .collect();
-    let bytes = snapshot::encode(&pairs, [0; 32], usize::MAX)?;
-    report("ordered1 build", start, 1);
-    println!("ordered1 bytes={}", bytes.len());
-    let start = Instant::now();
-    let old = Snapshot::identify(&bytes, usize::MAX)?;
-    report("ordered1 admit", start, 1);
-    let blank = Store::new();
-    let same = import(&blank, old)?;
-    println!(
-        "ordered2 same_content_bytes={}",
-        same.segment().bytes().len()
-    );
-    let mut store = Store::new();
-    let tip = same.admit(&mut store)?;
-    let rows = Graph::open(&store, tip)?.rows()?;
-    for round in 0..3 {
-        let start = Instant::now();
-        let mut seen = 0;
-        for i in 0..WALKS {
-            visit(
-                &[scatter(i, n)],
-                Some(0.5),
-                |id| old.row(id),
-                |u| u.edge.target,
-                |_, _, _, w| {
-                    black_box(w);
-                    seen += 1;
-                    Ok(())
-                },
-            )?;
-        }
-        report(&format!("ordered1 walks_{WALKS} round={round}"), start, 1);
-        let start = Instant::now();
-        assert_eq!(walk(&rows, n, 0, WALKS)?, seen);
-        report(&format!("ordered2 walks_{WALKS} round={round}"), start, 1);
-    }
-    Ok(())
-}
 fn sustained(file: &Path, n: u64, durability: Durability) -> Outcome<()> {
     let mut repository = Repository::open(file, durability)?;
     let mut store = repository.load_mapped(map)?;
@@ -344,9 +264,6 @@ fn read(repository: &Repository, pack: &Pack, tip: Pin) -> Outcome<(u64, u64)> {
     let start = Instant::now();
     audit(&store, tip)?;
     report("audit", start, 1);
-    if n + edges <= COMPARABLE {
-        compare(&store, tip, n)?;
-    }
     Ok((n, edges))
 }
 fn evolve(file: &Path, tip: Pin, n: u64, edges: u64) -> Outcome<()> {

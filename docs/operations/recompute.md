@@ -1,6 +1,6 @@
 # Recompute
 
-[Operations](README.md) · Optimise · Experimental · ordered2 and compute
+[Operations](README.md) · Optimise · ordered2 and compute
 
 Re-evaluate the reader of a changed line.
 

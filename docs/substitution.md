@@ -1,6 +1,6 @@
 # Replacing part of a graph
 
-**Experimental**, with the `compute` feature. Publishing also needs `sqlite`. The API and the stored bytes will change.
+**Available, and can change with a minor release**, with the `compute` feature. Publishing also needs `sqlite`. The API and the stored bytes will change.
 
 A smaller formula, a cheaper model or a program can take the place of part of a graph if whatever reads that part cannot tell the difference. Knotrail checks the shape of a replacement, shows both versions to a contract that you supply and keeps what the contract saw. **You decide what counts as the same.**
 
@@ -175,6 +175,8 @@ The answer holds a `Check`: which receipt it is about, by digest, the commit it 
 | Takes the replacement back | `Displaced::Gone` |
 
 As in a merge, a row is one part. If the replacement pointed a reader at another occurrence, any later change to the row of that reader counts as a change of the replacement. A commit that does not come after the replacement gives `Displaced::Never`. None of these is a verdict.
+
+If the store cannot find an object, the question is refused as `Error::Incomplete`, which says nothing about the replacement. Load the repository again and ask again. In v0.9.0 the answer could be `Displaced::Changed` or `Displaced::Never` then, for the same reason as [a conflict that is none](ordered2.md#a-conflict-that-is-none).
 
 A second replacement elsewhere is one more later edit. Each can then be asked in the presence of the other.
 

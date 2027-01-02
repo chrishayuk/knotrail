@@ -1,11 +1,10 @@
 """Sessions whose operations are Python functions."""
 
-import os
 from dataclasses import dataclass, field
 from typing import Callable, NamedTuple, Optional
 
 from ._library import CAPACITY, Handle, call, optional
-from .graph import Occurrence, Use, a_use, occurrence
+from .graph import Occurrence, Use, a_use, entry, occurrence
 
 # What an operation can wait for, besides a use, which goes by its ID.
 OBSERVATION = "observation"
@@ -187,14 +186,15 @@ class Session(Handle):
             limits={"operations": limit, "remembered": remembered}))
 
     @classmethod
-    def resume(cls, store, path, name, operations, limit=1 << 20, remembered=1 << 24,
+    def resume(cls, store, name, operations, limit=1 << 20, remembered=1 << 24,
                capacity=CAPACITY):
-        """Continue a saved session, in any process. Nothing is computed before the
-        next change or `settle`."""
+        """Continue a session saved in the repository of this store, in any process.
+        Results that are whole there hold at once. The next change or `settle`
+        computes the rest."""
         session = cls.__new__(cls)
         session._start(operations, call(
-            "resume", store=store.number, path=os.fspath(path), name=name,
-            operations=operations.raw(), capacity=capacity,
+            "resume", store=store.number, name=name, operations=operations.raw(),
+            capacity=capacity,
             limits={"operations": limit, "remembered": remembered}))
         return session
 
@@ -360,20 +360,31 @@ class Session(Handle):
     def ticks(self):
         return self._call("describe_session")["ticks"]
 
-    def save(self, path, name, capacity=CAPACITY):
-        """Save under a name. Publish the commit as well, since resuming needs it."""
-        self._call("save", path=os.fspath(path), name=name, capacity=capacity)
+    def save(self, name, capacity=CAPACITY, store=None):
+        """Save under a name, in the repository of the store, or of another one. Whatever
+        commit the session followed has to be on a branch there. `capacity` bounds the
+        bytes of results that all sessions of the repository keep together.
 
-    @staticmethod
-    def saved(path, name):
-        """The digest of all that is saved under a name, or None if nothing is.
-        `save` does not look at it and replaces whatever is there."""
-        return optional(call("saved", path=os.fspath(path), name=name))
+        From then on it keeps this place and this name. Another one is refused as
+        `Stale`, and so is a name that somebody else has saved under. `copy` gives a
+        session that can have a name of its own."""
+        named = {} if store is None else {"store": store.number}
+        self._call("save", name=name, capacity=capacity, **named)
 
-    def last_saved(self, path, name):
-        """The digest of what this session saved under a name last, or None if it did
-        not. If `saved` gives another one, somebody else has saved there."""
-        return optional(self._call("saved", path=os.fspath(path), name=name))
+    @property
+    def last_saved(self):
+        """What `Store.saved` gives if nobody has saved this session since it did, or
+        None if it never was."""
+        return entry(self._call("describe_session")["saved"])
+
+    def copy(self):
+        """Another session on the same store that was told the same, and is saved
+        nowhere. It takes every result that this one holds, so nothing runs. What is in
+        doubt here is in doubt there. If this one was opened, what it was told is read
+        from that file."""
+        other = type(self).__new__(type(self))
+        other._start(self._operations, self._call("copy", answer=self._answer))
+        return other
 
     def stop(self):
         """End the change that is running, from another thread or an operation.

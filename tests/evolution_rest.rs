@@ -2,6 +2,9 @@
 //! An evolution that computes with each change computes what the change affects.
 //! What was given up or has only been resumed waits until something needs it.
 mod learning;
+#[cfg(feature = "sqlite")]
+#[path = "saved/shelf.rs"]
+mod shelf;
 
 use knotrail::{compute::*, ordered2::*};
 use learning::{base, body, build, wire, Toy, LIMITS, SOURCE};
@@ -80,11 +83,77 @@ fn a_change_does_not_compute_again_what_was_released() {
     assert!(runs(&evolution) > FEW);
     assert!(holds(&evolution, &store, 0));
 }
-/// The archive keeps no results, so whatever is computed runs.
+/// What was given up says the same as before. So a change in the past computes only
+/// what it reaches, whatever lies between it and the last tick.
+#[test]
+fn a_change_in_the_past_costs_the_same_however_far_back() {
+    let mut store = Store::new();
+    let mut evolution = learned(&mut store);
+    let tip = evolution.session().revision();
+    evolution.change_options(|options| options.remembered = 0);
+    let mut change = |tick, number| {
+        evolution.release(&store, KEPT).unwrap();
+        runs(&evolution);
+        evolution
+            .intervene(&mut store, tick, NUMBER, Some(number))
+            .unwrap();
+        assert_eq!(evolution.session().value(tick, UNREAD), Some(&number));
+        // No learner was asked again.
+        for later in 0..KEPT {
+            assert_eq!(evolution.session().value(later, 4), None, "{later}");
+        }
+        let spent = evolution.session().spent();
+        assert_eq!(evolution.session().revision(), tip);
+        (runs(&evolution), spent.logical, spent.physical)
+    };
+    let far = change(1, 3.0);
+    assert_eq!(far, change(KEPT - 2, 4.0));
+    assert!(far.0 <= 2, "{}", far.0);
+    evolution.settle(&store).unwrap();
+    assert!(evolution.check(&store, 0..TICKS).unwrap().is_clean());
+}
+/// Whoever suspects what was learned starts again from the same commit.
+#[test]
+fn starting_again_from_the_same_commit_learns_everything_again() {
+    let mut store = Store::new();
+    let mut evolution = learned(&mut store);
+    let first = evolution.session().revision_at(0).unwrap();
+    let tip = evolution.session().revision();
+    evolution.change_options(|options| {
+        options.remembered = 0;
+        options.evaluation = Evaluation::OnDemand;
+    });
+    evolution.release(&store, TICKS).unwrap();
+    evolution.rebase(&mut store, first).unwrap();
+    let session = evolution.session();
+    assert!((0..TICKS).all(|tick| session.value(tick, 4).is_some()));
+    assert_eq!(session.revision(), tip);
+}
+/// Something was observed for an occurrence that a learner had added. A change after
+/// which it is never added is refused, also if everything was given up.
+#[test]
+fn a_change_does_not_leave_evidence_without_its_occurrence() {
+    const ADDED: u64 = 104;
+    let mut store = Store::new();
+    let first = build(&mut store, &[], &base(0.0));
+    let graph = Graph::open(&store, first).unwrap();
+    let mut evolution = Evolution::new(Toy::default(), &graph, LIMITS).unwrap();
+    evolution.observe(&mut store, [(1, 0.125)]).unwrap();
+    let given = [(1, 0.125), (ADDED, 9.0)];
+    evolution.observe(&mut store, given).unwrap();
+    let tip = evolution.session().revision();
+    for before in [0, 2] {
+        evolution.release(&store, before).unwrap();
+        let refused = evolution.intervene(&mut store, 0, 1, Some(0.0));
+        assert!(matches!(refused, Err(Refusal::Stranded(ADDED))));
+        assert_eq!(evolution.session().revision(), tip);
+    }
+}
+/// The shelf keeps no results, so whatever is computed runs.
 #[cfg(feature = "sqlite")]
 #[test]
 fn the_first_tick_after_a_restart_does_not_compute_the_past() {
-    use std::{env, fs, process, sync::Arc};
+    use std::{env, fs, process};
     struct Bits;
     impl Codec for Bits {
         type Value = f64;
@@ -101,11 +170,11 @@ fn the_first_tick_after_a_restart_does_not_compute_the_past() {
     let file = env::temp_dir().join(format!("knotrail-rest-{}", process::id()));
     let mut store = Store::new();
     let mut unsaved = learned(&mut store);
-    let archive = Arc::new(Archive::open(&file, Bits, 0).unwrap());
-    archive.save_evolution("rest", &unsaved).unwrap();
+    let shelf = shelf::Shelf::open(&file, Bits, 0);
+    shelf.save_evolution("rest", &store, &mut unsaved).unwrap();
 
-    let resumed = archive.resume_evolution("rest", Toy::default(), &mut store, LIMITS);
-    let (mut resumed, _) = resumed.unwrap().unwrap();
+    let resumed = shelf.resume_evolution("rest", Toy::default(), &mut store, LIMITS);
+    let mut resumed = resumed.unwrap().unwrap();
     // Those that count need every tick before, and so do editors.
     runs(&resumed);
     for evolution in [&mut resumed, &mut unsaved] {

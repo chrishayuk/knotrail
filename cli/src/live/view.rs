@@ -65,6 +65,7 @@ impl<'a> View<'a> {
                     }
                     entry["waits_for"] = json!(waits);
                 }
+                Some((_, Status::Lost)) => checked(Err(knotrail::Error::Lost))?,
                 None => {}
             }
             operations.push(entry);

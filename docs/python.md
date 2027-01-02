@@ -285,8 +285,8 @@ let mut published = Repository::create(&directory.join("graph"), Durability::Dev
 for commit in [&first, &swapped, &eight] {
     published.publish("main", commit, &[])?;
 }
-let archive = Archive::open(&directory.join("results"), Bits, CAPACITY)?;
-archive.save("main", &session)?;
+let sessions = Sessions::of(&mut published, Bits, CAPACITY)?;
+sessions.save(&mut published, "main", &mut session)?;
 ```
 
 Without a name, a history is called `main`. Any process can open one. Results are read from the file and not computed again.
@@ -309,10 +309,10 @@ print(f"ran {again.work.ran}")
 ```
 
 ```rust
-let repository = Repository::open(&directory.join("graph"), Durability::Device)?;
+let mut repository = Repository::open(&directory.join("graph"), Durability::Device)?;
 let mut store = repository.load(Verify::Now)?;
-let archive = Arc::new(Archive::open(&directory.join("results"), Bits, CAPACITY)?);
-let session = archive.resume("main", Arithmetic, &store, Options::DEFAULT)?;
+let sessions = Arc::new(Sessions::of(&mut repository, Bits, CAPACITY)?);
+let session = sessions.open(&repository, "main", Arithmetic, &store, Options::DEFAULT)?;
 let mut session = session.ok_or("no history of that name")?;
 let graph = Graph::open(&store, session.revision())?;
 let trace = session.demand(&graph, 2, [y])?;
@@ -327,13 +327,15 @@ ran 0
 
 Names are part of the graph, so `graph["x"]` finds an operation after opening. An expression without a name is found by its place in `graph.nodes`, so name what you want back.
 
-**A save does not overwrite what it does not know.** A history that this graph did not open or save is refused with `FileExistsError`. One that somebody else has saved since then is refused with `HistoryChanged`, and nothing is written. Save under another name, or insist with `replace=True`, which throws away the ticks and values that are there. A graph that somebody else has changed is refused even then.
+**A graph has one history of its own:** the first that it is saved as, or the one that it was opened from. Saving there again goes on with it. Under any other name, or in another directory, `save` keeps a copy of how things are now, and the graph goes on with its own. To go on with the copy, open it.
+
+**A save never replaces what somebody else has saved.** A name that is taken by another history is refused with `FileExistsError`. If somebody else has saved this graph's own history since, that is `HistoryChanged`. Save under another name, or open it again. The engine looks in the same transaction in which it writes the ticks, so no moment lies between.
 
 **A graph that was opened stays in its directory.** It knows its edits only since then, and a history cannot begin in the middle. Saving it, or a fork of it, elsewhere raises `OpenedElsewhere` before anything is written. Save it under another name there, or copy the directory as a whole, while nobody writes to it, and save into the copy under a new name.
 
 A path means what it means when you call. A later `os.chdir` changes nothing. The numbers of operations stay the same in a file.
 
-**There is a gap for now.** The archive of the engine cannot make a save depend on what is there, so `Graph` looks first and saves then, and it looks into a private table of the engine's file. Somebody who saves in the moment between is overwritten. Somebody who saves right after, before the library has looked at what it wrote, is not noticed by the next save. If several processes write one history, let them take turns. The [store proposed for v0.9](storage-0.9.md) is to refuse this by itself, and both the gap and the look into the table go then.
+**The edits are written before the ticks.** If the process stops between the two, the history opens with the new graph and the ticks of the last save, which are computed for it again. The same is left if somebody else saves new ticks, and no edit, in just that moment: their ticks stay, this graph's edits apply to them, and the save raises `HistoryChanged`. If several processes edit one history, let them take turns.
 
 ## Replace a part on evidence
 
@@ -559,4 +561,5 @@ A graph of numbers is a way to learn and to test. The engine pays off when an op
 - Merging two histories of a `Graph`. `Store.merge` merges their graphs.
 - Withdrawing an observation, notes on commits, topics and graphs that edit themselves.
 - Functions besides arithmetic, vectors, and types other than floats.
-- A save that is one transaction with its check, as said above.
+- Edits and ticks in one transaction, as said above.
+- Much of the engine: evolutions, checkpoints, releasing old ticks, limits on what stays in memory, queries, differences between commits, and compaction, backup and recovery of a file. None of it is in `Store` and `Session` either. Use Rust or the command line for the file.

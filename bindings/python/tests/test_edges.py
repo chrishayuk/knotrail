@@ -4,6 +4,7 @@ import contextlib
 import copy
 import os
 import pickle
+import random
 import shutil
 import sys
 import tempfile
@@ -330,26 +331,29 @@ class Places(Directory):
         kept = [Graph.open(os.path.join(at, "lines")) for at in (here, there)]
         self.assertEqual([one.values(one["y"]) for one in kept], [[10, 157], [10, 13, 16]])
 
-    def test_a_session_too(self):
-        here, there = self.made("here"), self.made("there")
+    def test_a_session_has_one_place_and_one_name(self):
         graph, x, y = line()
         graph.run(y, x=1)
-        os.chdir(here)
-        graph.session.save("ticks", "one")
-        before = kt.Session.saved("ticks", "one")
-        os.chdir(there)
+        session = graph.session
+        self.assertIsNone(session.last_saved)
+        stores = []
+        for name in ("here", "there"):
+            graph.save(self.at(name), "graph")
+            stores.append(kt.Store(self.at(name, "graph")))
+        here, there = stores
+        self.assertEqual(session.last_saved, here.saved("graph"))
+        self.assertIsNone(here.saved("other"))
         graph.observe(x=2)
-        graph.session.save("ticks", "one")
-        self.assertEqual(kt.Session.saved(self.at("here", "ticks"), "one"), before)
-        after = kt.Session.saved(self.at("there", "ticks"), "one")
-        self.assertNotIn(after, (None, before))
-        # The session knows what it saved, whoever has saved there since.
-        kept = [graph.session.last_saved(self.at(at, "ticks"), "one") for at in ("here", "there")]
-        self.assertEqual(kept, [before, after])
-        line()[0].fork().session.save("ticks", "one")
-        self.assertEqual(graph.session.last_saved("ticks", "one"), after)
-        self.assertNotEqual(kt.Session.saved("ticks", "one"), after)
-        self.assertIsNone(graph.session.last_saved("ticks", "two"))
+        for name, store in (("other", here), ("graph", there), ("other", there)):
+            with self.assertRaises(kt.Stale):
+                session.save(name, store=store)
+        self.assertEqual(session.last_saved, here.saved("graph"))
+        with session.copy() as copy:
+            self.assertEqual((copy.ticks, copy.last_saved), (2, None))
+            copy.save("other", store=there)
+            self.assertEqual(copy.last_saved, there.saved("other"))
+        session.save("graph", store=here)
+        self.assertEqual(here.saved("graph")[0], there.saved("graph")[0] + 1)
 
     def test_a_directory_that_was_moved_keeps_what_it_has(self):
         graph, x, y = line()
@@ -363,6 +367,66 @@ class Places(Directory):
         shutil.rmtree(self.at("now"))
         graph.save(self.at("now"))
         self.assertEqual(Graph.open(self.at("now")).ticks, 2)
+        # Nor is anything lost with the directory that it was saved in first.
+        shutil.rmtree(self.at("backup"))
+        graph.observe(x=3)
+        graph.save(self.at("now"), "again")
+        again = Graph.open(self.at("now"), "again")
+        self.assertEqual(again.values(again["y"]), [10, 13, 16])
+        fork = graph.fork()
+        self.assertEqual(fork.values(fork["y"]), [10, 13, 16])
+
+    def test_a_fork_and_an_opened_graph_go_on_like_the_first(self):
+        """What a copy took over is as good as what ran: the same changes afterwards
+        have the same results, causes, events and logical work."""
+        def state(graph):
+            session = graph.session
+            return [session.result(tick, node.id) for tick in range(graph.ticks)
+                    for node in graph.nodes]
+
+        for seed in range(30):
+            with self.subTest(seed=seed):
+                chance = random.Random(seed)
+                graph = Graph()
+                x, z = graph.input("x"), graph.input("z")
+                nodes = [x, z, graph.parameter("p", 2)]
+                for _ in range(8):
+                    one, other = chance.choice(nodes), chance.choice(nodes)
+                    nodes.append(chance.choice([one + other, one * other, one - 3]))
+
+                def step(graphs, _graph=graph, chance=chance):
+                    kind, tick = chance.randrange(5), chance.randrange(max(_graph.ticks, 1))
+                    at, value = chance.randrange(len(_graph.nodes)), chance.randint(-3, 3)
+                    said = []
+                    for one in graphs:
+                        node = one.nodes[at]
+                        if kind == 0 or not one.ticks:
+                            one.observe({"x": value} if value % 2 else {"x": value, "z": tick})
+                        elif kind == 1 and node.operation in ("Add", "Multiply", "Subtract"):
+                            one.swap(node)
+                            one.commit()
+                        elif kind == 2:
+                            one.restore(tick, node)
+                        else:
+                            one.change(tick, {node: value})
+                        said.append((one.session.spent().logical, one.session.commit))
+                    for its in said[1:]:
+                        self.assertEqual(its, said[0])
+
+                for _ in range(10):
+                    step([graph])
+                path = self.made(f"saved{seed}")
+                graph.save(path)
+                step([graph])
+                graph.save(path, "copy")
+                graphs = [graph, graph.fork(), Graph.open(path, "copy")]
+                graphs.append(graphs[1].fork())
+                self.assertEqual(graphs[2].work.ran, 0)
+                for _ in range(12):
+                    for one in graphs[1:]:
+                        one.settle()
+                        self.assertEqual(state(one), state(graph))
+                    step(graphs)
 
     def test_what_was_opened_stays_in_its_directory(self):
         graph, x, y = line()

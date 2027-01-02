@@ -4,6 +4,8 @@
 mod listing;
 #[path = "random/xorshift.rs"]
 mod random;
+#[path = "stored/seal.rs"]
+mod seal;
 mod stored;
 
 use knotrail::{ordered2::*, Error, Id, Pin};
@@ -318,6 +320,11 @@ impl World {
         }
         edits
     }
+    #[cfg(feature = "dense")]
+    fn is_dense(&self) -> bool {
+        let is_dense = |pack: &Pack| fs::read(&pack.path).unwrap().starts_with(b"KTSEG004");
+        self.repo.packs().unwrap().iter().any(is_dense)
+    }
     fn step(&mut self) {
         let branch = self.random.pick(self.model.heads.keys().cloned()).unwrap();
         let head = self.model.heads[&branch];
@@ -348,6 +355,15 @@ impl World {
             9..=12 => self.merge(branch, head),
             13..=14 => self.revert(branch, head),
             15 => {
+                // Forth and back, so that every kind of step follows each of the two.
+                #[cfg(feature = "dense")]
+                if !self.is_dense() {
+                    self.repo.compact_dense(&self.store, &[], LIMIT).unwrap();
+                    self.count("compact dense");
+                    return;
+                }
+                #[cfg(feature = "dense")]
+                self.leave_indexes_out();
                 self.repo.compact(&self.store, &[], LIMIT).unwrap();
                 self.count("compact");
             }
@@ -368,6 +384,26 @@ impl World {
                 self.count("reload");
             }
         }
+    }
+    /// Every graph is the same without its indexes, and has the same ones afterwards.
+    #[cfg(feature = "dense")]
+    fn leave_indexes_out(&mut self) {
+        for derived in Derived::ALL {
+            self.repo.drop_index(derived).unwrap();
+        }
+        let without = self.repo.load(Verify::OnRead).unwrap();
+        for tip in self.model.heads.values() {
+            verify_history(&without, *tip, LIMIT).unwrap();
+        }
+        for derived in Derived::ALL {
+            self.repo.build_index(derived, LIMIT).unwrap();
+        }
+        assert_eq!(self.repo.without().unwrap(), []);
+        self.store = self.repo.load(Verify::OnRead).unwrap();
+        for tip in self.model.heads.values() {
+            verify_history(&self.store, *tip, LIMIT).unwrap();
+        }
+        self.count("reindex");
     }
     /// A commit whose parent is no longer the head is refused.
     fn publish_late(&mut self, branch: String, head: Pin) {
@@ -443,6 +479,7 @@ impl World {
         let (found, expected) = (text_of(&reader, is_mapped).unwrap(), self.model.text());
         assert!(found == expected, "{found}\nexpected\n{expected}");
         assert_eq!(reader.notes(NOTE).unwrap(), self.model.notes);
+        seal::check_file(&self.file());
     }
     /// Replay all recorded edits too.
     fn check_edits(&self) {
@@ -519,6 +556,8 @@ impl World {
     /// Keep this repository, and damaged copies of it, each with what this
     /// code says about it.
     fn export(&self, to: &Path, name: &str) {
+        #[cfg(feature = "dense")]
+        self.export_bare(&to.join(format!("{name}-bare")));
         let keep = |name: &str, damage: &mut dyn FnMut(&Path)| {
             let dir = to.join(name);
             fs::create_dir(&dir).unwrap();
@@ -538,6 +577,7 @@ impl World {
             copy_files(&dir, &copy.0);
             let found = quick(&copy.file()).and_then(|repo| {
                 check_all(&repo)?;
+                repo.notes(NOTE)?;
                 repo.check_heads(&repo.load(Verify::Now)?, LIMIT)?;
                 text_of(&repo, false)
             });
@@ -557,14 +597,49 @@ impl World {
             "count",
             "meta",
             "feature",
+            "branch renamed",
+            "branch gone",
+            "note gone",
         ]
         .into_iter()
         .cycle()
-        .take(27)
+        .take(48)
         .enumerate()
         {
             keep(&format!("{name}-{n}"), &mut |dir| damage(how, dir, r));
         }
+    }
+}
+#[cfg(feature = "dense")]
+impl World {
+    /// In the dense form and without its indexes. Another reader can follow every edit of
+    /// it all the same.
+    fn export_bare(&self, dir: &Path) {
+        let bare = self.repo.backup(&self.scratch.0.join("bare")).unwrap();
+        let mut bare = bare;
+        let store = bare.load(Verify::Now).unwrap();
+        bare.compact_dense(&store, &[], LIMIT).unwrap();
+        for derived in Derived::ALL {
+            assert_eq!(bare.drop_index(derived).unwrap().len(), 1);
+        }
+        for path in bare.unreferenced().unwrap() {
+            fs::remove_file(path).unwrap();
+        }
+        let store = bare.load(Verify::Now).unwrap();
+        for tip in self.model.heads.values() {
+            verify_history(&store, *tip, LIMIT).unwrap();
+        }
+        drop(bare);
+        fs::create_dir(dir).unwrap();
+        for path in fs::read_dir(&self.scratch.0).unwrap() {
+            let path = path.unwrap().path();
+            let file = path.file_name().unwrap().to_str().unwrap();
+            let rest = file.strip_prefix("bare").filter(|rest| *rest != "-shm");
+            if let Some(rest) = rest {
+                fs::rename(&path, dir.join(format!("graph{rest}"))).unwrap();
+            }
+        }
+        fs::write(dir.join("expected"), self.model.text()).unwrap();
     }
 }
 fn damage(how: &str, dir: &Path, r: &mut Random) {
@@ -595,15 +670,26 @@ fn damage(how: &str, dir: &Path, r: &mut Random) {
              WHERE sequence=(SELECT sequence FROM knotrail_segment ORDER BY (sequence*?1)%97 LIMIT 1)"
         }
         "count" => "UPDATE knotrail_head SET commits=commits+?1%3-1 WHERE branch='main'",
-        "meta" => "UPDATE knotrail_meta SET format=1+(?1%4=0), state=(?1%4<>1), copy=iif(?1%4=2,zeroblob(32),copy)",
+        "meta" => "UPDATE knotrail_meta SET format=2+(?1%4=0), state=(?1%4<>1), copy=iif(?1%4=2,zeroblob(32),copy)",
         "feature" => {
             "INSERT INTO knotrail_feature VALUES
              ('later',1,CASE ?1%4 WHEN 0 THEN 'read' WHEN 1 THEN 'write' WHEN 2 THEN 'none' ELSE 'other' END)"
+        }
+        "branch renamed" => "UPDATE knotrail_head SET branch=branch || ?1 WHERE branch='main'",
+        "branch gone" => "DELETE FROM knotrail_head WHERE branch='main' AND ?1",
+        "note gone" => {
+            "DELETE FROM knotrail_note
+             WHERE sequence=(SELECT sequence FROM knotrail_note ORDER BY (sequence*?1)%97 LIMIT 1)"
         }
         _ => {
             "UPDATE knotrail_head SET tip=CAST(substr(tip,1,?1%32) || x'5a' || substr(tip,?1%32+2) AS BLOB)
              WHERE branch='main'"
         }
     };
-    db.execute(sql, [r.below(1 << 20) as i64]).unwrap();
+    db.execute(sql, [1 + r.below(1 << 20) as i64]).unwrap();
+    // Whoever changes it on purpose can seal it. Then the rest has to be told apart
+    // too.
+    if r.below(2) == 0 {
+        seal::seal(&db);
+    }
 }

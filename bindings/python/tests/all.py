@@ -13,7 +13,7 @@ OLDEST = (3, 9)
 # Seconds before a run that got stuck shows where, and fails.
 PATIENCE = 600
 # Raise this with every test that is added.
-EXPECTED = 121
+EXPECTED = 123
 
 
 def main():

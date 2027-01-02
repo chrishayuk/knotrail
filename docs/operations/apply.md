@@ -1,6 +1,6 @@
 # Apply
 
-[Operations](README.md) · Evolve · Experimental · ordered2 and compute
+[Operations](README.md) · Evolve · ordered2 and compute
 
 Publish an explicit graph edit for subsequent reads.
 

@@ -7,6 +7,7 @@ use crate::{
     Result,
 };
 use knotrail::{
+    compute::{tables::Failed, BaseTrust},
     ordered2::{
         audit, diff as differences, verify_history, Failure, Graph, Occurrence, Outgoing, Pack,
         Repository, Store, Verify,
@@ -26,6 +27,17 @@ const LISTED: usize = 100;
 const DIGITS: usize = 4;
 /// All digits of a commit.
 const WHOLE: usize = 2 * size_of::<Pin>();
+/// Messages of SQLite about a damaged file that are repeated.
+const REPEATED: usize = 5;
+/// What helps with a damaged file, the best first.
+const HELP: &str =
+    "Write nothing more to this file, and copy it with its log and packs before anything else. \
+    Then take the last good backup. Without one, Repository::recover makes a new repository if \
+    only the order of rows, an index or saved results are wrong. That includes rows missing from \
+    an index. It refuses if a page of an index or of saved results cannot be read. Otherwise \
+    open a copy with Repository::open, load with Verify::OnRead and give \
+    Repository::restore the branches that verify_history still accepts. That leaves out \
+    sessions, commits that no branch reaches and every other branch";
 
 /// Commits with their parents.
 type History = BTreeMap<Pin, Vec<Pin>>;
@@ -37,6 +49,8 @@ pub struct Opened {
     /// How many commits each branch has, as it is written down.
     commits: Vec<Option<u64>>,
     packs: usize,
+    /// What it says about each time that it was recovered, if that was asked.
+    recovered: Vec<String>,
 }
 pub fn id(text: &str) -> Result<Id> {
     number(text, "an ID")
@@ -61,9 +75,105 @@ fn unsound(pack: &Pack) -> Option<Failure> {
     Some(io::Error::other(what).into())
 }
 
+fn damaged(file: &str, found: &[String], also: Option<String>) -> String {
+    let mut said = format!("{file} is damaged. SQLite finds:\n");
+    for line in found.iter().take(REPEATED) {
+        said += &format!("  {line}\n");
+    }
+    if let Some(more @ 1..) = found.len().checked_sub(REPEATED) {
+        said += &format!("  and {more} more\n");
+    }
+    if let Some(also) = also {
+        said += &format!("The rest of the audit: {also}\n");
+    }
+    said + HELP
+}
+/// Said of results that an older version left.
+/// Nothing is added while no result was found to be wrong.
+fn with_bases(file: &str, most: usize, mut said: Value) -> Result<Value> {
+    let bases = Repository::check_bases(Path::new(file), most)
+        .map_err(|e| format!("{file} cannot be read: {e}"))?;
+    if !bases.is_empty() {
+        let bases = bases.iter().map(|(session, trust)| base(session, trust));
+        said["bases"] = bases.collect();
+    }
+    let is_suspect = Repository::has_suspect_results(Path::new(file))
+        .map_err(|e| format!("{file} cannot be read: {e}"))?;
+    if is_suspect {
+        // What a save would say.
+        said["results"] = json!(Failed::Suspect.to_string());
+    }
+    Ok(said)
+}
+fn base(session: &str, trust: &BaseTrust) -> Value {
+    let (answer, suspect) = match trust {
+        BaseTrust::NoKnownIssue => ("no known issue", None),
+        BaseTrust::Affected(suspect) => ("potentially affected", Some(suspect)),
+        BaseTrust::Wrong(suspect) => ("confirmed wrong", Some(suspect)),
+        BaseTrust::NotKnown(why) => {
+            return json!({"session": session, "base": "not known", "why": why.to_string()});
+        }
+    };
+    let mut said = json!({"session": session, "base": answer});
+    if let Some(suspect) = suspect {
+        let refuted = suspect.refuted.iter();
+        let refuted = refuted.map(|one| json!({"session": one.session, "receipts": one.receipts}));
+        said["commit"] = json!(hex(suspect.base));
+        said["learned"] = json!(hex(suspect.learned));
+        said["learned_by"] = json!(suspect.session);
+        said["refuted"] = refuted.collect();
+    }
+    said
+}
 impl Opened {
+    /// Audit what `read` says and every saved session, and let SQLite check the whole file, whatever came of that.
+    /// Say too which graphs that sessions were given can come from a wrong result, looking at
+    /// this many commits. That is no damage.
+    pub fn audited(
+        file: &str,
+        most: usize,
+        read: impl FnOnce(Self) -> Result<Value>,
+    ) -> Result<Value> {
+        if Kind::of(file).is_ok_and(|kind| kind != Kind::Repository) {
+            return Self::check(file).and_then(read);
+        }
+        let said = Self::check(file).and_then(read).and_then(|said| {
+            let sessions = Repository::check_sessions(Path::new(file));
+            let sessions = sessions.map_err(|e| match e {
+                // The kind says nothing here.
+                Failure::Io(e) => format!("{file} is damaged: {e}"),
+                e => format!("{file} is damaged: {e}"),
+            });
+            sessions.and_then(|()| with_bases(file, most, said))
+        });
+        match Repository::check_file(Path::new(file)) {
+            Ok(found) if found.is_empty() => said,
+            Ok(found) => Err(damaged(file, &found, said.err())),
+            // Whatever kept it from the file has mostly been said already. If not, an audit
+            // without this check must not pass. No test holds that, since what reads the
+            // rest of the file can read all of it.
+            Err(e) => said.and(Err(format!("{file} cannot be checked as a whole: {e}"))),
+        }
+    }
     /// Read everything.
     pub fn read(file: &str) -> Result<Self> {
+        Self::read_and(file, |_, _| Ok(vec![]))
+    }
+    /// The same, and refuse lists that are damaged or out of order even if every commit
+    /// can be read. What is wrong with a history is told by the audit itself.
+    pub fn check(file: &str) -> Result<Self> {
+        Self::read_and(file, |repository, store| {
+            match repository.check_heads(store, usize::MAX) {
+                Ok(recovered) => Ok(recovered),
+                Err(e @ Failure::Damaged(_)) => Err(e),
+                Err(_) => Ok(vec![]),
+            }
+        })
+    }
+    fn read_and(
+        file: &str,
+        check: impl Fn(&Repository, &Store<'_>) -> std::result::Result<Vec<String>, Failure>,
+    ) -> Result<Self> {
         Kind::expect_repository(file)?;
         let read = Repository::look(Path::new(file), |repository| {
             let packs = repository.packs()?;
@@ -71,6 +181,7 @@ impl Opened {
             let store = repository
                 .load(Verify::Now)
                 .map_err(|e| packs.iter().find_map(unsound).unwrap_or(e))?;
+            let recovered = check(repository, &store)?;
             let branches = repository.branches()?;
             let commits = branches.iter().map(|(name, _)| repository.commits(name));
             Ok(Self {
@@ -78,6 +189,7 @@ impl Opened {
                 commits: commits.collect::<std::result::Result<_, _>>()?,
                 branches,
                 packs: packs.len(),
+                recovered,
             })
         });
         read.map_err(|e| match e {
@@ -280,7 +392,14 @@ impl Opened {
         let revisions = self.history([tip], most)?.len();
         self.verify(tip, revisions)?;
         self.counted(tip, revisions)?;
-        Ok(json!({"commit": hex(tip), "revisions": revisions}))
+        Ok(self.with_origin(json!({"commit": hex(tip), "revisions": revisions})))
+    }
+    /// Say that a repository was recovered, if it was. That is no damage.
+    fn with_origin(&self, mut said: Value) -> Value {
+        if !self.recovered.is_empty() {
+            said["recovered"] = json!(self.recovered);
+        }
+        said
     }
     /// The same for every branch.
     pub fn audit_all(&self, most: usize) -> Result<Value> {
@@ -293,7 +412,7 @@ impl Opened {
             }
             self.counted(tip, self.history([tip], most)?.len())?;
         }
-        Ok(json!({"branches": self.branches.len(), "revisions": all.len()}))
+        Ok(self.with_origin(json!({"branches": self.branches.len(), "revisions": all.len()})))
     }
     /// Compare the number of commits with what is written down for branches.
     fn counted(&self, tip: Pin, revisions: usize) -> Result<()> {

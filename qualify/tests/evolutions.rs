@@ -4,7 +4,7 @@
 //! run on different commits. After every step a plain evaluator that applies
 //! those edits to its own graph, an evolution built from nothing, a live one,
 //! one that goes through probes and refused calls, three that are saved and
-//! resumed with archives of different room, and one that is resumed on demand
+//! resumed with room for no, few and all results, and one that is resumed on demand
 //! are compared: results, what is pending, causes, provenance, the commit of
 //! every tick and every node and row of the learned graphs.
 //!
@@ -32,6 +32,8 @@ mod plain;
 mod run;
 #[path = "evolutions/script.rs"]
 mod script;
+#[path = "../../tests/saved/shelf.rs"]
+mod shelf;
 #[path = "evolutions/sight.rs"]
 mod sight;
 

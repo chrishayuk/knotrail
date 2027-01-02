@@ -5,7 +5,7 @@ use crate::{
     database::{connect, sibling, JOURNAL},
     ordered2::{
         place::{at, directory, target, with_suffix},
-        segment, Failure,
+        segment, Failure, Store, Verify,
     },
     Error, Pin,
 };
@@ -15,7 +15,7 @@ use std::{
     io::{
         self, BufWriter,
         ErrorKind::{NotFound, PermissionDenied},
-        Read,
+        Read, Seek,
     },
     path::{Path, PathBuf},
     process,
@@ -32,7 +32,7 @@ const TAKEN: &str = "there is something already";
 const NAMED: usize = 8;
 const WRITE_BUFFER: usize = 1 << 20;
 
-fn hex(bytes: &[u8]) -> String {
+pub(super) fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 /// Every sync empties the cache of the device until [`Repository::ready`] says
@@ -66,10 +66,16 @@ impl Files {
         self.beside(&format!("{}.{PACK}", hex(pin)))
     }
     /// Write a complete pack under its final name before any row names it.
+    ///
+    /// Only if no file had that name before is it added to `made`, also if this fails
+    /// after that. Nothing else tells whose it is: one that was there can be the only
+    /// copy of what it holds, although no row names it any more.
     pub fn install(
         &self,
+        made: &mut Vec<Pack>,
         fill: impl FnOnce(&mut BufWriter<File>) -> Result<Pin, Failure>,
     ) -> Result<Pack, Failure> {
+        let mut is_new = false;
         let pack = self.write_new(replace, |partial, file| {
             let mut out = BufWriter::with_capacity(WRITE_BUFFER, file);
             let pin = fill(&mut out)?;
@@ -77,8 +83,10 @@ impl Files {
                 .map_err(io::IntoInnerError::into_error)?
                 .sync_all()?;
             let pack = Pack::measure(partial, pin, self.pack(&pin))?;
+            is_new = !pack.path.try_exists()?;
             Ok((pack.path.clone(), pack))
         })?;
+        made.extend(is_new.then(|| pack.clone()));
         File::open(directory(&self.file))?.sync_all()?;
         Ok(pack)
     }
@@ -113,6 +121,14 @@ impl Files {
             Ok(()) => Ok(()),
         }
     }
+    /// A file for this process alone, on the same disk. It has no name any more, so the
+    /// system removes it when it is closed or the process ends.
+    #[cfg(feature = "dense")]
+    pub fn nameless(&self) -> io::Result<File> {
+        let (name, file) = self.unfinished()?;
+        fs::remove_file(name)?;
+        Ok(file)
+    }
     /// Processes on several machines can have the same number and share a volume,
     /// so a name that is taken is left alone.
     fn unfinished(&self) -> io::Result<(PathBuf, File)> {
@@ -128,6 +144,13 @@ impl Files {
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
                 made => return Ok((partial, made?)),
             }
+        }
+    }
+    /// Remove them all, as well as that goes. Only for a new copy that did not become
+    /// one, since nobody else has files with its number.
+    pub fn remove_all(&self) {
+        for left in self.all().unwrap_or_default() {
+            let _ = fs::remove_file(left);
         }
     }
     /// Every pack of this copy, and every file that it began to write.
@@ -159,9 +182,25 @@ impl Pack {
     fn measure(written: &Path, pin: Pin, path: PathBuf) -> Result<Self, Failure> {
         let mut file = File::open(written)?;
         let length = file.metadata()?.len();
-        let mut head = [0; segment::HEADER];
-        file.read_exact(&mut head)?;
         let size = usize::try_from(length).map_err(|_| Error::Limit)?;
+        #[cfg(feature = "dense")]
+        let form = super::dense::form(&mut file)?;
+        #[cfg(feature = "dense")]
+        if form != super::dense::Form::Usual {
+            let objects = match form {
+                super::dense::Form::Dense => super::dense::count(&mut file, size)?,
+                _ => super::changes::count(&mut file, size)?,
+            } as u64;
+            return Ok(Self {
+                pin,
+                path,
+                length,
+                objects,
+            });
+        }
+        let mut head = [0; segment::HEADER];
+        file.rewind()?;
+        file.read_exact(&mut head)?;
         let (objects, _) = segment::measure(&head, size)?;
         Ok(Self {
             pin,
@@ -170,9 +209,28 @@ impl Pack {
             objects: objects as u64,
         })
     }
+    #[cfg(feature = "dense")]
+    pub(super) fn form(&self) -> Result<super::dense::Form, Failure> {
+        let form = File::open(&self.path).and_then(|mut file| super::dense::form(&mut file));
+        Ok(form.map_err(|e| unread(&e, &self.path))?)
+    }
+    /// Give a store what these bytes of the file hold.
+    pub(super) fn attach_to(
+        &self,
+        store: &mut Store<'_>,
+        bytes: Vec<u8>,
+        verify: Verify,
+    ) -> Result<(), Failure> {
+        #[cfg(feature = "dense")]
+        if bytes.starts_with(crate::ordered2::dense::MAGIC) {
+            return Ok(store.admit(super::dense::expand(&bytes, self)?)?);
+        }
+        self.agrees(&bytes)?;
+        Ok(store.attach(bytes, self.pin, verify)?)
+    }
     /// Whether these bytes are as long as the row says and count as many objects.
     pub(super) fn agrees(&self, bytes: &[u8]) -> Result<(), Failure> {
-        let (objects, _) = segment::measure(bytes, bytes.len())?;
+        let (objects, _) = segment::measure_named(bytes, bytes.len(), self.pin)?;
         match (bytes.len() as u64, objects as u64) == (self.length, self.objects) {
             true => Ok(()),
             false => {

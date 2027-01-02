@@ -42,7 +42,9 @@ use std::collections::HashSet;
 /// A new index. Admit it to the store of its graph, or keep its segment beside
 /// those of the graph, and retain its pin.
 ///
-/// Losing one costs time and nothing else.
+/// If one is lost, opening asks about every occurrence again, and no answer changes. A
+/// session that runs with it and reads it on use is refused with [`Error::Incomplete`], until
+/// it is opened again.
 #[derive(Clone, Debug)]
 pub struct Index {
     pin: Pin,

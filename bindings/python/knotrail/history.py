@@ -1,31 +1,48 @@
 """Where histories of a `Graph` are kept, and how they branch.
 
-A directory has two files: `graph`, a repository with a branch for each history, and
-`results`, with the ticks and results of each. Both are the engine's own formats.
+A directory has one file, `graph`: a repository with a branch and a session for each
+history. Its format is the engine's own.
 """
 
 import os
-import shutil
-import tempfile
 import weakref
+from typing import NamedTuple
 
 from .arithmetic import LABELS, OPERATIONS
-from .errors import Missing
+from .errors import Missing, Stale
 from .graph import Declaration, Store
 from .session import Session
 from .turns import in_turn
 
-GRAPH, RESULTS = "graph", "results"
+GRAPH = "graph"
 
 
 class HistoryChanged(Exception):
-    """A history on file is not where this graph opened it or left it, so somebody
-    else has saved there. Nothing was written."""
+    """Somebody else has saved this history since this graph opened or saved it.
+    None of what they saved was replaced."""
 
 
 class OpenedElsewhere(Exception):
     """A graph that was opened knows its edits only since then, so it cannot begin a
     history where the commits before that are not. Nothing was written."""
+
+
+class Home(NamedTuple):
+    """The history that a graph goes on with when it is saved."""
+
+    # Which file it is, wherever that is called from and whatever it is called now.
+    file: tuple
+    history: str
+    store: Store
+
+
+def identity(file):
+    """What tells a file from another one that has taken its place, or None."""
+    try:
+        found = os.stat(file)
+    except FileNotFoundError:
+        return None
+    return found.st_dev, found.st_ino
 
 
 class Files:
@@ -35,9 +52,7 @@ class Files:
         # Every commit since this graph began here, oldest first, with the edits
         # that made it. None for the one that it was opened at.
         self._line = []
-        # The digest of the ticks of each history that this graph opened, by directory
-        # and name. The session knows those that it saved.
-        self._homes = {}
+        self._home = None
         # The graph that this is a fork of, and how the operations were then.
         self._source, self._forked = None, {}
 
@@ -49,14 +64,16 @@ class Files:
         self._line.append((commit, edits))
 
     @in_turn
-    def save(self, path, history="main", *, replace=False):
+    def save(self, path, history="main"):
         """Keep the graph and every tick in a directory, under the name of a history.
 
-        Nothing is written before this. A history that this graph did not open or
-        save itself raises `FileExistsError`, and one that somebody else has saved
-        since then `HistoryChanged`. `replace` insists, and throws away every tick
-        and value that is there. It cannot take back a change of the graph: if there
-        is one that this graph does not come from, that is refused all the same.
+        The first history that a graph is saved as, or the one that it was opened
+        from, is its own, and saving there again goes on with it. If somebody else
+        has saved there meanwhile, this raises `HistoryChanged`.
+
+        Anywhere else this keeps a copy of how things are now, under a name that is
+        free. A name that is taken raises `FileExistsError`. To go on with the copy,
+        open it.
 
         A graph that was opened, and a fork of one, can be saved only in a directory
         that has the commits it was opened at. Elsewhere this raises
@@ -65,45 +82,72 @@ class Files:
         path = os.path.realpath(path)
         self._begin_work()
         self._commit()
-        file, results = os.path.join(path, GRAPH), os.path.join(path, RESULTS)
-        is_there = os.path.exists(file)
-        if not is_there and self._line[0][1] is None:
+        file = os.path.join(path, GRAPH)
+        found = identity(file)
+        if found is None and self._line[0][1] is None:
             self._refuse_place(path)
-        os.makedirs(path, exist_ok=True)
-        with Store(file) if is_there else Store.create(file) as repository:
-            head, ticks = repository.heads().get(history), Session.saved(results, history)
-            self._check(path, history, head, ticks, replace)
-            # The graph first: a session without its commit cannot be opened.
-            self._publish(repository, path, history, head)
-        self.session.save(results, history)
+        is_kept = self.session.last_saved is not None
+        home = self._home
+        if home and found == home.file:
+            store = home.store
+        else:
+            os.makedirs(path, exist_ok=True)
+            store = Store(file) if found else Store.create(file)
+        if is_kept and (found, history) == home[:2]:
+            self._go_on(store, path, history)
+            return
+        line = [commit for commit, _ in self._line]
+        head = store.heads().get(history)
+        # A save that was interrupted can have left the graph without its ticks.
+        if store.saved(history) or head is not None and head not in line:
+            raise FileExistsError(f"there is a history {history} in {path} already")
+        self._publish(store, path, history, head)
+        if is_kept:
+            with self.session.copy() as copy:
+                self._keep(copy, store, path, history)
+            return
+        # Noted first. If this is interrupted, the session says whether it was saved.
+        self._home = Home(identity(file), history, store)
+        self._keep(self.session, store, path, history)
 
-    def _check(self, path, history, head, ticks, replace):
-        """Refuse to write over what this graph does not come from. An earlier save
-        may have been interrupted, so the graph there can be newer than its ticks."""
-        if head is not None and all(head != commit for commit, _ in self._line):
+    def _go_on(self, store, path, history):
+        head = store.heads().get(history)
+        if all(head != commit for commit, _ in self._line):
             raise HistoryChanged(f"the graph of {history} in {path} was changed by somebody "
                                  "else, and this one does not come from it. Save under "
                                  "another name")
-        if replace or ticks is None:
-            return
-        # What the session says, since a note made here after a save could be missing.
-        known = self.session.last_saved(os.path.join(path, RESULTS), history)
-        known = known or self._homes.get((path, history))
-        if known is None:
-            raise FileExistsError(f"there is a history {history} in {path} already")
-        if ticks != known:
-            raise HistoryChanged(f"somebody else saved {history} in {path}. Save under another "
-                                 "name, open it again, or replace what they saved")
+        # The engine looks again when it writes. This is so that no edit is published
+        # to what somebody else has saved.
+        if store.saved(history) != self.session.last_saved:
+            raise self._changed(path, history)
+        # The graph first: a session without its commit cannot be saved.
+        self._publish(store, path, history, head)
+        self._keep(self.session, store, path, history)
 
-    def _publish(self, repository, path, history, head):
+    def _keep(self, session, store, path, history):
+        try:
+            session.save(history, store=store)
+        except Stale:
+            raise self._changed(path, history) from None
+
+    @staticmethod
+    def _changed(path, history):
+        return HistoryChanged(f"somebody else saved {history} in {path}. Save under another "
+                              "name, or open it again")
+
+    def _publish(self, store, path, history, head):
         line = [commit for commit, _ in self._line]
-        start = self._branch(repository, history, line) if head is None else line.index(head) + 1
+        start = self._branch(store, history, line) if head is None else line.index(head) + 1
         if start == 0 and self._line[0][1] is None:
             self._refuse_place(path)
         for at in range(start, len(line)):
             commit, edits = self._line[at]
             parents = line[at - 1:at] if at else []
-            if repository.commit(edits, parents, history) != commit:
+            try:
+                made = store.commit(edits, parents, history)
+            except Stale:
+                raise self._changed(path, history) from None
+            if made != commit:
                 raise RuntimeError("the same edits gave another commit")
 
     @staticmethod
@@ -114,11 +158,11 @@ class Files:
                               "as a whole and save into the copy") from None
 
     @staticmethod
-    def _branch(repository, history, line):
+    def _branch(store, history, line):
         """Start at the newest commit that is there. Returns how many are."""
         for at in range(len(line) - 1, -1, -1):
             try:
-                repository.start_branch(history, line[at])
+                store.start_branch(history, line[at])
                 return at + 1
             except Missing:
                 continue
@@ -127,48 +171,51 @@ class Files:
     @classmethod
     def open(cls, path, history="main", **limits):
         """Go on with a saved history, in any process. Nothing is computed by
-        opening. Results come from the file when they are needed."""
+        opening."""
         path = os.path.realpath(path)
-        store = Store(os.path.join(path, GRAPH))
-        heads = store.heads()
-        if history not in heads:
-            known = ", ".join(sorted(heads)) or "none"
-            raise LookupError(f"no history is called {history}. In {path} there are: {known}")
+        file = os.path.join(path, GRAPH)
+        found, store = identity(file), Store(file)
+        # The ticks first. If somebody saves meanwhile, the graph is at least as new.
         graph = cls(**limits)
-        graph.store = store
-        file = os.path.join(path, RESULTS)
-        # Before the ticks are read: if somebody saves meanwhile, a save of this
-        # graph is refused, although it could have been allowed.
-        saved = Session.saved(file, history)
-        graph._resume(file, history)
-        if graph.session.commit != heads[history]:
+        heads = {}
+        if store.saved(history):
+            graph.store = store
+            graph._open(Session.resume(store, history, OPERATIONS, **graph._limits))
+            graph._has_doubt = True
+            heads = store.heads()
+        if history not in heads:
+            known = ", ".join(graph._kept(store)) or "none"
+            raise LookupError(f"no history is called {history}. In {path} there are: {known}")
+        head = heads[history]
+        if graph.session.commit != head:
             # The graph was saved and its results were not, as after a crash.
-            graph._took(graph.session.revise(heads[history]))
-        graph._read(heads[history])
-        graph._line = [(heads[history], None)]
-        graph._homes = {(path, history): saved}
+            graph._took(graph.session.revise(head))
+        graph._read(head)
+        graph._line = [(head, None)]
+        graph._home = Home(found, history, store)
         return graph
+
+    @staticmethod
+    def _kept(store):
+        return sorted(name for name in store.heads() if store.saved(name))
 
     @staticmethod
     def histories(path):
         """The names of the histories in a directory."""
         with Store(os.path.join(path, GRAPH)) as store:
-            return sorted(store.heads())
+            return Files._kept(store)
 
     @in_turn
     def fork(self):
         """Another graph with the same history. From here on neither sees what
-        happens to the other. This writes to a temporary directory, from which the
-        new one reads old results."""
+        happens to the other. It has every result that this one holds, and nothing
+        runs for it."""
         self._ready()
         other = type(self)(**self._limits)
         other.store = self.store
-        kept = tempfile.mkdtemp(prefix="knotrail-")
-        weakref.finalize(other, shutil.rmtree, kept, ignore_errors=True)
-        file = os.path.join(kept, RESULTS)
-        self.session.save(file, "fork")
         other._bounds = self._bounds
-        other._resume(file, "fork")
+        other._open(self.session.copy())
+        other._has_doubt = True
         other._read(self._tip)
         other._line = list(self._line)
         # A number that either gives to something new must not mean an old one.
@@ -192,10 +239,6 @@ class Files:
         if not then == node.graph._part(node.id) == self._part(node.id):
             raise ValueError(f"{node!r} was changed or removed since the fork")
         return self._expression(node.id)
-
-    def _resume(self, file, history):
-        self._open(Session.resume(self.store, file, history, OPERATIONS, **self._limits))
-        self._has_doubt = True
 
     def _read(self, commit):
         """Take the graph from a commit."""

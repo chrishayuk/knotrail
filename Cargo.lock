@@ -145,7 +145,7 @@ dependencies = [
 
 [[package]]
 name = "knotrail"
-version = "0.8.0"
+version = "0.11.0"
 dependencies = [
  "libc",
  "memmap2",
@@ -155,16 +155,15 @@ dependencies = [
 
 [[package]]
 name = "knotrail-c"
-version = "0.8.0"
+version = "0.11.0"
 dependencies = [
  "knotrail",
- "rusqlite",
  "serde_json",
 ]
 
 [[package]]
 name = "knotrail-cli"
-version = "0.8.0"
+version = "0.11.0"
 dependencies = [
  "knotrail",
  "rusqlite",
@@ -173,17 +172,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "knotrail-convert"
-version = "0.0.0"
-dependencies = [
- "knotrail",
- "knotrail-cli",
- "serde_json",
-]
-
-[[package]]
 name = "knotrail-import"
-version = "0.8.0"
+version = "0.11.0"
 dependencies = [
  "knotrail",
 ]
@@ -200,14 +190,14 @@ dependencies = [
 
 [[package]]
 name = "knotrail-qualify"
-version = "0.8.0"
+version = "0.11.0"
 dependencies = [
  "knotrail",
 ]
 
 [[package]]
 name = "knotrail-vindex3"
-version = "0.8.0"
+version = "0.11.0"
 dependencies = [
  "knotrail",
  "knotrail-import",

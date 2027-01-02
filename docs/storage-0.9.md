@@ -2,7 +2,7 @@
 
 [Specification of today](specification.md) · [Bytes of ordered2](ordered2-format.md) · [Causes](causes.md) · [Acceptance register](acceptance.md)
 
-**Nothing of this is built.** It is written to be reviewed first. v0.8.0 stays the reference for what came before. Where this page and the code disagree, the code of today is right about today.
+**This is the proposal, written before the code.** v0.9.0 was built from it, some parts otherwise and some not at all. The [bytes of a repository](ordered2-format.md) and [of a saved session](session-format.md) and the [guide to computation](compute.md) say what there is. Where they and this page disagree, they are right.
 
 ## What it is for
 
@@ -34,11 +34,11 @@ Each has its own version. A change of one leaves the others alone.
 
 ### Cause 2
 
-One field comes before all others: tag 13, whose content is the text `knotrail.cause.2`. The [rules](causes.md) are otherwise the same. This changes every cause once, so results saved by v0.8 are not found again. They are a cache, and run again. A session also stores the version of its causes. If that is another one, opening says so instead of finding nothing silently.
+One field comes before all others: tag 13, whose content is the text `knotrail.cause.2`. The [rules](causes.md) are otherwise the same. This changes every cause once, so results saved by v0.8 are not found again. They are a cache, and run again. A session also stores the version of its causes. If that is another one, opening uses no saved row, and everything runs again. The row of the session says which version it was.
 
 ## One file for graph and session
 
-A repository is one SQLite database with its packs beside it. Saved sessions live in the same database. A separate archive file is no longer written.
+A repository is one SQLite database with its packs beside it. Saved sessions live in the same database, and nowhere else.
 
 **One transaction moves a branch head and saves the session that rests on it.** So a head ahead of its session can no longer come from a process that stopped between two files. Either can still be saved alone. Then the session row names the commit it follows, and opening reports when the branch has moved on.
 
@@ -48,10 +48,11 @@ A repository is one SQLite database with its packs beside it. Saved sessions liv
 
 | Column | Content |
 |---|---|
-| `format` | 1 |
+| `format` | 2. Format 1 was only in development versions |
 | `lineage` | 32 random bytes, made when the repository is created. A backup keeps it |
 | `copy` | 32 random bytes, made for each file. A backup gets its own |
 | `state` | 0 while it is being made, 1 when it is complete. Set last |
+| `digest` | Covers all of this, the features, the packs and `knotrail_sum`, which says what the tables that name things have to hold. See [the seal](ordered2-format.md#the-seal) |
 
 SQLite's `application_id` is set too, so that another program's database is told apart before any table is read. A database with state 0 opens as **unfinished**. It is never presented as an empty or a shorter repository.
 
@@ -162,6 +163,14 @@ The number of a result is never given out twice.
 
 **One loss still shows an old answer:** a page of the file that kept an older content, because the drive reported a write that it did not make. A row can then be back as it was while it was open, whole and with a right digest. A read cannot notice that. The audit can, in one pass over the table and without running anything, because count and combined digest no longer fit.
 
+### A missing result never changes an answer
+
+**A missing result may raise the cost of a run. It never changes an answer.** This is a permanent condition for v0.9. Values, learned graphs, uses, causes, provenances and later predictions are those of a session that never stopped, if both have enough budget.
+
+It has to hold without a limit in bytes, with exactly the room that is needed, with less, with room for one result, with none, if results are left out at random, if the session is opened again after every tick, and if results are dropped, saved and opened again and again. Histories have uses with delays, learning that changes the graph, corrections and replacements of results. A wrong value must not get into a later save either. The tests are in `tests/sessions_missing.rs`. **The condition counts as not met until they pass and somebody else has reviewed them.** Replacing a computation and going on from a checkpoint are to be added to the same histories.
+
+A row alone cannot say it. If the result of an occurrence that reads an earlier tick is lost, the one above it still holds at the last tick and is wrong at the next. So the counts of a session also say whether a result that held has no row, and [the first tick after opening](session-format.md#results-and-where-they-hold) depends on that.
+
 ### Made again from the log
 
 **With every derived table deleted, the log, the graphs and the consumer's code give the same session:** the same statuses, values, causes and provenances, and for an evolution the same commit at each tick. This is a condition with a test: delete the tables, open, settle, and compare with the session that was never cut.
@@ -204,6 +213,8 @@ Going on after a restart never replays the log, because the derived tables are s
 - Its **reach**: for how many ticks back, and for which occurrences, it holds results. That is at least everything that a use with a delay can read **in the commit for the next tick**, which can differ from the one the last tick ran on. The consumer can ask for more.
 - Each of those results with status, value, cause and provenance. What is pending is stored as pending, with what it waits for. What is in doubt is settled first.
 - The digest of the checkpoint before it, if there is one. Results that are the same as there are not written again, because a reach can be most of a graph.
+
+**What is built differs in three points,** and [its bytes](session-format.md#a-checkpoint) are right about today. Every result is written again. The reach is not written down and cannot be made larger. The base of an evolution is the commit of tick 0 and has no field.
 
 **Whatever changes later computation or learning must be in the graph, in the log or in a result.** That is the consumer's part of the contract, since the engine cannot see what is kept elsewhere. It includes learned relationships and weights, new operations, the conditions under which something applies, statistics that steer later decisions, work that is pending, and the state of a random generator. A cache whose loss changes only the time may stay outside.
 
@@ -250,7 +261,7 @@ Making a checkpoint settles only what it needs of what is in doubt, and takes th
 - It reads only what never changes: log entries up to a number, commits by their pins, and the checkpoint by its digest. What the session does meanwhile is not seen.
 - It ends in a receipt that names the digest of the checkpoint, the digest of the log up to there, the contract, the range it covered and the verdict. It says nothing about any later state.
 - A session has one writer, so the verifier does not write into the log. The session admits the receipt: it compares these digests with its own at once and adds an entry. **The checkpoint has authority once that entry is saved,** so a cut needs a saved one. The same receipt a second time changes nothing. If the process ends before the save, the receipt is offered again.
-- A verifier sees a checkpoint only after it was saved. A receipt for one that no log has is refused as unknown.
+- A verifier sees a checkpoint only after it was saved. A receipt for one that no log has is refused as unknown. A receipt that started from a checkpoint which does not count any more is refused too, whatever it found, and the checkpoint has to be verified again from one that counts or from the beginning.
 - The receipt is compared with the contract of the checkpoint, not with that of the session now.
 - **Void is a fact of its own, and final.** A correction of an earlier tick comes after the checkpoint in the log, so the digest up to the checkpoint stays the same and cannot show it. Which checkpoints it makes void follows from its tick by the rule below, so the entry need not name them. They stay void when the correction is taken back, and a receipt for them is refused as void.
 - **What makes a checkpoint void:** every accepted entry that touches a tick up to and including its own. That is a late observation, a replacement, a withdrawal, a reinstatement, a revise whose first tick is not after it, and every rebase. It does not matter whether the occurrence is in the reach or whether the value is the same, since the evidence is no longer what was verified. An entry that names another contract does not.
@@ -288,7 +299,7 @@ Opening with another contract than the saved one is refused, and names both. The
 
 Other numerical rules are another contract and refused in the same way. A new codec has to read what the old one wrote, and then says so by keeping its version. If it cannot, translating the values makes a new session, whose first entry names the digest of the old log.
 
-One version covers all operations. An operation that needs its own already has one: [`method`](causes.md) is part of its cause. So a change to one kind can leave the others alone, and the cause needs no further field for it.
+One version covers all operations. An operation that needs its own already has one: its [method](causes.md) is part of its cause, and the row of the session names all methods together. So a change to one kind can leave the others alone, and the cause needs no further field for it.
 
 ## What replacing a computation needs
 
@@ -300,7 +311,7 @@ v0.10 lets a consumer replace part of a graph by another computation, either bec
 - **A private alternative is a fork.** Its first entry names the parent session, the entry it starts from and the digest there. It shares everything before without copying, finds results by their cause, and has its commits on no branch. It is marked as a trial, so it never looks like history. Dropping it is one call, after which only a receipt can remain.
 - **What a receipt rests on.** It names lineage, the commits before and after, the region, the three parts of the contract, and the range of entries it saw, by numbers and digest and not as a copy. A later receipt can name one that it continues. Receipts are evidence and are never dropped as derived.
 - **What a receipt keeps.** Commits that only a receipt or a kept check names are roots for compaction. A cut that takes away what a receipt rests on says so in its entry, and the receipt can then no longer be requalified on that evidence, visibly and for good.
-- **A new kind of operation is not another contract.** If it names its own `method`, the version of all others stays, and nothing has to be computed again.
+- **A new kind of operation is not another contract.** If it names its own method, the version of all others stays, and nothing has to be computed again.
 - **A replacement with a past of its own.** At ticks before the first one it runs on, it was not in the graph. A read of that is "before the start", as for every occurrence that was added later. A trial has to begin at the same tick, as a fork does. One that ran over the whole history from the start has seen another computation than the one that is published.
 - **Going back** is one more revise with its own reason. The computation that was replaced, and its receipt, stay in the history.
 
@@ -353,6 +364,8 @@ Costs that remain:
 | Another program's file, an unknown format or feature, an unfinished repository | Opening |
 | A missing pack, or one of another length | Opening |
 | A pack of the same length with other content | The first read of each object. Comparing its directory at opening would read 48 bytes for every object |
+| A changed or lost name of a branch, a note or a session, also an older row that was whole | The first question for any of that list, `check_heads`, a backup, and a compaction for branches and sessions |
+| Damage in what the repository says about itself, its features or its packs | Opening |
 | An empty database, new or found, beside packs whose names begin with its own | Opening and creating. It is refused as lost, unless the caller says that it is meant |
 | A session of another lineage, contract or cause version | Opening |
 | The end of the log missing | Opening, by count and digest |
@@ -380,11 +393,9 @@ This is a type in the API and no change of bytes. The reserved feature `referenc
 |---|---|
 | ordered1 snapshot or journal | A repository, one commit for each revision. Slots and IDs stay |
 | v0.8 repository | The same commits with the same pins. Packs are copied, not rewritten |
-| v0.8 archive | The log. Values are taken over as bytes, so the consumer's codec is not needed. Results are left out and run again |
+| v0.4 to v0.8 file of saved sessions | Nothing. The engine refuses it by name and leaves it as it is, and v0.8 still reads it |
 
-It writes a new file, never changes the old one, and compares both before it marks the new one complete. The engine itself refuses older files and names the converter.
-
-A v0.8 archive holds the replacements that count, not the order in which they came. So the log it becomes gives today's answers, and not what was believed at the time.
+It writes a new file, never changes the old one, and compares both before it marks the new one complete. The engine itself refuses older files, and names the converter for those that it takes.
 
 ### How ordered1 leaves
 

@@ -1,5 +1,5 @@
 //! Who is found under a topic, and who depends on that, at each tick.
-use super::{Operations, Topic};
+use super::{past::Past, Operations, Topic};
 use crate::{
     ordered2::{Occurrence, Outgoing},
     Id,
@@ -52,7 +52,7 @@ impl Block {
 }
 /// Pairs of occurrences and topics, found from either side. Finding who has a
 /// topic at a tick costs what is found, however many had it at another one.
-#[derive(Default)]
+#[derive(Default, Clone)]
 struct Index {
     /// By occurrence and first tick. Spans do not overlap, and none is empty.
     spans: BTreeMap<(Id, u64), (u64, Set)>,
@@ -213,8 +213,10 @@ pub(super) struct Before {
     watches: Option<Vec<Span>>,
 }
 /// Agrees at every tick with the commit that the tick runs on.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Topics {
+    /// The first tick that this knows.
+    since: u64,
     found: Index,
     watchers: Index,
 }
@@ -240,21 +242,27 @@ impl Topics {
             self.watchers.restore(id, &ticks, watches);
         }
     }
-    /// The topics under which an occurrence is found.
-    pub fn of(&self, id: Id, tick: u64) -> impl Iterator<Item = Topic> + '_ {
-        self.found.of(id, tick)
+    /// Nobody has told this of any tick before.
+    pub fn known_since(&mut self, tick: u64) {
+        self.since = tick;
     }
-    pub fn watched_by(&self, id: Id, tick: u64) -> impl Iterator<Item = Topic> + '_ {
-        self.watchers.of(id, tick)
+    /// The topics under which an occurrence is found.
+    pub fn of(&self, id: Id, tick: u64) -> Past<impl Iterator<Item = Topic> + '_> {
+        Past::at(tick, self.since, || self.found.of(id, tick))
+    }
+    pub fn watched_by(&self, id: Id, tick: u64) -> Past<impl Iterator<Item = Topic> + '_> {
+        Past::at(tick, self.since, || self.watchers.of(id, tick))
     }
     /// Everyone found under a topic, each once, in no particular order.
-    pub fn under(&self, topic: Topic, tick: u64) -> impl Iterator<Item = Id> + '_ {
-        self.found.under(topic, tick)
+    pub fn under(&self, topic: Topic, tick: u64) -> Past<impl Iterator<Item = Id> + '_> {
+        Past::at(tick, self.since, || self.found.under(topic, tick))
     }
     /// Everyone who depends on what is under any of these.
-    pub fn watchers(&self, topics: &BTreeSet<Topic>, tick: u64) -> BTreeSet<Id> {
+    pub fn watchers(&self, topics: &BTreeSet<Topic>, tick: u64) -> Past<BTreeSet<Id>> {
         let watchers = |topic: &Topic| self.watchers.under(*topic, tick);
-        topics.iter().flat_map(watchers).collect()
+        Past::at(tick, self.since, || {
+            topics.iter().flat_map(watchers).collect()
+        })
     }
 }
 /// The topics where something else is found now. An occurrence shows what it
@@ -273,6 +281,32 @@ pub(super) fn moved(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Nobody told it of the ticks before, which is not that nothing was declared there.
+    #[test]
+    fn a_tick_that_nobody_went_over_has_no_empty_answer() {
+        const SINCE: u64 = 5;
+        let topic = Topic::new("test", &[1]);
+        let declared = Declared {
+            topics: BTreeSet::from([topic]),
+            watches: BTreeSet::from([topic]),
+            ..Declared::default()
+        };
+        let mut topics = Topics::default();
+        topics.known_since(SINCE);
+        topics.set(3, &(0..FOREVER), &declared);
+        fn told<T>(past: Past<T>) -> bool {
+            matches!(past, Past::Looked(_))
+        }
+        for tick in 0..2 * SINCE {
+            let is_known = tick >= SINCE;
+            assert_eq!(told(topics.of(3, tick)), is_known);
+            assert_eq!(told(topics.of(4, tick)), is_known);
+            assert_eq!(told(topics.watched_by(3, tick)), is_known);
+            assert_eq!(told(topics.under(topic, tick)), is_known);
+            assert_eq!(told(topics.watchers(&declared.topics, tick)), is_known);
+        }
+    }
 
     #[test]
     fn an_index_matches_a_plain_set_and_can_be_put_back() {

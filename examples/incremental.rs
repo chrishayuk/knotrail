@@ -7,7 +7,7 @@ mod support;
 
 use knotrail::{
     compute::{
-        Archive, Call, Codec, Dependence, Evaluation, Input, Operations, Options, Session, Trace,
+        Call, Codec, Dependence, Evaluation, Input, Operations, Options, Session, Sessions, Trace,
     },
     ordered2::{
         commit, Body, Durability, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Repository, Verify,
@@ -195,43 +195,42 @@ fn show(step: &str, graph: &Graph<'_>, session: &Session<Grid>, trace: &Trace) -
     );
     Ok(())
 }
-/// Write a supply-direction view for the CLI and Workbench. The session and
-/// delayed self-reads stay in ordered2. Node values are tenths of a unit.
+/// Write a supply-direction view for the CLI and Workbench, as a repository of
+/// its own that names the commit it was made from. The session and delayed
+/// self-reads stay where they are. Node values are tenths of a unit.
 fn project(graph: &Graph<'_>, session: &Session<Grid>, path: &Path) -> Outcome<()> {
-    use knotrail::snapshot::{encode, Edge, Node};
-    use std::io::Write;
+    use knotrail::ordered2::{load, Declared, Store, Value};
     let labels = ["North", "South", "Reserve", "East", "West", "Town"];
     let mut wires = vec![Vec::new(); labels.len()];
     for owner in NORTH..=TOWN {
-        for e in graph.row(owner)?.uses() {
+        let row = graph.row(owner)?;
+        for e in row.uses() {
             if e.record.label != KEEPS {
-                wires[e.target as usize - 1].push(Edge {
-                    target: owner,
-                    port: e.port,
-                    weight: e.weight,
-                    role: e.record.label,
-                    origin: e.id,
-                });
+                wires[e.target as usize - 1].push((owner, *e));
             }
         }
     }
-    let rows: Vec<_> = (NORTH..=TOWN)
-        .zip(&wires)
-        .map(|(id, edges)| {
-            let value = (*session.value(0, id).unwrap() * 10.).round() as i64;
-            (
-                Node {
-                    id,
-                    label: labels[id as usize - 1],
-                    origin: id,
-                    value,
-                },
-                edges.as_slice(),
-            )
-        })
-        .collect();
-    let bytes = encode(&rows, [0; 32], 1 << 20)?;
-    fs::File::create_new(path)?.write_all(&bytes)?;
+    // A supplier owns the line here, so every line gets an ID of its own.
+    let mut lines = 0;
+    let mut rows: Vec<Declared> = vec![];
+    for (id, wires) in (NORTH..=TOWN).zip(&wires) {
+        let value = (*session.value(0, id).unwrap() * 10.).round() as i64;
+        let body = Body::new(labels[id as usize - 1], id, &[("value", Value::Int(value))])?;
+        let mut uses = vec![];
+        for (target, e) in wires {
+            lines += 1;
+            uses.push(EdgeDecl {
+                id: lines,
+                target: *target,
+                port: e.port,
+                weight: e.weight,
+                body: Body::new(e.record.label, e.id, &[])?,
+            });
+        }
+        rows.push((id, body, uses));
+    }
+    let view = load(&Store::new(), graph.commit(), rows.into_iter().map(Ok))?;
+    Repository::create(path, Durability::Device)?.publish(MAIN, &view, &[])?;
     Ok(())
 }
 fn run(dir: &Path) -> Outcome<()> {
@@ -268,9 +267,9 @@ fn run(dir: &Path) -> Outcome<()> {
     assert!(!trace.costs().any(|(_, node, _)| node == WEST));
     let expected = session.value(1, TOWN).copied().unwrap();
 
-    let archive = Archive::open(&dir.join("results"), Bits, 1 << 20)?;
-    archive.save(SESSION, &session)?;
-    drop((session, archive, repo));
+    let sessions = Sessions::of(&mut repo, Bits, 1 << 20)?;
+    sessions.save(&mut repo, SESSION, &mut session)?;
+    drop((session, sessions, repo));
     let status = process::Command::new(env::current_exe()?)
         .arg("--resume")
         .arg(dir)
@@ -311,12 +310,12 @@ fn run(dir: &Path) -> Outcome<()> {
     Ok(())
 }
 fn resume(dir: &Path, expected: u64) -> Outcome<()> {
-    let repo = Repository::open(&dir.join("graph"), Durability::Device)?;
+    let mut repo = Repository::open(&dir.join("graph"), Durability::Device)?;
     let store = repo.load(Verify::Now)?;
     let new = Graph::open(&store, repo.head("upgrade")?.ok_or("missing upgrade")?)?;
-    let archive = Arc::new(Archive::open(&dir.join("results"), Bits, 1 << 20)?);
-    let mut session = archive
-        .resume(SESSION, Grid, &store, LIMITS)?
+    let sessions = Arc::new(Sessions::of(&mut repo, Bits, 1 << 20)?);
+    let mut session = sessions
+        .open(&repo, SESSION, Grid, &store, LIMITS)?
         .ok_or("nothing was saved")?;
     let trace = session.demand(&new, 1, [TOWN])?;
     show("resume", &new, &session, &trace)?;

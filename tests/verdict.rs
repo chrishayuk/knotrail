@@ -552,6 +552,27 @@ fn receipts_of_the_second_format_are_read_and_written_the_same() {
         assert!(kept.before.len() < receipt.before.len());
     }
 }
+/// These were written before the results of a graph were kept between calls.
+#[test]
+fn receipts_that_were_written_before_are_reproduced() {
+    let (_, root) = stored();
+    let mut store = Store::new();
+    let first = commit(&store, &[], &sheet()).unwrap();
+    assert_eq!(first.admit(&mut store).unwrap(), root);
+    for (bytes, needed) in [
+        (&include_bytes!("data/receipt-4-accepted.bin")[..], 2),
+        (include_bytes!("data/receipt-4-rejected.bin"), 2),
+        (include_bytes!("data/receipt-4-insufficient.bin"), 3),
+    ] {
+        let receipt = Receipt::decode(bytes).unwrap();
+        assert_eq!(receipt.causes, CAUSE_VERSION);
+        assert_eq!(receipt.encode().unwrap(), bytes);
+        let contract = panel(FULL, needed);
+        let again = requalify(&mut store, &receipt, &contract).unwrap();
+        assert_eq!(again.is_reproduced, Some(true));
+        assert_eq!(again.trial.receipt.verdict, receipt.verdict);
+    }
+}
 /// The bytes with the digest that belongs to them.
 fn sealed(content: &[u8]) -> Vec<u8> {
     [content, &pin(content)].concat()

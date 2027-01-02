@@ -1,4 +1,4 @@
-#![cfg(all(feature = "ordered2", feature = "sqlite", feature = "snapshot"))]
+#![cfg(all(feature = "ordered2", feature = "sqlite"))]
 //! Reading a repository leaves no trace, whoever else has it open, and shows
 //! what was published.
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
@@ -11,13 +11,7 @@ mod calls;
 mod disk;
 mod stored;
 
-use knotrail::{
-    journal::{self, Journal},
-    ordered2::*,
-    pin,
-    snapshot::{encode, Node},
-    Error, Pin,
-};
+use knotrail::{ordered2::*, Error};
 use rusqlite::{ffi, Connection};
 use std::{
     collections::BTreeMap,
@@ -30,6 +24,15 @@ use stored::*;
 /// A refusal comes long before SQLite would give up, which takes 21 seconds.
 const AT_ONCE: Duration = Duration::from_secs(5);
 const LOG_HEADER: usize = 32;
+/// A database of another program, with something in it.
+const OTHER: &str = "CREATE TABLE other_program(name TEXT PRIMARY KEY, data BLOB NOT NULL) STRICT;
+    INSERT INTO other_program VALUES('first',zeroblob(64));";
+/// More than SQLite keeps in memory with the smallest cache, so that it writes
+/// into the file before the transaction ends.
+const MUCH: &str = "PRAGMA cache_size=1;
+    BEGIN IMMEDIATE;
+    CREATE TABLE filler(data BLOB) STRICT;
+    INSERT INTO filler VALUES(zeroblob(500000));";
 
 type Content = BTreeMap<PathBuf, Vec<u8>>;
 
@@ -98,13 +101,13 @@ fn nothing_else_is_opened_and_nothing_is_created() {
     let missing = look(&dir.file()).unwrap_err();
     assert!(missing.to_string().contains(dir.file().to_str().unwrap()));
     assert!(is_missing(&missing));
-    assert!(Journal::read_only(&dir.file(), LIMIT).is_err());
     assert!(content(&dir.0).is_empty());
-    drop(Journal::open(&dir.file(), LIMIT).unwrap());
-    assert!(is_a(
-        &look_at(&dir.0).unwrap_err(),
-        io::ErrorKind::Unsupported
-    ));
+    let other = Connection::open(dir.file()).unwrap();
+    other.execute_batch(OTHER).unwrap();
+    drop(other);
+    let refused = look_at(&dir.0).unwrap_err();
+    assert!(is_a(&refused, io::ErrorKind::Unsupported), "{refused}");
+    assert!(refused.to_string().contains(dir.file().to_str().unwrap()));
 }
 /// Without packs, which are looked for beside the name that was given.
 #[test]
@@ -206,7 +209,8 @@ fn look_beside_a_branch(file: &Path, after: impl Fn()) -> (Heads, usize) {
             after();
         }
         assert_eq!((log_len(file), fs::metadata(file)?.len()), (None, before));
-        Ok(heads(repository))
+        // What was read before and after need not fit together.
+        Ok(repository.branches()?.into_iter().collect())
     });
     (found.unwrap(), runs)
 }
@@ -470,66 +474,38 @@ mod killed {
     }
 }
 
-fn snapshot(parent: Pin) -> Vec<u8> {
-    let node = Node {
-        id: 1,
-        label: "Device",
-        value: 5,
-        origin: 1,
-    };
-    encode(&[(node, &[])], parent, LIMIT).unwrap()
-}
+/// A repository without a log, as a release before 0.8 could leave it, in which
+/// a writer was stopped in the middle of a transaction. What it had written
+/// into the file can only be undone by somebody who may write. Unlike the
+/// processes that are killed above, this runs on every platform.
 #[test]
-fn a_kept_journal_sees_what_others_publish() {
-    for mode in ["DELETE", "WAL"] {
-        let dir = Scratch::new("look-journal");
-        drop(Journal::open(&dir.file(), LIMIT).unwrap());
-        // A release before 0.8 could give a journal a write-ahead log.
-        let database = Connection::open(dir.file()).unwrap();
-        let set = format!("PRAGMA journal_mode={mode}");
-        database.query_row(&set, [], |_| Ok(())).unwrap();
-        drop(database);
-        let before = content(&dir.0);
-        let mut reader = Journal::read_only(&dir.file(), LIMIT).unwrap();
-        assert_eq!(reader.head().unwrap(), Pin::default());
-        assert!(content(&dir.0) == before);
-        let first = snapshot(Pin::default());
-        let refused = reader.publish(Pin::default(), &first);
-        assert!(matches!(
-            refused,
-            Err(journal::Failure::Graph(Error::Unsupported))
-        ));
-        assert!(content(&dir.0) == before);
-
-        let mut writer = Journal::open(&dir.file(), LIMIT).unwrap();
-        let first = writer.publish(Pin::default(), &first).unwrap();
-        assert_eq!(reader.head().unwrap(), first, "{mode}");
-        drop(writer);
-        assert_eq!(reader.head().unwrap(), first, "{mode}");
-        assert_eq!(reader.audit(first, 1).unwrap(), 1);
-        assert_eq!(pin(&reader.read(first).unwrap()), first);
-    }
-}
-#[test]
-fn a_journal_left_by_a_stopped_process_is_named() {
+fn a_rollback_journal_left_by_a_stopped_process_is_named() {
+    let sample = Sample::new();
     let live = Scratch::new("look-undo");
-    let mut writer = Journal::open(&live.file(), LIMIT).unwrap();
-    let first = snapshot(Pin::default());
-    let first = writer.publish(Pin::default(), &first).unwrap();
+    drop(sample.publish(&live.file()));
     let database = Connection::open(live.file()).unwrap();
-    // Too much to keep in memory, so the file is changed before the end.
-    database
-        .execute_batch(
-            "PRAGMA cache_size=1; BEGIN IMMEDIATE; UPDATE qgraph_v1 SET data=zeroblob(500000);",
-        )
-        .unwrap();
+    let set = "PRAGMA journal_mode=DELETE";
+    let mode: String = database.query_row(set, [], |row| row.get(0)).unwrap();
+    assert_eq!(mode, "delete");
+    assert_eq!(look_at(&live.0).unwrap(), sample.before());
+    database.execute_batch(MUCH).unwrap();
     let left = live.copy("look-undone");
-    let before = content(&left.0);
-    let reader = Journal::read_only(&left.file(), LIMIT).unwrap();
-    let refused = reader.head().unwrap_err().to_string();
-    assert!(refused.contains("a process was stopped here"), "{refused}");
-    assert!(refused.contains("Journal::open"), "{refused}");
-    assert!(content(&left.0) == before);
-    drop(Journal::open(&left.file(), LIMIT).unwrap());
-    assert_eq!(reader.head().unwrap(), first);
+    assert!(beside(&left.file(), "-journal").exists());
+    assert_ne!(
+        fs::read(left.file()).unwrap().len(),
+        fs::read(beside(&left.file(), "-journal")).unwrap().len()
+    );
+    let refused = look_at(&left.0).unwrap_err();
+    assert!(is_a(&refused, io::ErrorKind::Interrupted), "{refused}");
+    let said = refused.to_string();
+    assert!(said.contains("a process was stopped here"), "{said}");
+    assert!(said.contains("Repository::open"), "{said}");
+    assert!(said.contains(left.file().to_str().unwrap()), "{said}");
+    // The advice helps, and nothing of the stopped transaction is left.
+    drop(quick(&left.file()).unwrap());
+    assert!(!beside(&left.file(), "-journal").exists());
+    assert_eq!(look_at(&left.0).unwrap(), sample.before());
+    let tables = "SELECT count(*) FROM sqlite_schema WHERE name='filler'";
+    let repaired = Connection::open(left.file()).unwrap();
+    assert_eq!(repaired.query_row(tables, [], |row| row.get(0)), Ok(0));
 }

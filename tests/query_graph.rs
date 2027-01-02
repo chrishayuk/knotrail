@@ -1,18 +1,17 @@
 #![cfg(feature = "query")]
-//! A query on an ordered2 graph gives what the same query gives on the ordered1
-//! snapshot of that graph: the same results in the same order, for the same
-//! number of visits.
+//! A query on a graph gives what a plain search over the same rows gives: the
+//! same results in the same order, for the same number of visits. The plain
+//! search is written here and shares nothing with the one in the library.
 #[path = "random/xorshift.rs"]
 mod random;
 
 use knotrail::{
-    cypher::parse, ordered2::*, snapshot, snapshot::Snapshot, Answer, Error, Filter, Found, Id,
-    Limits, Output, Pin, Projection, Query, Unanswered,
+    cypher::parse, ordered2::*, Answer, Error, Filter, Found, Id, Limits, Output, Pin, Query,
+    Unanswered,
 };
 use random::Random;
 use std::collections::{BTreeMap, BTreeSet};
 
-const ROOM: usize = 1 << 26;
 /// Queries that need more visits than this only have to be refused by both.
 const MOST: usize = 2_000;
 /// Rows with more uses than this are read once in a query.
@@ -59,28 +58,95 @@ type Plain = BTreeMap<Id, (&'static str, Vec<Wire>)>;
 fn body(id: Id, label: &str) -> Body {
     Body::new(label, id, &[("value", Value::Int(-(id as i64)))]).unwrap()
 }
-fn encode(plain: &Plain) -> Vec<u8> {
-    let edge = |wire: &Wire| snapshot::Edge {
-        target: wire.target,
-        port: 0,
-        role: wire.role,
-        weight: 1.0,
-        origin: 1,
-    };
-    let node = |(id, (label, row)): (&Id, &(&'static str, Vec<Wire>))| {
-        let node = snapshot::Node {
-            id: *id,
-            label,
-            value: -(*id as i64),
-            origin: *id,
-        };
-        (node, row.iter().map(edge).collect::<Vec<_>>())
-    };
-    let rows: Vec<_> = plain.iter().map(node).collect();
-    let rows: Vec<_> = rows.iter().map(|(node, row)| (*node, &row[..])).collect();
-    snapshot::encode(&rows, Pin::default(), ROOM).unwrap()
+/// What a plain search finds: the end of every matching path, in the order of
+/// owners and slots, and the starts and uses that it looked at.
+struct Expected {
+    visits: usize,
+    ends: Vec<Id>,
 }
-/// One graph in both formats.
+fn accepts(filter: &Filter, id: Id, label: &str) -> bool {
+    let is_labelled = filter.label.as_deref().is_none_or(|only| only == label);
+    is_labelled && filter.id.is_none_or(|only| only == id)
+}
+/// Depth first over the rows as they are written down, with no index. A use is
+/// taken at most once on a path, and every use that is looked at costs a visit,
+/// whatever its role.
+struct Search<'a> {
+    query: &'a Query,
+    plain: &'a Plain,
+    left: usize,
+    /// Owner and slot of each use on the path.
+    path: Vec<(Id, usize)>,
+    ends: Vec<Id>,
+}
+impl Search<'_> {
+    /// None once the visits are used up.
+    fn debit(&mut self) -> Option<()> {
+        self.left = self.left.checked_sub(1)?;
+        Some(())
+    }
+    fn follow(&mut self, id: Id) -> Option<()> {
+        let plain = self.plain;
+        if self.query.reverse {
+            for (owner, (_, row)) in plain {
+                for (slot, wire) in row.iter().enumerate() {
+                    if wire.target == id {
+                        self.consider(wire, (*owner, slot), *owner)?;
+                    }
+                }
+            }
+        } else {
+            for (slot, wire) in plain[&id].1.iter().enumerate() {
+                self.consider(wire, (id, slot), wire.target)?;
+            }
+        }
+        Some(())
+    }
+    fn consider(&mut self, wire: &Wire, taken: (Id, usize), end: Id) -> Option<()> {
+        self.debit()?;
+        if wire.role != self.query.role.as_str() || self.path.contains(&taken) {
+            return Some(());
+        }
+        self.path.push(taken);
+        let is_long_enough = self.path.len() >= self.query.min as usize;
+        if is_long_enough && accepts(&self.query.to, end, self.plain[&end].0) {
+            self.ends.push(end);
+        }
+        if self.path.len() < self.query.max as usize {
+            self.follow(end)?;
+        }
+        self.path.pop();
+        Some(())
+    }
+}
+/// None if it needs more visits than these.
+fn search(plain: &Plain, query: &Query, most: usize) -> Option<Expected> {
+    let mut search = Search {
+        query,
+        plain,
+        left: most,
+        path: vec![],
+        ends: vec![],
+    };
+    let starts: Vec<Id> = match query.from.id {
+        Some(id) => vec![id],
+        None => plain.keys().copied().collect(),
+    };
+    for id in starts {
+        search.debit()?;
+        let is_start = plain
+            .get(&id)
+            .is_some_and(|(label, _)| accepts(&query.from, id, label));
+        if is_start {
+            search.follow(id)?;
+        }
+    }
+    Some(Expected {
+        visits: most - search.left,
+        ends: search.ends,
+    })
+}
+/// One graph as rows written down and as commits.
 struct Both {
     plain: Plain,
     store: Store<'static>,
@@ -88,17 +154,22 @@ struct Both {
     last_edge: Id,
 }
 impl Both {
-    /// Edge IDs are those that the import gives, in owner and slot order.
+    /// Edge IDs count up in owner and slot order.
     fn import(mut plain: Plain) -> Self {
         let mut last_edge = 0;
         for wire in plain.values_mut().flat_map(|(_, row)| row) {
             last_edge += 1;
             wire.edge = last_edge;
         }
-        let bytes = encode(&plain);
-        let source = Snapshot::identify(&bytes, ROOM).unwrap();
+        let puts = plain
+            .iter()
+            .map(|(id, (label, _))| Edit::PutNode(*id, body(*id, label)));
+        let rows = plain
+            .iter()
+            .map(|(id, (_, row))| Edit::SetRow(*id, row.iter().map(Wire::declare).collect()));
+        let edits: Vec<Edit> = puts.chain(rows).collect();
         let mut store = Store::new();
-        let first = import(&store, source).unwrap();
+        let first = commit(&store, &[], &edits).unwrap();
         let tip = first.admit(&mut store).unwrap();
         Self {
             plain,
@@ -192,23 +263,20 @@ fn random_graph(r: &mut Random, nodes: usize) -> Plain {
         })
         .collect()
 }
-fn is_same(found: &Found<'_>, old: &Projection<'_>) -> bool {
-    match (found, old) {
-        (Found::Ids(new), Projection::Ids(old)) => new == old,
-        (Found::Count(new), Projection::Count(old)) => new == old,
-        (Found::Nodes(new), Projection::Nodes(old)) => {
-            let new = new.iter().map(|node| {
+fn is_same(found: &Found<'_>, ends: &[Id], plain: &Plain) -> bool {
+    match found {
+        Found::Ids(ids) => ids == ends,
+        Found::Count(count) => *count == ends.len(),
+        Found::Nodes(nodes) => {
+            let nodes = nodes.iter().map(|node| {
                 let record = node.record;
-                let value = record.get("value");
-                (node.id, record.label, record.origin, value)
+                (node.id, record.label, record.origin, record.get("value"))
             });
-            let old = old.iter();
-            new.eq(old.map(|node| {
-                let value = Some(Value::Int(node.value));
-                (node.id, node.label, node.origin, value)
+            nodes.eq(ends.iter().map(|id| {
+                let value = Some(Value::Int(-(*id as i64)));
+                (*id, plain[id].0, *id, value)
             }))
         }
-        _ => false,
     }
 }
 /// What was compared, so that a test can tell that it compared something.
@@ -219,8 +287,8 @@ struct Seen {
     refusals: usize,
 }
 impl Seen {
-    fn compare(&mut self, query: &Query, graph: &Graph<'_>, old: Snapshot<'_>) {
-        let Ok(expected) = query.inspect(old, MOST) else {
+    fn compare(&mut self, query: &Query, graph: &Graph<'_>, plain: &Plain) {
+        let Some(expected) = search(plain, query, MOST) else {
             assert_eq!(query.run(graph, visits(MOST)), over_visits(), "{query:?}");
             self.refusals += 1;
             return;
@@ -228,15 +296,16 @@ impl Seen {
         let answer = query.run(graph, visits(expected.visits)).unwrap();
         assert_eq!(answer.commit, graph.commit());
         assert_eq!(answer.visits, expected.visits, "{query:?}");
-        let (nodes, uses) = old.counts();
+        let nodes = plain.len();
+        let uses: usize = plain.values().map(|(_, row)| row.len()).sum();
         if query.reverse {
             assert!(answer.reads <= KEPT * answer.visits + uses, "{query:?}");
         } else {
             let starts = query.from.id.map_or(nodes, |_| 1);
             assert_eq!(answer.reads, answer.visits - starts, "{query:?}");
         }
-        let same = is_same(&answer.found, &expected.result);
-        assert!(same, "{query:?}\n{answer:?}\n{expected:?}");
+        let same = is_same(&answer.found, &expected.ends, plain);
+        assert!(same, "{query:?}\n{answer:?}\n{:?}", expected.ends);
         assert_eq!(query.run(graph, visits(MOST)).as_ref(), Ok(&answer));
         if let Some(short) = expected.visits.checked_sub(1) {
             assert_eq!(query.run(graph, visits(short)), over_visits(), "{query:?}");
@@ -266,9 +335,6 @@ impl Seen {
     /// Every direction and output with these hops and random ends.
     fn ask(&mut self, both: &Both, r: &mut Random, hops: impl Iterator<Item = (u8, u8)>) {
         let graph = both.graph();
-        let bytes = encode(&both.plain);
-        assert!(export(&graph, Pin::default(), ROOM).unwrap() == bytes);
-        let old = Snapshot::identify(&bytes, ROOM).unwrap();
         let ids: Vec<Id> = both.plain.keys().copied().collect();
         let end = |r: &mut Random, ids: &[Id]| Filter {
             label: (r.next(3) == 0).then(|| r.pick(&LABELS).into()),
@@ -295,7 +361,7 @@ impl Seen {
                         max,
                         output,
                     };
-                    self.compare(&query, &graph, old);
+                    self.compare(&query, &graph, &both.plain);
                 }
             }
         }
@@ -305,7 +371,7 @@ fn all_lengths(most: u8) -> impl Iterator<Item = (u8, u8)> {
     (1..=most).flat_map(move |min| (min..=most).map(move |max| (min, max)))
 }
 #[test]
-fn random_graphs_answer_like_their_snapshots() {
+fn random_graphs_answer_like_a_plain_search() {
     let (mut seen, mut against) = (Seen::default(), 0);
     for seed in 1..=150 {
         let r = &mut Random(seed * 7919);
@@ -324,7 +390,7 @@ fn random_graphs_answer_like_their_snapshots() {
 }
 /// Lines, cycles and pairs that few enough paths go through for 16 hops.
 #[test]
-fn every_length_answers_like_the_snapshot() {
+fn every_length_answers_like_a_plain_search() {
     let mut seen = Seen::default();
     for (nodes, twice) in [(1, 1), (1, 2), (3, 1), (2, 2), (20, 1)] {
         let row = |id: Id| {
@@ -348,7 +414,7 @@ fn every_length_answers_like_the_snapshot() {
 /// Rows on both sides of the length from which they are kept, with repeated
 /// targets, and one target with many readers.
 #[test]
-fn wide_rows_answer_like_the_snapshot() {
+fn wide_rows_answer_like_a_plain_search() {
     let mut seen = Seen::default();
     for (seed, width) in (1..).zip([15, 16, 17, 40, 300]) {
         let r = &mut Random(seed);
@@ -579,7 +645,7 @@ fn a_lost_chunk_is_not_taken_for_a_miss() {
         let query = parse(&format!("MATCH {start}-[:FEEDS]->(b) RETURN b")).unwrap();
         assert_eq!(
             query.run(&graph, visits(MOST)),
-            Err(Error::Missing.into()),
+            Err(Error::Incomplete.into()),
             "{start}"
         );
     }

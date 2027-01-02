@@ -2,163 +2,21 @@
 //! A session that stops where values stay the same agrees with one that goes on.
 #[path = "random/congruential.rs"]
 mod random;
+#[path = "early_stop/small.rs"]
+mod small;
 
 use knotrail::{
-    compute::{
-        Budget, Call, Dependence, Evaluation, Operations, Options, Outcome, Refusal, Session,
-        Trace, Wait, Work,
-    },
-    ordered2::{commit, Body, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Store, Value},
-    pin, Id, Pin,
+    compute::{Budget, Evaluation, Options, Outcome, Refusal, Session, Trace, Work},
+    ordered2::{Edit, Graph, Store},
+    Id, Pin,
 };
 use random::Random;
+use small::*;
 use std::{
     collections::BTreeSet,
     sync::atomic::{AtomicU64, Ordering::Relaxed},
 };
 
-const NUMBER: &str = "number";
-const DELAY: &str = "delay";
-const HISTORY: &str = "history";
-const READS: &str = "READS";
-/// Read only if the plain inputs add up to an even number.
-const OFFERS: &str = "OFFERS";
-const GIVEN: &str = "Given";
-const SUM: &str = "Sum";
-/// Refuses some inputs.
-const PICKY: &str = "Picky";
-/// Whoever reads it depends on its history, whatever the use says.
-const LOUD: &str = "Loud";
-const GIVENS: u64 = 3;
-const NODES: u64 = 14;
-const LIMITS: Options = Options {
-    operations: 1 << 20,
-    workers: 1,
-    remembered: 1 << 20,
-    ..Options::DEFAULT
-};
-
-struct Small;
-fn number(node: &Occurrence<'_>) -> u64 {
-    match node.record.get(NUMBER) {
-        Some(Value::Uint(n)) => n,
-        _ => 0,
-    }
-}
-impl Operations for Small {
-    type Value = u64;
-    type Error = Id;
-    fn version(&self) -> Pin {
-        [3; 32]
-    }
-    fn identity(&self, value: &u64) -> Pin {
-        pin(&value.to_le_bytes())
-    }
-    fn delay(&self, edge: &Outgoing<'_>) -> u64 {
-        match edge.record.get(DELAY) {
-            Some(Value::Uint(ticks)) => ticks,
-            _ => 0,
-        }
-    }
-    fn dependence(&self, edge: &Outgoing<'_>, target: &Occurrence<'_>) -> Dependence {
-        match edge.record.get(HISTORY) {
-            _ if target.record.label == LOUD => Dependence::History,
-            Some(Value::Bool(true)) => Dependence::History,
-            _ => Dependence::Value,
-        }
-    }
-    fn is_candidate(&self, edge: &Outgoing<'_>) -> bool {
-        edge.record.label == OFFERS
-    }
-    fn select(&self, call: &Call<'_, u64>) -> Result<Vec<Id>, Id> {
-        let sum: u64 = call.inputs.iter().filter_map(|i| i.value()).sum();
-        let offers = call.inputs.iter().map(|i| i.edge);
-        let offers = offers.filter(|e| self.is_candidate(e) && sum.is_multiple_of(2));
-        Ok(offers.map(|e| e.id).collect())
-    }
-    fn waits(&self, call: &Call<'_, u64>) -> Result<Vec<Wait>, Self::Error> {
-        let is_open = call.node.record.label == GIVEN && call.observed.is_none();
-        Ok(is_open.then_some(Wait::Observation).into_iter().collect())
-    }
-    fn run(&self, call: Call<'_, u64>) -> Result<u64, Id> {
-        let sum: u64 = call.inputs.iter().filter_map(|i| i.value()).sum();
-        match call.node.record.label {
-            GIVEN => Ok(*call.observed.unwrap()),
-            PICKY if sum % 5 == 4 => Err(call.node.id),
-            // Small, so that different inputs often give the same value.
-            _ => Ok((sum + number(&call.node)) % 3),
-        }
-    }
-}
-fn put(id: Id, label: &str, n: u64) -> Edit {
-    let body = Body::new(label, 1, &[(NUMBER, Value::Uint(n))]).unwrap();
-    Edit::PutNode(id, body)
-}
-fn wire(label: &str, id: Id, target: Id, delay: u64, is_history: bool) -> EdgeDecl {
-    let properties = [
-        (DELAY, Value::Uint(delay)),
-        (HISTORY, Value::Bool(is_history)),
-    ];
-    EdgeDecl {
-        id,
-        target,
-        port: 0,
-        weight: 1.0,
-        body: Body::new(label, 1, &properties).unwrap(),
-    }
-}
-fn build(store: &mut Store<'_>, parents: &[Pin], edits: &[Edit]) -> Pin {
-    commit(store, parents, edits).unwrap().admit(store).unwrap()
-}
-impl Random {
-    fn below(&mut self, n: u64) -> u64 {
-        self.draw() % n
-    }
-}
-/// One in so many.
-struct Chances {
-    /// Uses that depend on history.
-    history: u64,
-    /// Offers that an edit may point the wrong way, which can close a cycle.
-    backward: u64,
-}
-/// Where an operation may read from. Ranks change, so edits turn uses around.
-fn declare(
-    random: &mut Random,
-    graph: Option<&Graph<'_>>,
-    ranks: &[u64],
-    chances: &Chances,
-    id: Id,
-) -> Vec<Edit> {
-    if id <= GIVENS {
-        return vec![put(id, GIVEN, 0)];
-    }
-    let rank = |id: Id| ranks[id as usize];
-    let label = match random.below(chances.history * 2) {
-        0 => LOUD,
-        _ => [SUM, SUM, SUM, PICKY][(random.below(10) / 3) as usize],
-    };
-    let mut row = vec![];
-    for slot in 0..1 + random.below(3) {
-        let delay = random.below(5) / 3;
-        let target = 1 + random.below(NODES);
-        let is_there = graph.is_none_or(|graph| graph.get(target).is_ok());
-        let kind = [READS, READS, OFFERS][random.below(3) as usize];
-        let is_backward = delay == 0 && rank(target) >= rank(id);
-        let is_allowed = graph.is_some() && kind == OFFERS && random.below(chances.backward) == 0;
-        if !is_there || is_backward && !is_allowed {
-            continue;
-        }
-        let is_history = random.below(chances.history) == 0;
-        row.push(wire(kind, id * 100 + slot, target, delay, is_history));
-    }
-    vec![put(id, label, random.below(3)), Edit::SetRow(id, row)]
-}
-fn is_read(graph: &Graph<'_>, id: Id) -> bool {
-    let owners = (1..=NODES).filter(|owner| *owner != id && graph.get(*owner).is_ok());
-    let mut rows = owners.map(|owner| graph.row(owner).unwrap());
-    rows.any(|row| row.uses().iter().any(|edge| edge.target == id))
-}
 type Called = Result<Trace, Refusal<Id>>;
 /// The same results, causes and statuses, and the same provenance, whether it is
 /// kept or has to be found. Returns how many are kept.
@@ -230,15 +88,7 @@ fn stopping_early_changes_nothing_but_what_is_looked_at() {
         };
         let mut ranks: Vec<u64> = (0..=NODES).collect();
         let mut store = Store::new();
-        let edits: Vec<Edit> = (1..=NODES)
-            .flat_map(|id| declare(&mut random, None, &ranks, &chances, id))
-            .collect();
-        // Uses may point ahead only with a delay, so all nodes come first.
-        let (nodes, rows): (Vec<_>, Vec<_>) = edits
-            .into_iter()
-            .partition(|e| matches!(e, Edit::PutNode(..)));
-        let all: Vec<Edit> = [nodes, rows].concat();
-        let mut tip = build(&mut store, &[], &all);
+        let mut tip = first(&mut random, &mut store, &ranks, &chances);
         let limits = Options {
             remembered: [0, LIMITS.remembered][seed as usize % 3 % 2],
             ..LIMITS
@@ -260,29 +110,7 @@ fn stopping_early_changes_nothing_but_what_is_looked_at() {
             let place = (random.below(plain.ticks().max(1)), 1 + random.below(NODES));
             let mut next = tip;
             if (2..=5).contains(&kind) {
-                let graph = Graph::open(&store, tip).unwrap();
-                let id = GIVENS + 1 + random.below(NODES - GIVENS);
-                let edits = match kind {
-                    // Nothing else may still read it.
-                    2 if graph.get(id).is_ok() && !is_read(&graph, id) => {
-                        vec![Edit::SetRow(id, vec![]), Edit::RemoveNode(id)]
-                    }
-                    // Turn a pair around, if no use says otherwise.
-                    3 => {
-                        let other = GIVENS + 1 + random.below(NODES - GIVENS);
-                        ranks.swap(id as usize, other as usize);
-                        let clear = [id, other].into_iter().filter(|id| graph.get(*id).is_ok());
-                        let mut edits: Vec<_> = clear.map(|id| Edit::SetRow(id, vec![])).collect();
-                        // Uses of either by others may now point the wrong way.
-                        for owner in GIVENS + 1..=NODES {
-                            if owner != id && owner != other && graph.get(owner).is_ok() {
-                                edits.push(Edit::SetRow(owner, vec![]));
-                            }
-                        }
-                        edits
-                    }
-                    _ => declare(&mut random, Some(&graph), &ranks, &chances, id),
-                };
+                let edits = edits(&mut random, (&store, tip), &mut ranks, &chances, kind);
                 next = build(&mut store, &[tip], &edits);
             }
             let values: Vec<(Id, u64)> = (0..random.below(3))
@@ -369,12 +197,12 @@ fn stopping_early_changes_nothing_but_what_is_looked_at() {
         }
         early.settle(&graph).unwrap();
         if early.ticks() > 0 {
-            assert!(early.check(&graph, 0..early.ticks()).unwrap().is_empty());
+            assert!(early.check(&graph, 0..early.ticks()).unwrap().is_clean());
         }
         early.trace_provenance(&graph).unwrap();
         alike(&plain, &mut early, &graph);
         if early.ticks() > 0 {
-            assert!(early.check(&graph, 0..early.ticks()).unwrap().is_empty());
+            assert!(early.check(&graph, 0..early.ticks()).unwrap().is_clean());
         }
     }
     println!("stopped {stopped} ended {ended} refused {refused} doubted {doubted} heard {heard}");
@@ -466,7 +294,7 @@ fn a_target_that_says_something_else_to_its_readers_is_read_again() {
             let found = s.find_provenance(&open(pin), tick, id).unwrap();
             assert_eq!(found, plain.provenance(tick, id), "{tick} {id}");
         }
-        assert!(s.check(&open(pin), 0..3).unwrap().is_empty());
+        assert!(s.check(&open(pin), 0..3).unwrap().is_clean());
         assert!(!s.traces_provenance());
     }
 }

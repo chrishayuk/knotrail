@@ -1,14 +1,16 @@
 //! Publications: parents, recorded changes and a graph state.
 use super::{
-    apply::apply,
+    apply::{apply, begin},
     assemble::Assembler,
     edit::{self, Edit},
     header::{has_repeats, Header, MAX_PARENTS},
-    schema::{Map, Roots},
+    schema::Roots,
     segment::Segment,
-    store::{Objects, Shared, Sink, Stage, Store},
+    store::{Shared, Sink, Stage, Store},
     view::Graph,
 };
+#[cfg(feature = "dense")]
+use super::{dense::changed::Change, store::ByPin};
 use crate::{Error, Pin};
 
 /// A new publication. Persist the segment, then retain the commit pin.
@@ -21,6 +23,9 @@ pub struct Commit {
     /// Objects it needs that are in no parent for certain and not in the segment.
     #[cfg_attr(not(feature = "sqlite"), allow(dead_code))]
     shared: Vec<Shared>,
+    /// New chunks as what differs from older ones.
+    #[cfg(feature = "dense")]
+    changes: ByPin<Change>,
 }
 impl Commit {
     /// Record a finished state and everything staged for it.
@@ -30,16 +35,15 @@ impl Commit {
         roots: &Roots,
         changes: Vec<u8>,
     ) -> Self {
-        let header = Header {
-            parents: parents.to_vec(),
-            state: stage.put(roots.encode()),
-            changes: stage.put(changes),
-        };
-        let pin = stage.put(header.encode());
+        let pin = finish(&mut stage, parents, roots, changes);
+        #[cfg(feature = "dense")]
+        let changes = stage.changes();
         let (segment, shared) = stage.seal();
         Self {
+            #[cfg(feature = "dense")]
+            changes,
             pin,
-            parents: header.parents,
+            parents: parents.to_vec(),
             segment,
             shared,
         }
@@ -57,6 +61,17 @@ impl Commit {
     pub fn segment(&self) -> &Segment {
         &self.segment
     }
+    #[cfg(feature = "dense")]
+    pub(crate) fn changes(&self) -> &ByPin<Change> {
+        &self.changes
+    }
+    /// Whether the store that prepared this commit had all of it already. That its
+    /// root can be read does not say so: a store that reads on use keeps what it
+    /// read, also when the rest was dropped from the repository since.
+    #[cfg(feature = "compute")]
+    pub(crate) fn was_there(&self) -> bool {
+        self.segment.is_empty()
+    }
     /// Objects that were in the store, and that the first parent may not have.
     #[cfg(feature = "sqlite")]
     pub(crate) fn shared(&self) -> &[Shared] {
@@ -68,6 +83,20 @@ impl Commit {
         Ok(self.pin)
     }
 }
+/// Give a sink what names a finished state. Returns the pin of the commit.
+pub(super) fn finish(
+    sink: &mut impl Sink,
+    parents: &[Pin],
+    roots: &Roots,
+    changes: Vec<u8>,
+) -> Pin {
+    let header = Header {
+        parents: parents.to_vec(),
+        state: sink.put(roots.encode()),
+        changes: sink.put(changes),
+    };
+    sink.put(header.encode())
+}
 /// Prepare a commit whose changes apply to the first parent. With no parents
 /// the changes apply to an empty graph. Nothing is published.
 pub fn commit(store: &Store<'_>, parents: &[Pin], edits: &[Edit]) -> Result<Commit, Error> {
@@ -78,7 +107,7 @@ pub fn commit(store: &Store<'_>, parents: &[Pin], edits: &[Edit]) -> Result<Comm
         return Err(Error::Invalid);
     }
     for parent in parents {
-        Header::load(store, parent)?;
+        Header::asked(store, parent)?;
     }
     let mut stage = Stage::new(store);
     let roots = replay(&mut stage, store, parents.first(), edits)?;
@@ -95,17 +124,10 @@ pub(crate) fn replay(
         return apply(stage, &Graph::open(store, *base)?, edits);
     }
     // Start from an empty commit in a private store so that a first commit
-    // and every later one share a single path.
+    // is read and checked like every later one.
     let mut scratch = Store::new();
     let mut empty = Stage::new(&scratch);
     let nothing = Assembler::new().finish(&mut empty)?;
     let origin = Commit::seal(empty, &[], &nothing, edit::encode(&[])?).admit(&mut scratch)?;
-    let roots = apply(stage, &Graph::open(&scratch, origin)?, edits)?;
-    // Maps left empty still refer to the private store.
-    for map in Map::ALL {
-        if roots[map] == nothing[map] {
-            stage.put(scratch.get(&roots[map])?.to_vec());
-        }
-    }
-    Ok(roots)
+    begin(stage, &Graph::open(&scratch, origin)?, edits)
 }

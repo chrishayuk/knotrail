@@ -6,7 +6,7 @@ mod random;
 use knotrail::{
     compute::{
         Absent, Call, Dependence, Evaluation, Operations, Options, Outcome, Probe, Refusal,
-        Session, Status, Topic, Trace, Wait,
+        Session, Status, Topic, Trace, Wait, Work,
     },
     ordered2::{commit, Body, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Store, Value},
     pin, Id, Pin,
@@ -141,6 +141,7 @@ fn declare(random: &mut Random, graph: Option<&Graph<'_>>, id: Id) -> Vec<Edit> 
     }
     vec![put(id, label, random.below(NUMBERS)), Edit::SetRow(id, row)]
 }
+#[derive(Debug)]
 enum Act {
     Observe(BTreeMap<Id, u64>),
     Revise(Pin),
@@ -206,6 +207,7 @@ macro_rules! seen {
             let (value, waits) = match $on.status(tick, id)? {
                 Status::Value(value) => (Some(*value), vec![]),
                 Status::Pending(waits) => (None, waits.to_vec()),
+                Status::Lost => unreachable!("not made from a log"),
             };
             let pins = ($on.cause(tick, id)?, $on.provenance(tick, id)?);
             Some(((tick, id), (value, waits, pins.0, pins.1)))
@@ -217,6 +219,7 @@ fn told(status: Option<Status<'_, u64>>) -> Option<(Option<u64>, Vec<Wait>)> {
     Some(match status? {
         Status::Value(value) => (Some(*value), vec![]),
         Status::Pending(waits) => (None, waits.to_vec()),
+        Status::Lost => unreachable!("not made from a log"),
     })
 }
 /// Compares what a probe reports with a look at everything.
@@ -315,7 +318,7 @@ fn a_probed_session_never_differs_from_one_that_was_not_probed() {
         let graph = Graph::open(&store, tip).unwrap();
         let ticks = 0..probed.ticks();
         match probed.check(&graph, ticks) {
-            Ok(found) => assert_eq!(found, []),
+            Ok(checked) => assert_eq!(checked.mismatches, []),
             Err(refusal) => assert!(matches!(refusal, Refusal::Operation { .. })),
         }
     }
@@ -415,7 +418,7 @@ fn told_of(session: &Session<Sheet>, graph: &Graph<'_>) -> Vec<String> {
     let ticks = 0..=session.ticks();
     let places = ticks.flat_map(|tick| (1..=5).map(move |id| (tick, id)));
     let tell = |(tick, id)| {
-        let given: Vec<_> = session.observed(id).collect();
+        let given: Vec<_> = session.observed(id).map(Result::unwrap).collect();
         let waits: Vec<_> = session.pending(tick).collect();
         let value = (session.value(tick, id), session.status(tick, id));
         let why = (
@@ -445,4 +448,294 @@ fn a_probe_tells_what_the_session_would_after_the_same_changes() {
     assert_eq!(told_of(&session, &graph), tried);
     // Something waits, or half of it would not be told.
     assert!(session.pending(1).next().is_some());
+}
+/// All that a trial of one change tells, whether or not it is refused.
+fn attempt(
+    session: &mut Session<Sheet>,
+    store: &Store<'_>,
+    tip: Pin,
+    act: &Act,
+    most: Work,
+) -> String {
+    session.change_options(|options| options.budget.physical = most);
+    session.probe(|probe| {
+        let trace = perform!(probe, store, tip, act);
+        let trace = trace.map(|trace| trace.events().collect::<Vec<_>>());
+        format!("{trace:?} {:?} {:?}", probe.spent(), seen!(probe))
+    })
+}
+#[test]
+fn trying_again_tells_and_costs_what_the_first_trial_did() {
+    let (mut stopped, mut tried) = (0, 0);
+    for seed in 0..150 {
+        let random = &mut Random(seed);
+        let mut store = Store::new();
+        let edits: Vec<Edit> = (1..=NODES)
+            .flat_map(|id| declare(random, None, id))
+            .collect();
+        let tip = build(&mut store, &[], &edits);
+        let ticks = 1 + random.below(3);
+        let given: Vec<_> = (0..ticks * GIVENS).map(|_| random.below(9)).collect();
+        // Nothing is remembered, so only what was read can make a difference.
+        let open = |store: &Store<'_>| {
+            let graph = Graph::open(store, tip).unwrap();
+            let mut session = Session::new(Sheet, &graph, LIMITS).unwrap();
+            session.change_options(|options| {
+                options.remembered = 0;
+                if seed % 3 == 0 {
+                    options.evaluation = Evaluation::OnDemand;
+                }
+            });
+            for values in given.chunks(GIVENS as usize) {
+                _ = session.observe(&graph, (1..).zip(values.iter().copied()));
+            }
+            if seed % 2 == 0 {
+                _ = session.skip_provenance(&graph);
+            }
+            session
+        };
+        let mut worn = open(&store);
+        let ticks = worn.ticks();
+        let acts: Vec<_> = (0..6)
+            .map(|_| random_act(random, &mut store, tip, ticks))
+            .collect();
+        for act in acts.iter().chain(&acts).chain(&acts) {
+            let mut most = Work::UNLIMITED;
+            if random.below(3) == 0 {
+                most.reads = random.below(40);
+            }
+            let first = attempt(&mut open(&store), &store, tip, act, most);
+            assert_eq!(attempt(&mut worn, &store, tip, act, most), first);
+            stopped += usize::from(first.starts_with("Err(Budget"));
+            tried += 1;
+        }
+    }
+    assert!(tried > 2000 && stopped > 200, "{tried} {stopped}");
+}
+
+/// More inputs than are identified one by one, and at the edges of that.
+#[test]
+fn a_wide_operation_is_identified_the_same_however_it_was_reached() {
+    const LAST: Id = 1_000;
+    for width in [1, 63, 64, 65, 128, 129, 200] {
+        for delay in [0, 1] {
+            let mut store = Store::new();
+            let mut edits: Vec<Edit> = (1..=width).map(|id| put(id, GIVEN, 0)).collect();
+            edits.push(put(LAST, SUM, 0));
+            let uses = (1..=width).map(|id| wire(LAST * 10 + id, id, delay, id % 3 == 0));
+            edits.push(Edit::SetRow(LAST, uses.collect()));
+            let tip = build(&mut store, &[], &edits);
+            let graph = Graph::open(&store, tip).unwrap();
+            let open = |changed: &[(Id, u64)]| {
+                let mut session = Session::new(Sheet, &graph, LIMITS).unwrap();
+                for tick in 0..2 {
+                    let values = (1..=width).map(|id| (id, id + tick));
+                    session.observe(&graph, values).unwrap();
+                }
+                for (id, value) in changed {
+                    session.intervene(&graph, 0, *id, Some(*value)).unwrap();
+                }
+                session
+            };
+            let told = |session: &Session<Sheet>| {
+                let at = |tick| (session.cause(tick, LAST), session.provenance(tick, LAST));
+                (at(0), at(1))
+            };
+            let mut worn = open(&[]);
+            let random = &mut Random(width);
+            let mut kept = vec![];
+            for round in 0..40 {
+                let tried = (1 + random.below(width), 1_000 + random.below(5));
+                let both: Vec<_> = kept.iter().copied().chain([tried]).collect();
+                let seen = worn.probe(|probe| {
+                    probe.intervene(&graph, 0, tried.0, Some(tried.1)).unwrap();
+                    told(probe)
+                });
+                assert_eq!(seen, told(&open(&both)), "{width} {delay} {round}");
+                assert_eq!(told(&worn), told(&open(&kept)));
+                if round % 7 == 0 {
+                    worn.intervene(&graph, 0, tried.0, Some(tried.1)).unwrap();
+                    kept.push(tried);
+                }
+            }
+        }
+    }
+}
+
+/// The same operations, but whoever reads something with an odd number depends on
+/// the value alone. So the declaration of a target decides, too.
+struct Odd;
+impl Operations for Odd {
+    type Value = u64;
+    type Error = Id;
+    fn version(&self) -> Pin {
+        [10; 32]
+    }
+    fn identity(&self, value: &u64) -> Pin {
+        Sheet.identity(value)
+    }
+    fn delay(&self, edge: &Outgoing<'_>) -> u64 {
+        Sheet.delay(edge)
+    }
+    fn dependence(&self, _: &Outgoing<'_>, target: &Occurrence<'_>) -> Dependence {
+        match number(target) % 2 {
+            1 => Dependence::Value,
+            _ => Dependence::History,
+        }
+    }
+    fn topics(&self, node: &Occurrence<'_>, uses: &[Outgoing<'_>]) -> Vec<Topic> {
+        Sheet.topics(node, uses)
+    }
+    fn watches(&self, node: &Occurrence<'_>) -> Vec<Topic> {
+        Sheet.watches(node)
+    }
+    fn waits(&self, call: &Call<'_, u64>) -> Result<Vec<Wait>, Id> {
+        Sheet.waits(call)
+    }
+    fn run(&self, call: Call<'_, u64>) -> Result<u64, Id> {
+        Sheet.run(call)
+    }
+}
+/// What a session read of one commit is kept for the next one. One that has gone
+/// through many edits tells and costs the same as one that begins there.
+#[test]
+fn a_session_after_many_edits_equals_one_that_begins_there() {
+    let (mut compared, mut edited) = (0, 0);
+    for seed in 0..300 {
+        let random = &mut Random(seed);
+        let mut store = Store::new();
+        let edits: Vec<Edit> = (1..=NODES)
+            .flat_map(|id| declare(random, None, id))
+            .collect();
+        let mut tip = build(&mut store, &[], &edits);
+        let options = Options {
+            // Else what was remembered would make a difference.
+            remembered: 0,
+            evaluation: match seed % 3 {
+                0 => Evaluation::OnDemand,
+                _ => Evaluation::Eager,
+            },
+            ..LIMITS
+        };
+        let open = |store: &Store<'_>, tip: Pin, done: &[Act]| {
+            let graph = Graph::open(store, tip).unwrap();
+            let mut session = Session::new(Odd, &graph, options.clone()).ok()?;
+            for act in done {
+                perform!(session, store, tip, act).ok()?;
+            }
+            session.settle(&graph).ok()?;
+            if seed % 2 == 0 {
+                session.skip_provenance(&graph).ok()?;
+            }
+            Some(session)
+        };
+        let Some(mut worn) = open(&store, tip, &[]) else {
+            continue;
+        };
+        // Everything but the edits, which a new session has behind it.
+        let mut done: Vec<Act> = vec![];
+        for _ in 0..25 {
+            let act = random_act(random, &mut store, tip, worn.ticks());
+            let settled = worn.settle(&Graph::open(&store, tip).unwrap()).is_ok();
+            let fresh = open(&store, tip, &done).filter(|_| settled);
+            let one = perform!(worn, &store, tip, &act);
+            if let Some(mut fresh) = fresh {
+                let other = perform!(fresh, &store, tip, &act);
+                assert_eq!(one.as_ref().err(), other.as_ref().err(), "{seed}");
+                if worn.traces_provenance() == fresh.traces_provenance() {
+                    // One that skips it may know more than it needs after an edit,
+                    // and then it follows more.
+                    let is_whole = worn.traces_provenance();
+                    if is_whole {
+                        assert_eq!(worn.spent().logical, fresh.spent().logical, "{seed}");
+                        assert_eq!(worn.spent().physical, fresh.spent().physical, "{seed}");
+                    }
+                    let pairs = told_by(&worn).into_iter().zip(told_by(&fresh));
+                    for ((place, one, known), (_, other, new)) in pairs {
+                        assert_eq!(one, other, "{seed} {place:?} {act:?}");
+                        let is_same = known == new || (!is_whole && new.is_none());
+                        assert!(is_same, "{seed} {place:?} {act:?}");
+                    }
+                    compared += 1;
+                }
+            }
+            if one.is_err() {
+                continue;
+            }
+            match act {
+                Act::Revise(next) => {
+                    tip = next;
+                    edited += 1;
+                }
+                Act::Demand(..) => {}
+                act => done.push(act),
+            }
+        }
+        let graph = Graph::open(&store, tip).unwrap();
+        let ticks = 0..worn.ticks();
+        if let Ok(checked) = worn.check(&graph, ticks) {
+            assert_eq!(checked.mismatches, [], "{seed}");
+        }
+    }
+    assert!(compared > 2_000 && edited > 1_000, "{compared} {edited}");
+}
+/// Ticks run on many commits, and what is kept of one serves the others only where
+/// they are the same. A check reads everything for itself.
+#[test]
+fn ticks_on_many_commits_are_told_apart() {
+    let (mut checked, mut moved) = (0, 0);
+    for seed in 0..300 {
+        let random = &mut Random(seed);
+        let mut store = Store::new();
+        let edits: Vec<Edit> = (1..=NODES)
+            .flat_map(|id| declare(random, None, id))
+            .collect();
+        let mut tip = build(&mut store, &[], &edits);
+        let first = Graph::open(&store, tip).unwrap();
+        let Ok(mut session) = Session::new(Odd, &first, LIMITS) else {
+            continue;
+        };
+        for _ in 0..25 {
+            let act = random_act(random, &mut store, tip, session.ticks());
+            let is_done = match act {
+                Act::Revise(next) => {
+                    let graph = Graph::open(&store, next).unwrap();
+                    // Mostly the ticks to come, as if something was learned.
+                    let from = match random.below(4) {
+                        0 => random.below(session.ticks() + 1),
+                        _ => session.ticks(),
+                    };
+                    let is_done = session.revise_from(&graph, from, None).is_ok();
+                    if is_done {
+                        tip = next;
+                        moved += 1;
+                    }
+                    is_done
+                }
+                act => perform!(session, &store, tip, &act).is_ok(),
+            };
+            let graph = Graph::open(&store, tip).unwrap();
+            if !is_done || session.settle(&graph).is_err() {
+                continue;
+            }
+            if let Ok(found) = session.check(&graph, 0..session.ticks()) {
+                assert_eq!(found.mismatches, [], "{seed}");
+                checked += 1;
+            }
+        }
+    }
+    assert!(checked > 2_000 && moved > 1_000, "{checked} {moved}");
+}
+type Told = ((u64, Id), String, Option<Pin>);
+fn told_by(session: &Session<Odd>) -> Vec<Told> {
+    let places = (0..session.ticks()).flat_map(|t| (1..=NODES).map(move |id| (t, id)));
+    let look = |(tick, id)| {
+        let stands = format!(
+            "{:?} {:?}",
+            session.status(tick, id),
+            session.cause(tick, id)
+        );
+        ((tick, id), stands, session.provenance(tick, id))
+    };
+    places.map(look).collect()
 }

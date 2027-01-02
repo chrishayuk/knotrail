@@ -30,7 +30,7 @@ Ten goals lead to a stable engine. **A goal is not a version.** Releases carry w
 | Goal | Focus | Done when |
 |---|---|---|
 | **1** | Embedded foundation | Released as a source preview |
-| **2** | Faster hashing, native Workbench, experimental ordered2 storage and computation | Both crates are on crates.io |
+| **2** | Faster hashing, native Workbench, ordered2 storage with an experimental format, and computation | Both crates are on crates.io |
 | **3** | Storage qualification and graph evolution | ordered2 passes its [qualification list](docs/ordered2.md#before-this-can-replace-ordered1). ordered1 is gone, and a converter of its own reads its files |
 | **4** | Production-quality incremental runtime | The [acceptance test](#goal-4-acceptance-test) passes under independent review, for more than one consumer on the same engine |
 | **5** | [Computational substitution](docs/substitution.md) | A replaced region is accepted only with evidence that covers later edits and observations |
@@ -48,47 +48,65 @@ In short. The [acceptance register](docs/acceptance.md) names the evidence for e
 
 By the rule of 27 December 2026, a capability counts as demonstrated only when an independent consumer uses it through the public API. **Today that holds for ordered traversal and ten structures in memory, which QLM uses.** So goals 1 and 2 are released, but goal 1 is demonstrated only in part and goal 2 not at all. Nothing in the table below is demonstrated yet. What it says has passed was run by programs of this project.
 
-| Goal | Available as an experimental feature | Still open |
+| Goal | Available | Still open |
 |---|---|---|
 | **3** | Everything listed below, with compaction run on request. The acceptance test passes at a million nodes | Power-loss tests, the chunk size on large graphs of QLM, and a target for scattered walks |
 | **4** | Every capability listed below. Evolution and deferral came with v0.3.0. The acceptance sequence passes on a trained QLM model | Independent review, a [settled API](docs/adopting.md), a first consumer that runs on it in its normal work, learning on a trained QLM model, [stopping early where only evidence changes](#three-kinds-of-change), qualified caches and a second consumer that is fully qualified. Resource accounting is a prototype |
 | **5** | [Replacing a region of any shape](docs/substitution.md) with a contract, a receipt and a way back. A replacement can be asked again with later observations and [in a later commit](docs/substitution.md#after-later-edits), exactly or within a declared tolerance. Resources that kept commits still need can be listed | Independent review of the later checks, a program in place of a neural part, panels that continue a live session, finding regions by behaviour, and CLI and Workbench views |
 | **6** | A [learner](docs/performance.md#a-learner-that-is-stopped-and-goes-on) that keeps everything in Knotrail, is killed and goes on, and equals a reference without the engine | Opening after a restart takes time for every tick and for the whole graph, 8 to 15 minutes at 100 million nodes. A consumer outside this repository |
-| **7** | [What reaches what](docs/ordered2.md#what-reaches-what), the shortest way and an order, used by the CLI. [Bounded patterns](docs/query-planning.md) on ordered1 and ordered2 | A consumer outside this repository. Strongly connected components and wider patterns wait for one |
+| **7** | [What reaches what](docs/ordered2.md#what-reaches-what), the shortest way and an order, used by the CLI. [Bounded patterns](docs/query-planning.md) on ordered2 graphs | A consumer outside this repository. Strongly connected components and wider patterns wait for one |
 | **8** | A C interface of two functions and a [Python package](docs/bindings.md) that runs the conformance fixture. A contract for accelerated operations | Publishing them, a program outside this repository that uses them, and a real accelerator under that contract |
-| **9** | [Faults at every system call](docs/ordered2.md#what-faults-do), files of v0.4.2 and v0.7.7, and Python readers of repositories and causes | Power loss, Windows, and an independent reader of ordered1 |
+| **9** | [Faults at every system call](docs/ordered2.md#what-faults-do), files of v0.4.2 and v0.7.7, and Python readers of repositories and causes | Power loss and Windows |
 | **10** | A draft [specification](docs/specification.md) that names the test behind each promise | The owner's decision on what is promised, and the promises that have no test yet |
 
-Experimental means opt-in, with an API and bytes that will change. 
+Available means opt-in, with an API that can change before 1.0 and an experimental format on disk. [What you can count on](docs/adopting.md#replace-your-own-graph-structures) has the details.
 
 ### Towards v1.0
+
+Released. The [changelog](CHANGELOG.md) has all of it.
+
+| Release | Date | What it brought |
+|---|---|---|
+| **v0.9.0** | 28 December 2026 | One storage format, and computation that persists in one file with its graphs. Checkpoints that are verified, an audit of every saved session, and recovery. Opening still [reads every saved result](docs/performance.md#opening-without-a-limit-is-slower-than-in-v080) unless a limit is set. See the [proposal](docs/storage-0.9.md) it was built from |
+| **v0.10.0** | 29 December 2026 | [Limits on memory](docs/compute.md#limits-on-memory) for long runs, and [doubt that a restart does not forget](docs/compute.md#when-a-result-was-found-to-be-wrong) about what was learned from a wrong result. Trying one change after another takes about half the instructions. Two faults of v0.9.0 repaired that could lose commits or give wrong values |
+| **v0.10.1** | 29 December 2026 | A repair. With a limit on the ticks that are held, an evolution could [learn wrong graphs](docs/compute.md#graphs-that-v0100-learned-wrongly-under-a-limit) without a word |
+| **v0.10.2** | 30 December 2026 | A repair. After a result was found to be wrong, one evolution in doubt could share its results with others. A save that would have to drop results that can be the only copy [is now refused](docs/compute.md#when-a-save-is-refused-because-of-suspect-results). Checkpoints in long runs are cheaper, also for graphs that learn, and so are saves after a result was found to be wrong |
+| **v0.10.3** | 1 January 2027 | [`Graph::visit`](docs/ordered2.md), which reads all or much of a stored graph once, in order, without keeping it |
+| **v0.11.0** | 1 January 2027 | An experiment, off unless it is asked for: [stored graphs in fewer bytes](docs/compact-storage.md), with every identity unchanged. For everybody: a first commit in less memory, and edits in long rows that follow what changed |
 
 Planned contents, without dates.
 
 | Release | Focus |
 |---|---|
-| **v0.9** | One storage format, opening without reading everything, and computation that persists. See the [proposal](docs/storage-0.9.md) |
-| **v0.10** | Consumers that run on the engine, computational substitution, and speed where a consumer needs it |
-| **v0.11** | Acceleration, interoperability and qualification |
-| **v1.0** | A stable specification, and guarantees that somebody else has verified |
+| **Later in v0.10** | Consumers that run on the engine, computational substitution, and speed and memory where a consumer needs them. In v0.10.0 a session still holds 130 to 170 bytes for each tick after it was opened, and more than 300 while it opens. This was the plan for v0.10.0, which brought only part of the speed. [What is open](#open-after-v0100). Only under consideration: reading what is in doubt, and a state of the repository that says how far a recovery has come |
+| **Later in v0.11** | The compact form: indexes that are built when they are needed, with progress and a way to stop, compaction in a fixed amount of memory, and a graph ten times as large as the one that was measured |
+| **Without a date** | Parked while consumers come first: acceleration, interoperability and qualification |
+| **v1.0** | Stability, compatibility, and guarantees that somebody independent has verified |
+
+**From v0.12 on, a new capability comes in only when several consumers have shown that it is necessary.** Making what exists faster is not a new capability, so it does not have to wait for that. Where this page says that something waits for a consumer, it means several from v0.12 on.
 
 Decided on 27 December 2026:
 
-- **ordered1 goes before v1.0.** The CLI, the Workbench and Cypher queries first move to ordered2 and must answer as before. A converter that stands alone keeps old files readable.
-- **v0.9 may break the saved format once.** The specification is written and reviewed before any code.
-- **Power loss is simulated first.** Real power cuts need hardware that may break.
+- **ordered1 goes before v1.0.** The CLI, the Workbench and Cypher queries first move to ordered2 and must answer as before. A converter that stands alone keeps old files readable. The engine no longer has ordered1.
+- **v0.9 may break the saved format once.** The specification is written and reviewed before any code. It did, and v0.10.0 opens files of v0.9.0.
+- **Power loss is simulated first.** Real power cuts need hardware that may break. Decided on 28 December 2026: the [full simulation](docs/releasing.md#the-simulated-loss-of-power) is a condition of v1.0 and was left out of v0.9.
 
 Each release before v1.0 also has to leave less behind than it found, by the [rule of one way for each thing](CONTRIBUTING.md#until-version-10-one-way-for-each-thing): v0.9 for how things are stored, v0.10 for how a computation is changed and revised, v0.11 for how it is made faster. Consumers move with it and delete what was replaced.
 
-What stands before v0.9 is in [one list](docs/acceptance.md#what-stands-before-v09). Its scope is closed. Then three programs [do their own work on the engine](docs/consumer-qualification.md), which has to be reached before v0.10. After it come these, in this order. The first three are about cost and come before anything new about replacing computations. Each needs a consumer that uses it through the public API:
+What v0.9 needed, as it stood when v0.9.0 was prepared, is in [one list](docs/acceptance.md#what-stands-before-v09).
 
-| For v0.10 | Who needs it | What is known |
+#### Open after v0.10.0
+
+Three programs are to [do their own work on the engine](docs/consumer-qualification.md). That was planned for before v0.10, and no page here shows yet that it was reached. After it come these, in this order. The first three are about cost and come before anything new about replacing computations. Each needs a consumer that uses it through the public API. By the [rule for v0.12 and later](#towards-v10), a row with only one consumer waits for a second one, except where it is only about speed or the second column gives another reason:
+
+| Wanted | Who needs it | What is known |
 |---|---|---|
-| Executions that are prepared once and repeated | A program that tries many changes and keeps few | A study found that most of the cost of such a trial can go with every guarantee kept. No second consumer gained enough from a mode of its own |
-| The cause of an operation with many inputs built from what changed | QLM | Today it is built over all inputs. In a synthetic test with 360 inputs and one that changed, following the change took about 0.8 ms |
-| Changes in memory that are published at chosen points, and not one commit for each step | QLM, for training | About 45 of 50 KB for each step were the steps between, in a synthetic test. A session can move to a copy of the present graph without parents today, at a price that follows the size of the graph. A study recommends one call that lets go of every commit in memory that the named ones do not need. As a trial of 36 lines, not reviewed, it kept 100,000 steps in 296 MB and not 7,171 MB, for 8% more instructions, with equal results. It changes no format |
-| One replacement after another inside a session that learns | QLM and a program that changes its own graph | A session can take up one replacement in [a pull request](https://github.com/chrishayuk/knotrail/pull/132), and a session that learns none |
-| A consumer that learns, saves, stops, goes on and uses what it learned, through the public API alone | A program that changes its own graph | It needs the storage of v0.9 |
+| Executions that are prepared once and repeated | A program that tries many changes and keeps few. Speed does not wait. A mode of its own waits for a second consumer | A study found that most of the cost of such a trial can go with every guarantee kept. No second consumer gained enough from a mode of its own. **In part in v0.10.0:** a trial after another one [takes about half the instructions](docs/performance.md#trying-one-change-after-another), without a new mode |
+| The cause of an operation with many inputs built from what changed | QLM. Only speed, so it does not wait | Today it is built over all inputs. In a synthetic test with 360 inputs and one that changed, following the change took about 0.8 ms |
+| Changes in memory that are published at chosen points, and not one commit for each step | QLM, for training. Planned for a later release of v0.10, before the rule begins, so it does not wait | About 45 of 50 KB for each step were the steps between, in a synthetic test. A session can move to a copy of the present graph without parents today, at a price that follows the size of the graph. A study recommends one call that lets go of every commit in memory that the named ones do not need. As a trial of 36 lines, not reviewed, it kept 100,000 steps in 296 MB and not 7,171 MB, for 8% more instructions, with equal results. It changes no format |
+| One replacement after another inside a session that learns | Two: QLM, and a program that changes its own graph | A session can take up one replacement in [a pull request](https://github.com/chrishayuk/knotrail/pull/132) that is not merged, and a session that learns none |
+| A consumer that learns, saves, stops, goes on and uses what it learned, through the public API alone | A program that changes its own graph. This is a proof with what exists, not a new capability | The storage that it needs came with v0.9.0 |
+| A new branch and its first commit in one write | The command line, for `repoint` on a new branch. Planned for a later release of v0.10. It closes a weakness and is no new capability, so it does not wait | Today [these are two writes](docs/cli.md#commands). If the second one fails, the new branch is left at the earlier commit |
 
 ### Goal 3 — Graph evolution
 
@@ -252,10 +270,10 @@ Knotrail stays embedded. Running one graph on several machines is not planned be
 | Region closing | Yes | Yes | Looks sound, not finished | No, a change is open |
 | [Walks that start at some nodes](docs/architecture.md#what-some-nodes-reach) | Yes | Yes, the same order and charges on 4,000 random graphs | Looks sound, not finished | No, a change is open |
 | First-error scheduling, strictly in turn if wanted | Yes | No | No | No |
-| Waiting and waking | Experimental | Random sessions of its requests | No | No |
-| Something absent appears | In `compute` only, experimental | One real rule, twice: `watch::Ruled` replaced it with equal answers and memory, and [38 more lines](#a-trial-of-w17-on-qlm). QLM keeps its own | No | No |
-| Budgets and cancellation | Experimental | No | No | No |
-| Transactions and saved sessions | Experimental | No | No | No |
+| Waiting and waking | Available | Random sessions of its requests | No | No |
+| Something absent appears | In `compute` only | One real rule, twice: `watch::Ruled` replaced it with equal answers and memory, and [38 more lines](#a-trial-of-w17-on-qlm). QLM keeps its own | No | No |
+| Budgets and cancellation | Available | No | No | No |
+| Transactions and saved sessions | Available | No | No | No |
 | Correcting an earlier step without running all of them | Wanted, not available. [`replay::Replay`](https://github.com/chrishayuk/knotrail/blob/v0.7.7/docs/architecture.md#correct-an-earlier-step) did it until v0.7.7 | No | No | No |
 
 Fewer implementations are not the aim by themselves. For each step, count the production lines that QLM loses, adapters included, next to memory, time and equal behaviour. Replacing both posting indexes saved none: they were a few lines over two library types already. The large gains can only come from whole subsystems, such as waiting, transactions and correcting an earlier step.
@@ -266,7 +284,7 @@ Four needs cut across that list. Each is done when it is measured, not when an A
 |---|---|---|
 | Complete resource accounting | Operations, reads, declared cost, result bytes and edits are bounded, logically and physically. Comparing commits and preparing learned ones count too. Changes taken back are counted. [How soon a stop takes effect](docs/performance.md#how-soon-a-stop-takes-effect) is measured. A save [counts and bounds](docs/compute.md#memory-and-restarts) the bytes it writes, and a commit's size is known before it is published. [A ceiling on memory](docs/performance.md#a-ceiling-on-memory) works through `Budget::stop`, also while a session or an evolution is created or resumed | Budgets count neither saving nor the memory used while a call runs |
 | Work that depends only on what changed | [Measured](docs/performance.md#one-small-change-in-a-graph-of-any-size) with synthetic blocks: a change among ten million uses takes about 0.1 ms, a refused one too. Later slots of a long row still move | The same on a large graph of QLM |
-| Incremental persistence | The supported journal stores whole snapshots. ordered2 and saved sessions store changes and are experimental | The ordered2 qualification list, and QLM's own publication cost |
+| Incremental persistence | ordered2 and saved sessions store changes. The format is experimental | The ordered2 qualification list, and QLM's own publication cost |
 | Deferral on real requests | QLM's requests in random sessions, beside synthetic controls and small examples | QLM's own deferral, addressing and acquired-program controls |
 
 **Waking in turn, and correcting the past.** These are two mechanisms in QLM. When a mention changes, the requests that wait on it are taken up once each, in order, and each sees what the one before it wrote. Inside [`undo::attempt`](docs/architecture.md#edits-in-place-that-can-be-taken-back) such a loop is already all or nothing, so little is left for an engine to take over there. But a corrected word, or a step that fails, makes QLM build its whole session again. **Correcting a step without running all of them stays a requirement.** Until v0.7.7, [`replay::Replay`](https://github.com/chrishayuk/knotrail/blob/v0.7.7/docs/architecture.md#correct-an-earlier-step) ran again only the steps that a correction reaches. To use it, QLM's steps would have to report what they read and name new nodes after the step that made them, not by the next free number. That is not scheduled, and nothing else used the module, so v0.8 removed it. It comes back when a consumer has a concrete need, and v0.7.7 has the last implementation with its tests and example.
@@ -285,7 +303,7 @@ Consumers ask four questions: what does a computation depend on, how does it cha
 | Ask what would happen | The CLI's `try` compares another plan and saves nothing | Closed: `Session::probe` and `Evolution::probe` apply any changes, report and take them back. The cost [follows what a change reaches](docs/performance.md#trying-a-change-and-taking-it-back) |
 | See what a result rests on | `blockers` for what waits. The CLI's `explain` walks back from a result | Closed for one step back: [`Session::basis`](docs/compute.md#what-a-result-rests-on) lists every use, what it gave and whether the operation looked at it. The walk further back is still the consumer's |
 | Let one computation stand in for another | [Contracts, trials and receipts](docs/substitution.md). Structure is judged by the engine, everything else by the consumer's contract | Closed: a contract can now say that the evidence is [insufficient, and why](docs/substitution.md). Such a replacement is never published |
-| Keep results of different numerical execution apart | `Operations::version` covers it, so a result from another layout is never reused | Closed: [`Operations::method`](docs/compute.md#which-method-made-a-result) names it for single operations, so one changed kernel runs only its own again and what follows |
+| Keep results of different numerical execution apart | `Operations::version` covers it, so a result from another layout is never reused | Closed: [`Operations::methods`](docs/compute.md#which-method-made-a-result) names it for single operations, so one changed kernel runs only its own again and what follows |
 
 **What is looked at counts, not only what is declared.** The engine notes which inputs an operation looked at. If only others change, the result is [kept without running](docs/compute.md#inputs-that-were-not-looked-at), and nobody has to declare anything.
 
@@ -295,7 +313,7 @@ Each gap is closed with an example that has nothing to do with language models: 
 
 ## Computational graph interoperability
 
-Models and programs stored in other formats should be able to become Knotrail graphs. Each importer is its own crate that depends on Knotrail. **Nothing about transformers or any file format enters the core.** Importers for ONNX or SafeTensors could follow in the same way.
+Models and programs stored in other formats should be able to become Knotrail graphs. Each importer is its own crate that depends on Knotrail. **Nothing about transformers or any file format enters the core.** Importers for ONNX or SafeTensors could follow in the same way. **Nothing that is open in this section is planned for a release now.**
 
 | Milestone | Deliverable | State |
 |---|---|---|
@@ -304,6 +322,7 @@ Models and programs stored in other formats should be able to become Knotrail gr
 | GN-005 | The same model through both routes | Open |
 | GN-006 | Incremental execution, intervention and replay on this engine | Started outside this repository. See below. Durable replay is open |
 | GN-007 | Conversion back, where the graph can be expressed | Open |
+| GN-008 | RDF as a language for exchange, in a crate of its own that uses only the public API: Turtle, JSON-LD and N-Triples in and out. Standard RDF, and a published vocabulary that keeps identities, parallel connections, order and properties. Never lose one of these without saying so. No SPARQL, no reasoning and no triple store. Repositories remain the authority | An idea for research after v0.11 is taken up again. Not begun |
 
 An earlier experiment imported Glimmer, with 1,334 operations and 1,645 ordered dependencies, as a 339 KB graph and copied no weights. GPT-2, Pythia 70M and Qwen3 0.6B were only listed as tensors, without operations, because their files declare no program. Running the compact format afresh did not finish in the time allowed.
 

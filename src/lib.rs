@@ -6,8 +6,16 @@
 //!
 //! See the `circuit` example for a non-language
 //! application. The library does not select an operation or decide eligibility.
+//!
+//! The features `ordered2` and `compute` add versioned graphs, incremental
+//! computation, saved sessions, checkpoints and recovery. Their API can change
+//! before 1.0, and the format on disk is experimental.
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
+
+// Learners that the tests in `tests` share with those in here name the crate.
+#[cfg(test)]
+extern crate self as knotrail;
 
 /// An admitted row. All storage errors must be reported while obtaining the
 /// row. After admission, iteration is total. A missing row is not an empty row.
@@ -76,13 +84,9 @@ pub use basic::pin;
 #[cfg(feature = "ordered2")]
 pub(crate) use basic::Hex;
 pub use basic::{Error, Id, Pin};
-#[cfg(feature = "snapshot")]
-pub mod snapshot;
 
 #[cfg(feature = "sqlite")]
 mod database;
-#[cfg(all(feature = "sqlite", feature = "snapshot"))]
-pub mod journal;
 #[cfg(feature = "sqlite")]
 mod read_only;
 
@@ -96,8 +100,6 @@ pub mod compute;
 mod query;
 #[cfg(feature = "query")]
 pub use query::{Answer, Filter, Found, Limits, Output, Query, Unanswered};
-#[cfg(all(feature = "query", feature = "snapshot"))]
-pub use query::{Projection, Report};
 pub mod acyclic;
 pub mod attributes;
 pub mod chain;

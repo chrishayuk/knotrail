@@ -3,16 +3,18 @@
 //! every status a plain recursive evaluation.
 #[path = "random/xorshift.rs"]
 mod random;
+#[path = "saved/shelf.rs"]
+mod shelf;
 
 use knotrail::{compute::*, ordered2::*, Pin};
 use random::Random;
+use shelf::Shelf;
 use std::{
     collections::{BTreeMap, BTreeSet},
-    env, fs, process,
-    sync::{
-        atomic::{AtomicU64, AtomicUsize, Ordering},
-        Arc,
-    },
+    env, fs,
+    path::PathBuf,
+    process,
+    sync::atomic::{AtomicU64, AtomicUsize, Ordering},
 };
 
 /// Shows what was observed last and waits until something is.
@@ -192,20 +194,39 @@ impl Codec for Bits {
 }
 const NAME: &str = "main";
 /// Save, close the file and go on from a new one.
-fn through_a_file(s: &Session<Office>, store: &Store<'_>, room: u64) -> Session<Office> {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    let n = NEXT.fetch_add(1, Ordering::Relaxed);
-    let dir = env::temp_dir().join(format!("knotrail-defer-{}-{n}", process::id()));
-    fs::create_dir(&dir).unwrap();
-    let open = || Arc::new(Archive::open(&dir.join("archive"), Bits, room).unwrap());
-    open().save(NAME, s).unwrap();
+fn through_a_file(
+    s: &mut Session<Office>,
+    store: &Store<'_>,
+    room: u64,
+    dir: &Directory,
+) -> Session<Office> {
+    let open = || Shelf::open(&dir.0.join("graph"), Bits, room);
+    open().save(NAME, store, s).unwrap();
     let ops = Office {
         values: s.operations().values,
         ..Office::default()
     };
-    let resumed = open().resume(NAME, ops, store, LIMITS).unwrap().unwrap();
-    fs::remove_dir_all(&dir).unwrap();
+    let resumed = open()
+        .resume(NAME, ops, store, s.options().clone())
+        .unwrap()
+        .unwrap();
     resumed
+}
+/// Where one session is saved again and again.
+struct Directory(PathBuf);
+impl Directory {
+    fn new() -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let dir = env::temp_dir().join(format!("knotrail-defer-{}-{n}", process::id()));
+        fs::create_dir(&dir).unwrap();
+        Self(dir)
+    }
+}
+impl Drop for Directory {
+    fn drop(&mut self) {
+        _ = fs::remove_dir_all(&self.0);
+    }
 }
 
 const A: u64 = 1;
@@ -228,6 +249,7 @@ fn a_formula_waits_through_a_restart_and_completes_by_itself() {
     let mut store = Store::new();
     let tip = build(&mut store, &[], &formula());
     let g = Graph::open(&store, tip).unwrap();
+    let dir = Directory::new();
     let mut s = follow(&g);
     let trace = s.observe(&g, [(A, 10.0)]).unwrap();
     assert_eq!(s.status(0, A), Some(Status::Value(&10.0)));
@@ -238,7 +260,7 @@ fn a_formula_waits_through_a_restart_and_completes_by_itself() {
     assert_eq!(s.blockers(&g, 0, D).unwrap(), BTreeSet::from([(0, B)]));
     assert_eq!(s.operations().ran(), 1);
 
-    let mut s = through_a_file(&s, &store, 1 << 20);
+    let mut s = through_a_file(&mut s, &store, 1 << 20, &dir);
     s.settle(&g).unwrap();
     let waiting: Vec<_> = s.pending(0).map(|(id, _)| id).collect();
     assert_eq!(waiting, [B, C, D]);
@@ -261,7 +283,7 @@ fn a_formula_waits_through_a_restart_and_completes_by_itself() {
     // Withdraw the evidence, and everything waits again.
     s.withdraw(&g, 2, B).unwrap();
     assert_eq!(s.blockers(&g, 2, D).unwrap(), BTreeSet::from([(2, B)]));
-    let mut s = through_a_file(&s, &store, 1 << 20);
+    let mut s = through_a_file(&mut s, &store, 1 << 20, &dir);
     s.settle(&g).unwrap();
     assert_eq!(s.value(2, D), None);
     s.operations().ran();
@@ -595,7 +617,8 @@ fn assert_true(
             let counts = !history.withdrawn.contains(&(tick, id));
             Some((tick, values.get(&id)?, counts))
         });
-        let listed = warm.observed(id).map(|o| (o.tick, o.value, o.counts));
+        let listed: Vec<_> = warm.observed(id).map(Result::unwrap).collect();
+        let listed = listed.iter().map(|o| (o.tick, o.value(), o.counts));
         assert!(listed.eq(observed), "node {id}");
     }
     let (mut done, mut waiting) = (0, 0);
@@ -605,6 +628,7 @@ fn assert_true(
             let is = match warm.status(tick, id).unwrap() {
                 Status::Value(v) => Ok(v.to_bits()),
                 Status::Pending(waits) => Err(waits.to_vec()),
+                Status::Lost => unreachable!("not made from a log"),
             };
             *[&mut waiting, &mut done][usize::from(is.is_ok())] += 1;
             assert_eq!(is, expected.map(f64::to_bits), "node {id} tick {tick}");
@@ -662,6 +686,7 @@ fn random_history(seed: u64, steps: u64) -> (usize, usize) {
     };
     let mut warm = Session::new(ops, &Graph::open(&store, tip).unwrap(), LIMITS).unwrap();
     let mut counts = (0, 0);
+    let dir = Directory::new();
     for _ in 0..steps {
         warm.change_options(|o| {
             o.workers = 1 + r.next(3) as usize;
@@ -671,7 +696,12 @@ fn random_history(seed: u64, steps: u64) -> (usize, usize) {
             o.evaluation = [Evaluation::Eager, Evaluation::OnDemand][r.next(2) as usize]
         });
         if r.next(6) == 0 {
-            warm = through_a_file(&warm, &store, [0, 100, 1 << 20][r.next(3) as usize]);
+            warm = through_a_file(
+                &mut warm,
+                &store,
+                [0, 100, 1 << 20][r.next(3) as usize],
+                &dir,
+            );
         }
         let ticks = warm.ticks();
         if r.next(8) == 0 {
@@ -748,7 +778,7 @@ fn random_history(seed: u64, steps: u64) -> (usize, usize) {
             warm.settle(&g).unwrap();
             let (done, waiting) = assert_true(&store, tip, &warm, &history);
             counts = (counts.0 + done, counts.1 + waiting);
-            assert_eq!(warm.check(&g, 0..warm.ticks()).unwrap(), []);
+            assert!(warm.check(&g, 0..warm.ticks()).unwrap().is_clean());
         }
     }
     counts

@@ -174,6 +174,8 @@ type Tried = Result<Trace, Refusal<&'static str>>;
 struct Model {
     store: Store<'static>,
     session: Option<Session<Arithmetic>>,
+    /// The history that it was opened from.
+    opened: Option<String>,
     nodes: Nodes,
     committed: Nodes,
     last_node: Id,
@@ -209,6 +211,7 @@ impl Model {
         Self {
             store: Store::new(),
             session: None,
+            opened: None,
             nodes: Nodes::new(),
             committed: Nodes::new(),
             last_node: 0,
@@ -506,19 +509,62 @@ impl Model {
         }
         Ok(out)
     }
-    fn save(&self, dir: &Path, name: &str) -> Outcome<()> {
-        let archive = Archive::open(&dir.join("results"), Bits, CAPACITY)?;
-        Ok(archive.save(name, self.session()?)?)
+    /// Save under a name that is free. A saved session keeps its name, so this makes
+    /// another one that is told the same. It runs everything again, where the C library
+    /// takes the results over, so that the two are compared.
+    fn save_as(&self, repository: &mut Repository, name: &str) -> Outcome<()> {
+        let mut session = self.told_the_same(repository)?;
+        let sessions = Sessions::of(repository, Bits, CAPACITY)?;
+        Ok(sessions.save(repository, name, &mut session)?)
+    }
+    fn told_the_same(&self, repository: &mut Repository) -> Outcome<Session<Arithmetic>> {
+        let session = self.session()?;
+        let log = match &self.opened {
+            None => Log::of([0; 32], "", &Bits, session)?.0,
+            Some(name) => {
+                let sessions = Sessions::of(repository, Bits, CAPACITY)?;
+                let mut log = sessions.log(repository, name)?.ok_or("no such history")?;
+                let _ = log.add(&Bits, session)?;
+                log
+            }
+        };
+        let begun = Graph::open(&self.store, log.entries()[0].commit())?;
+        let mut other = Session::new(Arithmetic, &begun, OPTIONS).map_err(refused)?;
+        // Everything runs, once and at the end, and not again after each correction.
+        when(&mut other, Evaluation::OnDemand);
+        let value = |bytes: &[u8]| Bits.decode(bytes).ok_or("no number");
+        for entry in &log.entries()[1..] {
+            let graph = Graph::open(&self.store, other.revision())?;
+            let trace = match entry.fact()? {
+                Fact::Observe { values, .. } => {
+                    let values = values.into_iter().map(|(id, v)| Ok((id, value(v)?)));
+                    let values = values.collect::<Outcome<Vec<_>>>()?;
+                    other.observe(&graph, values)
+                }
+                Fact::Replace {
+                    tick,
+                    node,
+                    value: new,
+                } => other.intervene(&graph, tick, node, new.map(value).transpose()?),
+                Fact::Revise { .. } => other.revise(&Graph::open(&self.store, entry.commit())?),
+                other => return Err(format!("{other:?}").into()),
+            };
+            trace.map_err(refused)?;
+        }
+        when(&mut other, Evaluation::Eager);
+        let graph = Graph::open(&self.store, other.revision())?;
+        other.settle(&graph).map_err(refused)?;
+        Ok(other)
     }
     /// Go on with what either program has saved.
-    fn open(dir: &Path, name: &str) -> Outcome<Self> {
-        let repository = Repository::open(&dir.join("graph"), Durability::System)?;
+    fn open(repository: &mut Repository, name: &str) -> Outcome<Self> {
         let mut model = Self::new();
         model.store = repository.load(Verify::Now)?;
-        let archive = Arc::new(Archive::open(&dir.join("results"), Bits, CAPACITY)?);
-        let session = archive.resume(name, Arithmetic, &model.store, OPTIONS);
+        let sessions = Arc::new(Sessions::of(repository, Bits, CAPACITY)?);
+        let session = sessions.open(repository, name, Arithmetic, &model.store, OPTIONS);
         let session = session.map_err(|error| format!("{error:?}"))?;
         model.session = Some(session.ok_or("no such history")?);
+        model.opened = Some(name.into());
         model.settle()?;
         Ok(model)
     }
@@ -705,7 +751,7 @@ fn learn(dir: &Path) -> Outcome<()> {
     main.told("main")?;
     let mut repository = Repository::create(&dir.join("graph"), Durability::System)?;
     repository.publish("main", &first, &[])?;
-    main.save(dir, "main")?;
+    main.save_as(&mut repository, "main")?;
     for tick in [6, 7, TICKS - 1] {
         let probed = main.probe(tick, PREDICTION, &vec![(X, Some(42.0))])?;
         println!(
@@ -716,7 +762,7 @@ fn learn(dir: &Path) -> Outcome<()> {
 
     // The same history once more, with the answer that was right. Only what
     // is read runs, and what comes out different is replaced.
-    let mut corrected = Model::open(dir, "main")?;
+    let mut corrected = Model::open(&mut repository, "main")?;
     (corrected.trace, corrected.examined) = (vec![], 0);
     let (session, _) = corrected.parts()?;
     when(session, Evaluation::OnDemand);
@@ -740,7 +786,7 @@ fn learn(dir: &Path) -> Outcome<()> {
     println!("replaced {replaced}");
     corrected.told("corrected")?;
     repository.branch("corrected", "main")?;
-    corrected.save(dir, "corrected")?;
+    corrected.save_as(&mut repository, "corrected")?;
 
     let mut clean = line();
     clean.commit()?;
@@ -763,7 +809,8 @@ fn learn(dir: &Path) -> Outcome<()> {
     Ok(())
 }
 fn carry_on(dir: &Path, from: &str, to: &str, ticks: u64) -> Outcome<()> {
-    let mut model = Model::open(dir, from)?;
+    let mut repository = Repository::open(&dir.join("graph"), Durability::System)?;
+    let mut model = Model::open(&mut repository, from)?;
     println!(
         "{}",
         model
@@ -775,9 +822,8 @@ fn carry_on(dir: &Path, from: &str, to: &str, ticks: u64) -> Outcome<()> {
     (model.trace, model.examined) = (vec![], 0);
     model.teach(ticks, false)?;
     model.told(to)?;
-    let mut repository = Repository::open(&dir.join("graph"), Durability::System)?;
     repository.branch(to, from)?;
-    model.save(dir, to)
+    model.save_as(&mut repository, to)
 }
 fn main() -> Outcome<()> {
     let args: Vec<_> = env::args().collect();

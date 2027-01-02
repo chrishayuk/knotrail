@@ -33,6 +33,12 @@ pub(crate) fn options(request: &Value, stop: &Flag) -> Result<Options, Refused> 
         ..Options::DEFAULT
     })
 }
+/// The same options for another session, which is stopped by a flag of its own.
+pub(crate) fn with_stop(options: &Options, stop: &Flag) -> Options {
+    let (mut options, stop) = (options.clone(), stop.clone());
+    options.budget.stop = Some(Arc::new(move || stop.load(Relaxed)));
+    options
+}
 /// The same options with what the request names. Whatever it leaves out stays.
 pub(crate) fn changed(from: &Value, options: &Options) -> Result<Options, Refused> {
     let mut options = options.clone();
@@ -65,7 +71,7 @@ fn work(from: &Value, name: &str, before: Work) -> Result<Work, Refused> {
     })?;
     Ok(work.unwrap_or(before))
 }
-/// The most bytes of results that an archive keeps.
+/// The most bytes that everything derived may take, for all sessions of a repository.
 pub(crate) fn capacity(request: &Value) -> Result<u64, Refused> {
     count(request, "capacity")
 }

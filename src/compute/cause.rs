@@ -49,7 +49,7 @@ impl Method {
         Self {
             version: ops.version(),
             numerics: ops.numerics(),
-            own: ops.method(node),
+            own: ops.methods().and_then(|methods| methods.of(node)),
         }
     }
 }
@@ -61,11 +61,13 @@ impl Cause {
     }
     /// One field whose bytes are these two, one after the other.
     fn field_of(&mut self, field: Field, [first, rest]: [&[u8]; 2]) {
-        self.0.update([field as u8]);
-        self.0
-            .update(((first.len() + rest.len()) as u64).to_le_bytes());
+        let mut start = [field as u8; 1 + size_of::<u64>()];
+        start[1..].copy_from_slice(&((first.len() + rest.len()) as u64).to_le_bytes());
+        self.0.update(start);
         self.0.update(first);
-        self.0.update(rest);
+        if !rest.is_empty() {
+            self.0.update(rest);
+        }
     }
     /// The occurrence is included, so equal siblings keep separate results.
     pub fn operation(method: &Method, node: &Occurrence<'_>) -> Self {

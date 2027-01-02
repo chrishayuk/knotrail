@@ -6,10 +6,8 @@ use crate::{
 };
 use knotrail::{
     ordered2::{
-        commit, import, merge, verify_history, Commit, Durability, Graph, Merged, Repository,
-        Store, Verify,
+        commit, merge, verify_history, Commit, Durability, Graph, Merged, Repository, Store, Verify,
     },
-    snapshot::Snapshot,
     Pin,
 };
 use serde_json::{json, Value};
@@ -115,13 +113,15 @@ impl Shelf {
         })?;
         let commit = prepare(&store)?;
         if let Some(branch) = branch {
-            waited(self.repository()?.lock())?.publish(branch, &commit, &[])?;
+            self.repository()?.publish(branch, &commit, &[])?;
         }
         Ok(hex(&commit.admit(&mut store)?).into())
     }
-    fn repository(&self) -> Result<&Mutex<Repository>> {
+    /// Whoever needs the store too takes that first.
+    pub fn repository(&self) -> Result<MutexGuard<'_, Repository>> {
         let repository = self.repository.as_ref();
-        repository.ok_or_else(|| Refused::request("a store in memory has no branches"))
+        let what = "a store in memory has no branches and keeps no sessions";
+        waited(repository.ok_or_else(|| Refused::request(what))?.lock())
     }
 }
 pub(crate) fn find(request: &Value) -> Result<Arc<Shelf>> {
@@ -157,7 +157,7 @@ fn shelve(repository: Option<Repository>) -> Result<Value> {
 }
 pub(crate) fn heads(request: &Value) -> Result<Value> {
     let shelf = find(request)?;
-    let heads = waited(shelf.repository()?.lock())?.branches()?;
+    let heads = shelf.repository()?.branches()?;
     let head = |(name, tip): (String, Pin)| json!([name, hex(&tip)]);
     Ok(heads.into_iter().map(head).collect())
 }
@@ -167,9 +167,9 @@ pub(crate) fn branch(request: &Value) -> Result<Value> {
     let tip = match (&request["from"], option(&request["commit"], pin)?) {
         (Value::Null, Some(commit)) => {
             let store = shelf.read()?;
-            waited(shelf.repository()?.lock())?.branch_at(name, commit, &store)?
+            shelf.repository()?.branch_at(name, commit, &store)?
         }
-        (_, None) => waited(shelf.repository()?.lock())?.branch(name, text(request, "from")?)?,
+        (_, None) => shelf.repository()?.branch(name, text(request, "from")?)?,
         _ => return Err(Refused::request("a branch starts in one place")),
     };
     Ok(hex(&tip).into())
@@ -179,11 +179,6 @@ pub(crate) fn attach(request: &Value) -> Result<Value> {
     let shelf = find(request)?;
     shelf.write()?.attach(bytes, expected, Verify::Now)?;
     Ok(Value::Null)
-}
-pub(crate) fn import_snapshot(request: &Value) -> Result<Value> {
-    let (bytes, expected) = (unhex(&request["snapshot"])?, pin(&request["pin"])?);
-    let snapshot = Snapshot::open(&bytes, expected, bytes.len())?;
-    find(request)?.add(&request["branch"], |store| Ok(import(store, snapshot)?))
 }
 pub(crate) fn commit_edits(request: &Value) -> Result<Value> {
     let parents = list(request, "parents")?.iter().map(pin);
