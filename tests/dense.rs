@@ -12,6 +12,11 @@ const MAIN: &str = "main";
 const LIMIT: usize = 100;
 const NODES: Id = 3_000;
 const DENSE: &[u8] = b"KTSEG004";
+/// The same with a table of places, which a compaction gives the pack of the graphs.
+const PLACED: &[u8] = b"KTSEG007";
+fn is_dense(bytes: &[u8]) -> bool {
+    bytes.starts_with(DENSE) || bytes.starts_with(PLACED)
+}
 
 struct Dir(PathBuf);
 impl Dir {
@@ -77,7 +82,7 @@ fn read(store: &Store<'_>, tip: Pin) -> String {
 }
 fn dense_pack(repo: &Repository) -> Pack {
     let mut packs = repo.packs().unwrap();
-    packs.retain(|pack| fs::read(&pack.path).unwrap().starts_with(DENSE));
+    packs.retain(|pack| is_dense(&fs::read(&pack.path).unwrap()));
     assert_eq!(packs.len(), 1);
     packs.remove(0)
 }
@@ -96,9 +101,64 @@ fn sum(packs: &[Pack]) -> (u64, u64) {
     packs.iter().fold((0, 0), add)
 }
 fn has_feature(file: &Path) -> bool {
+    has_named(file, "dense")
+}
+fn has_named(file: &Path, name: &str) -> bool {
     let db = rusqlite::Connection::open(file).unwrap();
-    let sql = "SELECT count(*) FROM knotrail_feature WHERE name='dense' AND need='read'";
-    db.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap() == 1
+    let sql = "SELECT count(*) FROM knotrail_feature WHERE name=?1 AND need='read'";
+    db.query_row(sql, [name], |r| r.get::<_, i64>(0)).unwrap() == 1
+}
+/// The pack of the graphs names occurrences by place, and the repository says so to every
+/// program, so that one which does not know it refuses the repository by that name.
+#[test]
+fn the_pack_of_the_graphs_has_a_table_of_places_and_says_so() {
+    let dir = Dir::new("places");
+    let (mut repo, tip) = begin(&dir);
+    let expected = read(&repo.load(Verify::Now).unwrap(), tip);
+    let packs = compact_dense(&mut repo);
+    let first = fs::read(&packs[0].path).unwrap();
+    assert!(first.starts_with(PLACED) && first.ends_with(PLACED));
+    // Each index has a table of its own, so that it can go by itself.
+    for index in &packs[1..3] {
+        assert!(fs::read(&index.path).unwrap().starts_with(PLACED));
+    }
+    assert!(has_named(&dir.file(), "places"));
+    assert!(read(&repo.load(Verify::Now).unwrap(), tip) == expected);
+    drop(repo);
+    // Without the row nobody would have been kept away, so the pack is refused.
+    let db = rusqlite::Connection::open(dir.file()).unwrap();
+    db.execute("DELETE FROM knotrail_feature WHERE name='places'", [])
+        .unwrap();
+    drop(db);
+    let refused = Repository::open(&dir.file(), Durability::System)
+        .and_then(|repo| repo.load(Verify::OnRead).map(drop));
+    assert!(matches!(refused, Err(Failure::Damaged(_))), "{refused:?}");
+    let db = rusqlite::Connection::open(dir.file()).unwrap();
+    let back = "INSERT INTO knotrail_feature (name, version, need) VALUES ('places', 1, 'read')";
+    db.execute(back, []).unwrap();
+    drop(db);
+    // A later version of the feature is refused by its name.
+    let db = rusqlite::Connection::open(dir.file()).unwrap();
+    db.execute(
+        "UPDATE knotrail_feature SET version = 2 WHERE name='places'",
+        [],
+    )
+    .unwrap();
+    drop(db);
+    assert!(Repository::open(&dir.file(), Durability::System).is_err());
+    let db = rusqlite::Connection::open(dir.file()).unwrap();
+    db.execute(
+        "UPDATE knotrail_feature SET version = 1 WHERE name='places'",
+        [],
+    )
+    .unwrap();
+    drop(db);
+    // The way back takes the row away.
+    let mut repo = Repository::open(&dir.file(), Durability::System).unwrap();
+    let store = repo.load(Verify::Now).unwrap();
+    repo.compact(&store, &[], LIMIT).unwrap();
+    assert!(!has_named(&dir.file(), "places"));
+    assert!(read(&repo.load(Verify::Now).unwrap(), tip) == expected);
 }
 
 #[test]
@@ -184,7 +244,8 @@ fn damage_is_named_and_stays_where_it_is() {
     let backup = repo.backup(&dir.0.join("backup")).unwrap();
     assert_eq!(repo.damaged_blocks().unwrap(), []);
     let whole = fs::read(&pack.path).unwrap();
-    let start = whole.len() - 24;
+    // The foot ends with the length and the magic, and the table has two more numbers.
+    let start = whole.len() - if whole.ends_with(PLACED) { 40 } else { 24 };
     let start = u64::from_le_bytes(whole[start..start + 8].try_into().unwrap()) as usize;
     let (mut lost, mut most, mut lists) = (0, 0, 0);
     for at in (8..start).step_by(start / 60) {
@@ -455,7 +516,7 @@ fn a_large_commit_is_dense_where_others_are() {
     let packs = repo.packs().unwrap();
     // What changed is in a pack of its own, if that takes less.
     assert!([5, 6].contains(&packs.len()));
-    let is_dense = |pack: &&Pack| fs::read(&pack.path).unwrap().starts_with(DENSE);
+    let is_dense = |pack: &&Pack| is_dense(&fs::read(&pack.path).unwrap());
     assert_eq!(packs.iter().filter(is_dense).count(), 4);
     let mut whole = repo.load(Verify::Now).unwrap();
     let expected = read(&whole, next.pin());
@@ -625,7 +686,7 @@ fn later_commits_are_indexed_too() {
     assert_eq!(verify_history(&store, last, LIMIT).unwrap(), 5);
     indexed(&store, last);
     let usual = repo.compact(&store, &[], LIMIT).unwrap();
-    assert!(!fs::read(usual.path).unwrap().starts_with(DENSE));
+    assert!(!is_dense(&fs::read(usual.path).unwrap()));
     assert!(!has_feature(&dir.file()));
 }
 

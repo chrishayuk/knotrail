@@ -18,6 +18,11 @@ from ordered2_reader import (
 DENSE_MAGIC = b"KTSEG004"
 # Objects, blocks, position of the first digest, length of the file, magic.
 FOOT = struct.Struct("<QQQQ8s")
+# The same with a table of places, which also says how many places and where it begins.
+PLACED_MAGIC = b"KTSEG007"
+PLACED_FOOT = struct.Struct("<QQQQQQ8s")
+SECTION_PLACES = 128
+SECTION_HEAD = struct.Struct("<QQB")
 BLOCK_ENTRY = struct.Struct("<QQ")
 
 AS_THEY_ARE, CHUNKS, CHANGES = 0, 1, 2
@@ -53,7 +58,7 @@ MAX_VAR_SIZE = 10
 MAX_WIDTH = 64
 BITS_PER_BYTE = 8
 
-NEAR, STEPS, VARS, TABLE = range(4)
+NEAR, STEPS, VARS, TABLE, PLACED, SOME_PLACED = range(6)
 FIRST_BESIDE = 8
 SHIFTS = 4
 MAX_TABLE = 16
@@ -63,7 +68,8 @@ RESOURCE_SIZE = 40
 # In front of the origin of a use: edge, target, weight and port.
 USE_HEAD = struct.Struct("<QQQI")
 
-Directory = namedtuple("Directory", "digests blocks end")  # blocks: [(first object, position)]
+# blocks: [(first object, position)], places: the values of the table of places, or None.
+Directory = namedtuple("Directory", "digests blocks end places")
 Property = namedtuple("Property", "name kind common")
 
 
@@ -91,7 +97,12 @@ def read_bits(cursor, count, width):
 
 
 class Fields(Cursor):
-    """Reads the numbers and columns of a block one after the other."""
+    """Reads the numbers and columns of a block one after the other. `places` is the table of
+    places of its pack, or None if it has none."""
+
+    def __init__(self, data, offset=0, places=None):
+        super().__init__(data, offset)
+        self.places = places
 
     def var(self):
         number = 0
@@ -108,11 +119,20 @@ class Fields(Cursor):
         require(width <= MAX_WIDTH, "numbers are wider than a u64")
         return [wrap(least + number) for number in read_bits(self, count, width)]
 
-    def column(self, count, *others):
-        """column(count; others). The caller has to limit the count."""
+    def column(self, count, *others, outer=True):
+        """column(count; others). The caller has to limit the count. An inner column of the
+        forms 4 and 5 has one of the forms 0 to 3."""
         if count == 0:
             return []
         form = self.number(U8)
+        require(outer or form <= TABLE, "a column of places in another one")
+        if form in (PLACED, SOME_PLACED):
+            require(self.places is not None, "places in a pack without a table of them")
+            which = self.column(count, outer=False)
+            if form == PLACED:
+                return [self.place(place) for place in which]
+            others = iter(self.column(which.count(0), outer=False))
+            return [self.place(place - 1) if place else next(others) for place in which]
         if form == NEAR:
             return self.near(count)
         if form == STEPS:
@@ -131,6 +151,10 @@ class Fields(Cursor):
         return [wrap((number << shift) + unfold(distance))
                 for number, distance in zip(others[other], distances)]
 
+    def place(self, place):
+        require(place < len(self.places), "a place that the table does not have")
+        return self.places[place]
+
     def table(self, count):
         size = self.number(U8)
         require(1 <= size <= MAX_TABLE, "wrong size of a table")
@@ -147,17 +171,40 @@ class Fields(Cursor):
 
 # ---- The file ----
 
+def is_dense(data):
+    return data[:len(DENSE_MAGIC)] in (DENSE_MAGIC, PLACED_MAGIC)
+
+
+def directory_start(data):
+    """Where the directory begins, as the foot says, without any check."""
+    foot = PLACED_FOOT if data.endswith(PLACED_MAGIC) else FOOT
+    return foot.unpack_from(data, len(data) - foot.size)[2]
+
+
 def check_directory(data, expected_pin):
     """Check everything from the first digest to the end of the file."""
-    smallest = len(DENSE_MAGIC) + FOOT.size
-    require(len(data) >= smallest, "pack is shorter than its magic and foot")
-    require(data[:len(DENSE_MAGIC)] == DENSE_MAGIC, "wrong magic at the start of a pack")
-    count, block_count, end, length, magic = FOOT.unpack_from(data, len(data) - FOOT.size)
-    require(magic == DENSE_MAGIC, "wrong magic at the end of a pack")
+    magic = data[:len(DENSE_MAGIC)]
+    require(magic in (DENSE_MAGIC, PLACED_MAGIC), "wrong magic at the start of a pack")
+    foot = PLACED_FOOT if magic == PLACED_MAGIC else FOOT
+    require(len(data) >= len(magic) + foot.size, "pack is shorter than its magic and foot")
+    fields = foot.unpack_from(data, len(data) - foot.size)
+    if magic == PLACED_MAGIC:
+        count, block_count, end, place_count, table_at, length, last = fields
+    else:
+        (count, block_count, end, length, last), place_count, table_at = fields, 0, None
+    require(last == magic, "wrong magic at the end of a pack")
     require(length == len(data), "wrong length of a pack")
-    size = count * (PIN_SIZE + U32) + block_count * BLOCK_ENTRY.size + FOOT.size
-    require(end >= len(DENSE_MAGIC) and end + size == length, "wrong size of the directory")
+    size = count * (PIN_SIZE + U32) + block_count * BLOCK_ENTRY.size
+    require(end >= len(DENSE_MAGIC), "wrong size of the directory")
+    if table_at is None:
+        require(end + size + foot.size == length, "wrong size of the directory")
+    else:
+        require(end + size == table_at and table_at <= length - foot.size,
+                "wrong size of the directory")
     require(digest(data[end:]) == expected_pin, "wrong pin of a pack")
+    places = None
+    if table_at is not None:
+        places = read_places(data[table_at:length - foot.size], place_count)
 
     cursor = Cursor(data, end)
     digests = [cursor.pin() for _ in range(count)]
@@ -168,7 +215,28 @@ def check_directory(data, expected_pin):
     ordered = [digests[number] for number in order]
     require(all(a < b for a, b in zip(ordered, ordered[1:])), "digests are not ascending")
     check_blocks(blocks, count, end)
-    return Directory(digests, blocks, end)
+    return Directory(digests, blocks, end, places)
+
+
+def read_places(raw, count):
+    """The values of a table of places with so many, which has to end with these bytes."""
+    require(count >= 1, "a table without places")
+    sections = -(-count // SECTION_PLACES)
+    heads_size = sections * SECTION_HEAD.size
+    require(heads_size <= len(raw), "a table shorter than its sections")
+    bits, places, at = Cursor(raw, heads_size), [], 0
+    for section in range(sections):
+        base, begins, width = SECTION_HEAD.unpack_from(raw, section * SECTION_HEAD.size)
+        require(width <= MAX_WIDTH, "places are wider than a u64")
+        require(begins == at, "a section of places begins elsewhere")
+        length = min(SECTION_PLACES, count - section * SECTION_PLACES)
+        distances = read_bits(bits, length, width)
+        at += -(-length * width // BITS_PER_BYTE)
+        for distance in distances:
+            require(base + distance <= U64_MAX, "a place beyond 64 bits")
+            places.append(base + distance)
+    bits.finish("a table of places")
+    return places
 
 
 def check_blocks(blocks, count, end):
@@ -192,7 +260,7 @@ def check_pack(data, expected_pin):
         if raw[0] == CHANGES:
             check_changes(raw, first, after - first, directory.digests, objects, depths)
             continue
-        made = read_block(raw, after - first, directory.digests)
+        made = read_block(raw, after - first, directory.digests, directory.places)
         for pin, raw in zip(directory.digests[first:after], made):
             require(digest(raw) == pin, "wrong object digest")
             objects[pin] = raw
@@ -201,9 +269,9 @@ def check_pack(data, expected_pin):
 
 # ---- Blocks ----
 
-def read_block(raw, count, digests):
+def read_block(raw, count, digests, places=None):
     """The bytes of the objects of one block, which has to have as many as count."""
-    cursor = Fields(raw)
+    cursor = Fields(raw, places=places)
     kind = cursor.number(U8)
     require(kind in (AS_THEY_ARE, CHUNKS), "unknown kind of block")
     if kind == AS_THEY_ARE:

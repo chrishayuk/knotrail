@@ -6,6 +6,8 @@ use crate::Error;
 
 /// Distinct values that a table can have.
 const TABLE: usize = 16;
+/// A column is looked for in the table of places only if one of so many values is there.
+const LOOKED_AT: usize = 8;
 /// Tags from here on relate a column to another one.
 const RELATED: u8 = 8;
 /// A related value can be this many powers of two from the other, itself included.
@@ -23,6 +25,102 @@ mod form {
     pub const EACH: u8 = 2;
     /// The distinct ones, then which of them.
     pub const TABLE: u8 = 3;
+    /// Places in the table of the pack, see [`super::Places`].
+    pub const PLACED: u8 = 4;
+    /// Places in it, and the values that it does not have.
+    pub const SOME_PLACED: u8 = 5;
+}
+/// Values that a pack names by where they stand in a table of its own. A reader trusts
+/// nothing about them: they need not be ordered or distinct.
+pub(crate) trait Places {
+    /// The value at this place, or None if there is no such place.
+    fn value(&self, place: u64) -> Option<u64>;
+}
+impl Places for Vec<u64> {
+    fn value(&self, place: u64) -> Option<u64> {
+        let place = usize::try_from(place).ok()?;
+        self.get(place).copied()
+    }
+}
+/// An ascending table of places, with what finds a value in it quickly: for each value of
+/// its highest bits, where values with them begin.
+pub(crate) struct Lookup {
+    places: Vec<u64>,
+    starts: Vec<u32>,
+    shift: u32,
+}
+/// About so many places for each value of the highest bits.
+const BUCKET: usize = 64;
+impl Lookup {
+    /// Of values that are ascending, each once, and fewer than 2^32.
+    pub fn new(places: Vec<u64>) -> Self {
+        let bits = (places.len() / BUCKET).max(1).ilog2().min(24);
+        let shift = u64::BITS - bits;
+        let mut starts = vec![0u32; (1 << bits) + 1];
+        for (place, value) in places.iter().enumerate() {
+            let bucket = (value.checked_shr(shift).unwrap_or(0)) as usize;
+            starts[bucket + 1] = place as u32 + 1;
+        }
+        // Where none begins, the next one does.
+        for i in 1..starts.len() {
+            starts[i] = starts[i].max(starts[i - 1]);
+        }
+        Self {
+            places,
+            starts,
+            shift,
+        }
+    }
+    pub fn places(&self) -> &Vec<u64> {
+        &self.places
+    }
+    pub fn is_empty(&self) -> bool {
+        self.places.is_empty()
+    }
+    fn find(&self, value: u64) -> Option<usize> {
+        let bucket = value.checked_shr(self.shift).unwrap_or(0) as usize;
+        let (from, to) = (
+            self.starts[bucket] as usize,
+            self.starts[bucket + 1] as usize,
+        );
+        let found = self.places[from..to].binary_search(&value).ok()?;
+        Some(from + found)
+    }
+}
+/// The bytes of a column in one of the forms that name no other column and no place.
+fn plain(values: &[u64]) -> Vec<u8> {
+    let mut out = Out::default();
+    out.numbers(values, &[]);
+    out.0
+}
+/// A column as places in an ascending table, if that names at least one of the first
+/// [`LOOKED_AT`] values. The form, then its bytes.
+fn placed(values: &[u64], places: &Lookup) -> Option<(u8, Vec<u8>)> {
+    // Columns of counts and slots are never in the table, and a search of each costs.
+    if !values
+        .iter()
+        .take(LOOKED_AT)
+        .any(|v| places.find(*v).is_some())
+    {
+        return None;
+    }
+    let found: Vec<_> = values.iter().map(|v| places.find(*v)).collect();
+    if found.iter().all(Option::is_none) {
+        return None;
+    }
+    if found.iter().all(Option::is_some) {
+        let places: Vec<_> = found.into_iter().flatten().map(|p| p as u64).collect();
+        return Some((form::PLACED, plain(&places)));
+    }
+    let which: Vec<_> = found
+        .iter()
+        .map(|p| p.map_or(0, |p| p as u64 + 1))
+        .collect();
+    let others = values.iter().zip(&found).filter(|(_, p)| p.is_none());
+    let others: Vec<_> = others.map(|(v, _)| *v).collect();
+    let mut bytes = plain(&which);
+    bytes.extend(plain(&others));
+    Some((form::SOME_PLACED, bytes))
 }
 
 fn width(value: u64) -> usize {
@@ -40,10 +138,11 @@ fn var_len(value: u64) -> usize {
     width(value).max(1).div_ceil(7)
 }
 
-/// Bytes of a block under construction.
+/// Bytes of a block under construction, and the ascending table of places of its pack if
+/// it has one.
 #[derive(Default)]
-pub(super) struct Out(pub Vec<u8>);
-impl Out {
+pub(super) struct Out<'p>(pub Vec<u8>, pub Option<&'p Lookup>);
+impl Out<'_> {
     pub fn byte(&mut self, value: u8) {
         self.0.push(value);
     }
@@ -110,6 +209,13 @@ impl Out {
             let size = 1 + table.iter().map(|v| var_len(*v)).sum::<usize>() + which;
             best = best.min((size, form::TABLE));
         }
+        if let Some((tag, bytes)) = self.1.and_then(|places| placed(values, places)) {
+            if bytes.len() < best.0 {
+                self.byte(tag);
+                self.raw(&bytes);
+                return;
+            }
+        }
         self.byte(best.1);
         match (best.1, table) {
             (form::NEAR, _) => self.near(all),
@@ -153,12 +259,17 @@ fn table(values: &[u64]) -> Option<Vec<u64>> {
     Some(found)
 }
 
-/// Bounds-checked reader of what [`Out`] wrote.
+/// Bounds-checked reader of what [`Out`] wrote, with the table of places of its pack if it
+/// has one.
 #[derive(Clone, Copy)]
-pub(super) struct In<'a>(&'a [u8]);
+pub(super) struct In<'a>(&'a [u8], Option<&'a dyn Places>);
 impl<'a> In<'a> {
     pub fn new(bytes: &'a [u8]) -> Self {
-        Self(bytes)
+        Self(bytes, None)
+    }
+    /// One whose columns can name values of a table of places.
+    pub fn placed(bytes: &'a [u8], places: Option<&'a dyn Places>) -> Self {
+        Self(bytes, places)
     }
     pub fn raw(&mut self, len: usize) -> Result<&'a [u8], Error> {
         let (head, rest) = self.0.split_at_checked(len).ok_or(Error::Invalid)?;
@@ -237,11 +348,19 @@ impl<'a> In<'a> {
     /// Read a column that was written with the same others. **The caller has limited the
     /// length,** since a constant column says nothing about it.
     pub fn numbers(&mut self, len: usize, others: &[&[u64]]) -> Result<Vec<u64>, Error> {
+        self.column(len, others, true)
+    }
+    /// The same, where places and other columns may be named only if `is_outer`.
+    fn column(&mut self, len: usize, others: &[&[u64]], is_outer: bool) -> Result<Vec<u64>, Error> {
         let mut out = Vec::with_capacity(len);
         if len == 0 {
             return Ok(out);
         }
-        match self.byte()? {
+        let tag = self.byte()?;
+        if !is_outer && tag > form::TABLE {
+            return Err(Error::Invalid);
+        }
+        match tag {
             form::NEAR => self.near(len, |v| out.push(v))?,
             form::STEPS => {
                 let mut last = self.var()?;
@@ -272,6 +391,24 @@ impl<'a> In<'a> {
                 })?;
                 if !is_there {
                     return Err(Error::Invalid);
+                }
+            }
+            form::PLACED => {
+                let places = self.1.ok_or(Error::Invalid)?;
+                for place in self.column(len, &[], false)? {
+                    out.push(places.value(place).ok_or(Error::Invalid)?);
+                }
+            }
+            form::SOME_PLACED => {
+                let places = self.1.ok_or(Error::Invalid)?;
+                let which = self.column(len, &[], false)?;
+                let count = which.iter().filter(|w| **w == 0).count();
+                let mut others = self.column(count, &[], false)?.into_iter();
+                for which in which {
+                    out.push(match which.checked_sub(1) {
+                        Some(place) => places.value(place).ok_or(Error::Invalid)?,
+                        None => others.next().ok_or(Error::Invalid)?,
+                    });
                 }
             }
             tag => {
@@ -315,6 +452,102 @@ mod tests {
         assert!(both_ways(&owners, &[]) < 100 * 8);
         let far: Vec<u64> = (0..64).map(|i| [0, u64::MAX, 5][i % 3]).collect();
         assert!(both_ways(&far, &[]) < 40);
+    }
+    fn placed_both_ways(values: &[u64], places: &Vec<u64>) -> (u8, usize) {
+        let lookup = Lookup::new(places.clone());
+        let mut out = Out(vec![], Some(&lookup));
+        out.numbers(values, &[]);
+        let mut read = In::placed(&out.0, Some(places));
+        assert_eq!(read.numbers(values.len(), &[]).unwrap(), values);
+        read.finish().unwrap();
+        for cut in 0..out.0.len() {
+            let mut read = In::placed(&out.0[..cut], Some(places));
+            assert!(read.numbers(values.len(), &[]).is_err());
+        }
+        (out.0[0], out.0.len())
+    }
+    #[test]
+    fn values_come_back_from_their_places() {
+        let places: Vec<u64> = (0..1000u64)
+            .map(|i| i.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1)
+            .collect();
+        let mut places = places;
+        places.sort_unstable();
+        // In ascending order they take close to nothing.
+        let (tag, len) = placed_both_ways(&places[100..228], &places);
+        assert_eq!((tag, len), (form::PLACED, 5));
+        // Scattered ones take the bits of a place.
+        let scattered: Vec<u64> = (0..128).map(|i| places[(i * 379) % 1000]).collect();
+        let (tag, len) = placed_both_ways(&scattered, &places);
+        assert!(tag == form::PLACED && len < 4 + 128 * 10 / 8, "{len}");
+        // Some that are not there.
+        let mut some = scattered.clone();
+        some[5] = 2;
+        some[77] = u64::MAX;
+        assert_eq!(placed_both_ways(&some, &places).0, form::SOME_PLACED);
+        // Small numbers are not looked for where they would cost more.
+        assert!(placed_both_ways(&[0, 1, 2, 3], &places).0 < form::PLACED);
+    }
+    #[test]
+    fn every_value_of_a_lookup_is_found_and_no_other() {
+        let mut seed = 3u64;
+        for len in [1usize, 2, 63, 64, 65, 1000, 70_000] {
+            let mut places: Vec<u64> = (0..len)
+                .map(|_| {
+                    seed = seed.wrapping_mul(0x5851_f42d_4c95_7f2d).wrapping_add(1);
+                    seed >> (seed % 40)
+                })
+                .chain([0, u64::MAX])
+                .collect();
+            places.sort_unstable();
+            places.dedup();
+            let lookup = Lookup::new(places.clone());
+            for (i, v) in places.iter().enumerate() {
+                assert_eq!(lookup.find(*v), Some(i));
+                for near in [v.wrapping_add(1), v.wrapping_sub(1)] {
+                    assert_eq!(lookup.find(near), places.binary_search(&near).ok());
+                }
+            }
+        }
+    }
+    #[test]
+    fn places_that_are_not_there_are_refused() {
+        let places = vec![10, 20, 30];
+        let lookup = Lookup::new(places.clone());
+        let mut out = Out(vec![], Some(&lookup));
+        out.numbers(&[30, 10, 20, 20, 30, 10, 20, 30], &[]);
+        assert_eq!(out.0[0], form::PLACED);
+        // Without a table.
+        assert_eq!(In::new(&out.0).numbers(8, &[]), Err(Error::Invalid));
+        // With one that is too short.
+        let short = vec![10, 20];
+        assert_eq!(
+            In::placed(&out.0, Some(&short)).numbers(8, &[]),
+            Err(Error::Invalid)
+        );
+        // Places in a column of places, or a column that names another one.
+        for inner in [form::PLACED, form::SOME_PLACED, RELATED] {
+            let bytes = [form::PLACED, inner, 0, 0];
+            assert_eq!(
+                In::placed(&bytes, Some(&places)).numbers(1, &[&[1]]),
+                Err(Error::Invalid)
+            );
+        }
+        // More values outside the table than the places say, or fewer.
+        let bytes = [form::SOME_PLACED, form::NEAR, 0, 0, form::NEAR, 7, 0];
+        assert_eq!(
+            In::placed(&bytes, Some(&places)).numbers(1, &[]),
+            Ok(vec![7])
+        );
+        let mut longer = bytes.to_vec();
+        longer.extend([form::NEAR, 7, 0]);
+        let mut read = In::placed(&longer, Some(&places));
+        read.numbers(1, &[]).unwrap();
+        assert!(read.finish().is_err());
+        assert_eq!(
+            In::placed(&bytes[..4], Some(&places)).numbers(1, &[]),
+            Err(Error::Invalid)
+        );
     }
     #[test]
     fn numbers_of_every_width_come_back() {

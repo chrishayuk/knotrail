@@ -798,11 +798,22 @@ impl Repository {
         #[cfg(feature = "dense")]
         let mut lists = None;
         #[cfg(feature = "dense")]
+        let mut has_places = false;
+        #[cfg(feature = "dense")]
         if is_dense {
             lists = match super::changes::short_lists(store, &order.edits) {
                 // A list is written whole if the graph behind it cannot be read.
                 Err(Failure::Graph(e)) if e != Error::Unread => None,
                 lists => lists?,
+            };
+            // Each pack names the occurrences of the graphs by place, in a table of its own,
+            // so that an index can still go by itself.
+            let places = match store.node_keys(&order.nodes()) {
+                Ok(places) => places,
+                Err(e) => {
+                    self.discard(&made);
+                    return Err(e);
+                }
             };
             // Each index has a pack of its own, so that it can go.
             for part in [None].into_iter().chain(Derived::ALL.map(Some)) {
@@ -813,8 +824,10 @@ impl Repository {
                 if let (None, Some((_, lists))) = (part, &lists) {
                     ids.retain(|id| !lists.contains(id));
                 }
-                let pack = (self.files)
-                    .install(&mut made, |out| store.pack_dense(&ids, &order.bases, out));
+                has_places |= !places.is_empty();
+                let pack = (self.files).install(&mut made, |out| {
+                    store.pack_dense(&ids, &order.bases, places.clone(), out)
+                });
                 match pack {
                     Ok(pack) => packed.push(pack),
                     Err(e) => {
@@ -891,6 +904,7 @@ impl Repository {
                     true => super::dense::begin(tx)?,
                     false => super::dense::end(tx)?,
                 }
+                super::dense::places(tx, has_places)?;
                 // No chunk needs another segment any more.
                 super::changes::end(tx)?;
                 if has_lists {
@@ -1212,7 +1226,8 @@ mod tests {
         });
     }
     /// **A compaction reads the chunks behind a list once for it, and once to write them.** For
-    /// a while it read them three times for the list alone.
+    /// a while it read them three times for the list alone. The leaves of `N` are read once
+    /// more for the table of places, and here they are less than half of all objects.
     #[cfg(feature = "dense")]
     #[test]
     fn a_compaction_does_not_read_for_each_step_of_a_list() {
@@ -1257,7 +1272,7 @@ mod tests {
         repo.compact_dense(&store, &[], 1_000).unwrap();
         let asked = ASKED.get();
         eprintln!("asked {asked} of {objects}");
-        assert!(asked < 2 * objects, "{asked} of {objects}");
+        assert!(2 * asked < 5 * objects, "{asked} of {objects}");
         let store = repo.load(Verify::Now).unwrap();
         assert_eq!(verify_history(&store, tip, 1_000), Ok(COMMITS as usize + 1));
     }

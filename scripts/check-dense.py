@@ -27,7 +27,7 @@ def dense_packs(path):
     found = {}
     for each in sorted(path.rglob("*.pack")) if path.is_dir() else [path]:
         data = each.read_bytes()
-        if data.startswith(dense.DENSE_MAGIC):
+        if dense.is_dense(data):
             found.setdefault(parse_pin(each.suffixes[-2][1:]), set()).add(data)
     return found
 
@@ -45,7 +45,7 @@ def flip(data, pin, objects, chance):
     place = chance.randrange(len(data))
     changed[place] ^= chance.randrange(1, 256)
     changed = bytes(changed)
-    _, _, end, _, _ = dense.FOOT.unpack_from(data, len(data) - dense.FOOT.size)
+    end = dense.directory_start(data)
     where = "block" if place < end else "directory"
     if place >= end and chance.random() < 0.5:
         pin, where = digest(changed[end:]), "directory with its pin"

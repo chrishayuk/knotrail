@@ -54,11 +54,11 @@ fn common(old: &[u8], new: &[u8]) -> (usize, usize) {
 /// Steps of one kind are written together.
 #[derive(Default)]
 struct Steps {
-    out: Out,
-    now: Option<(u64, u64, Out)>,
+    out: Out<'static>,
+    now: Option<(u64, u64, Out<'static>)>,
 }
 impl Steps {
-    fn add(&mut self, step: u64) -> &mut Out {
+    fn add(&mut self, step: u64) -> &mut Out<'static> {
         if self.now.as_ref().is_none_or(|(is, ..)| *is != step) {
             self.end();
         }

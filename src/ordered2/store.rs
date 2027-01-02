@@ -348,16 +348,18 @@ impl<'b> Store<'b> {
         }
     }
     /// The same in the dense form, leaves first. Nothing that has to be read from a
-    /// repository stays in memory. `bases` has for some of the chunks another one that they
-    /// differ little from.
+    /// repository stays in memory but the table of places. `bases` has for some of the
+    /// chunks another one that they differ little from. With `places` the pack has a table
+    /// of them, see [`Self::node_keys`].
     #[cfg(feature = "dense")]
     pub(crate) fn pack_dense(
         &self,
         ids: &[Pin],
         bases: &ByPin<Pin>,
+        places: Vec<u64>,
         out: &mut impl Write,
     ) -> Result<Pin, Failure> {
-        let mut writer = super::dense::DenseWriter::new(out)?;
+        let mut writer = super::dense::DenseWriter::placed(out, places)?;
         let mut above: Vec<Vec<Pin>> = vec![];
         let mut put = |id: &Pin, level: u8| -> Result<Option<u8>, Failure> {
             let body = self.once(&[*id]).remove(0)?;
@@ -391,6 +393,20 @@ impl<'b> Store<'b> {
             }
         }
         Ok(writer.finish()?.0)
+    }
+    /// The keys of every leaf of `N` among these objects, in no order and perhaps more than
+    /// once. Each is compared with its digest.
+    #[cfg(feature = "dense")]
+    pub(crate) fn node_keys(&self, ids: &[Pin]) -> Result<Vec<u64>, Failure> {
+        let mut keys = vec![];
+        for id in ids {
+            let body = self.once(&[*id]).remove(0)?;
+            if pin(&body) != *id {
+                return Err(Error::Damaged.into());
+            }
+            keys.extend(super::dense::node_keys(&body).unwrap_or_default());
+        }
+        Ok(keys)
     }
     /// Write distinct objects as one segment, bodies in the given order, and
     /// return its pin. Each body is rehashed so that damage never spreads.

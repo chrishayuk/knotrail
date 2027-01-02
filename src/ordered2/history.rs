@@ -139,6 +139,12 @@ pub(crate) struct Order {
 }
 #[cfg(feature = "dense")]
 impl Order {
+    /// Those of `N`.
+    pub fn nodes(&self) -> Vec<Pin> {
+        let all = self.pins.iter().zip(&self.maps);
+        let nodes = all.filter(|(_, map)| **map == Some(Map::Nodes));
+        nodes.map(|(pin, _)| *pin).collect()
+    }
     /// Those of an index, or without it those that are of none.
     pub fn of(&self, derived: Option<Derived>) -> Vec<Pin> {
         let all = self.pins.iter().zip(&self.maps);

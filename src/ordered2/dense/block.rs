@@ -1,6 +1,6 @@
 //! Several chunks of one map and level in one block, and the bytes of each made again.
 use super::{
-    column::{In, Out},
+    column::{In, Lookup, Out, Places},
     record::{Parts, Records, MOST},
 };
 use crate::{
@@ -101,6 +101,17 @@ pub(super) fn len(bytes: &[u8], map: Map) -> Option<usize> {
     let chunk = Chunk::open(bytes, map.shape()).ok()?;
     Some(chunk.len)
 }
+/// The keys of a chunk of level 0 of `N`, and None for anything else or what cannot be read.
+#[cfg_attr(not(feature = "dense"), allow(dead_code))]
+pub(crate) fn node_keys(bytes: &[u8]) -> Option<Vec<u64>> {
+    if place(bytes)? != (Map::Nodes, 0) {
+        return None;
+    }
+    let chunk = Chunk::open(bytes, Map::Nodes.shape()).ok()?;
+    (0..chunk.len)
+        .map(|i| chunk.key(i).ok().map(|k| k[0]))
+        .collect()
+}
 /// Runs of slots that follow each other in the row of one owner.
 fn runs(keys: &[Key]) -> [Vec<u64>; 3] {
     let [mut owners, mut slots, mut lens] = [const { Vec::<u64>::new() }; 3];
@@ -120,10 +131,14 @@ fn runs(keys: &[Key]) -> [Vec<u64>; 3] {
 /// Write chunks of one map and level, which have at most [`MOST`] entries.
 ///
 /// An error only says that these chunks do not fit this form.
+///
+/// Their columns can name values of `places`, which has to be ascending, by where they stand
+/// in it.
 pub(super) fn chunks(
     objects: &[&[u8]],
     (map, level): (Map, u8),
     numbers: &impl Numbers,
+    places: Option<&Lookup>,
 ) -> Result<Vec<u8>, Error> {
     let shape = map.shape();
     let (mut lens, mut keys, mut values) = (vec![], vec![], vec![]);
@@ -138,7 +153,7 @@ pub(super) fn chunks(
     if keys.is_empty() || keys.len() > MOST {
         return Err(Error::Limit);
     }
-    let mut out = Out::default();
+    let mut out = Out(vec![], places);
     out.byte(form::CHUNKS);
     out.byte(shape.tag);
     out.byte(level);
@@ -199,12 +214,15 @@ pub(super) fn chunks(
 /// Make the objects of a block again, which has so many, and give each to `each`, in order.
 ///
 /// **Nothing says yet that they are right.** Whoever gets them compares their digests.
+///
+/// `places` is the table of places of the pack, if it has one.
 pub(super) fn read(
     (bytes, objects): (&[u8], usize),
     named: Named<'_>,
+    places: Option<&dyn Places>,
     mut each: impl FnMut(Vec<u8>) -> Result<(), Error>,
 ) -> Result<(), Error> {
-    let mut r = In::new(bytes);
+    let mut r = In::placed(bytes, places);
     match r.byte()? {
         form::PLAIN => {
             if r.limited(PLAIN)? != objects {

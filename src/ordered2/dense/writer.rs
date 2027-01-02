@@ -7,9 +7,10 @@ use super::{
 };
 use super::{
     block::{self, Numbers},
+    column::{Lookup, Places},
     names::Names,
     record::{ENOUGH, MOST},
-    LONG, MAGIC,
+    table, LONG, MAGIC, PLACED_MAGIC,
 };
 use crate::{ordered2::schema::Map, Error, Pin};
 use sha2::{Digest, Sha256};
@@ -37,6 +38,8 @@ pub(crate) struct DenseWriter<W> {
     /// Chunks that are written as changes. They have their numbers already.
     #[cfg(feature = "dense")]
     later: Changes,
+    /// The table of places, ascending and each once. Empty if the pack has none.
+    places: Lookup,
 }
 /// See [`DenseWriter::put_change`].
 #[cfg(feature = "dense")]
@@ -54,9 +57,24 @@ struct Changes {
 #[cfg(feature = "dense")]
 const RESTING: u8 = 64;
 impl<W: Write> DenseWriter<W> {
-    pub fn new(mut out: W) -> io::Result<Self> {
-        out.write_all(MAGIC)?;
+    pub fn new(out: W) -> io::Result<Self> {
+        Self::placed(out, vec![])
+    }
+    /// One whose pack has a table of these places, if there are any. Columns can then name
+    /// them by where they stand. Without places the pack is the same as from [`Self::new`].
+    pub fn placed(mut out: W, mut places: Vec<u64>) -> io::Result<Self> {
+        places.sort_unstable();
+        places.dedup();
+        if u32::try_from(places.len()).is_err() {
+            return Err(io::Error::other("more places than a table can have"));
+        }
+        out.write_all(if places.is_empty() {
+            MAGIC
+        } else {
+            PLACED_MAGIC
+        })?;
         Ok(Self {
+            places: Lookup::new(places),
             out,
             at: MAGIC.len() as u64,
             names: Names::default(),
@@ -197,7 +215,8 @@ impl<W: Write> DenseWriter<W> {
         #[cfg(feature = "dense")]
         self.flush_changes()?;
         let bodies: Vec<_> = waiting.objects.iter().map(|o| &o.1[..]).collect();
-        let made = block::chunks(&bodies, (map, level), &self.names);
+        let places = (!self.places.is_empty()).then_some(&self.places);
+        let made = block::chunks(&bodies, (map, level), &self.names, places);
         // **Only what was read back is written in this form.** Anything unusual, such as a
         // chunk that somebody forged, stays as it is.
         let made = made.ok().filter(|made| self.gives(made, &bodies));
@@ -207,9 +226,12 @@ impl<W: Write> DenseWriter<W> {
     fn gives(&self, made: &[u8], bodies: &[&[u8]]) -> bool {
         let mut left = bodies.iter();
         let named = |n: usize| self.names.get(n);
-        let read = block::read((made, bodies.len()), &named, |bytes| match left.next() {
-            Some(body) if **body == bytes => Ok(()),
-            _ => Err(Error::Invalid),
+        let places = (!self.places.is_empty()).then_some(self.places.places() as &dyn Places);
+        let read = block::read((made, bodies.len()), &named, places, |bytes| {
+            match left.next() {
+                Some(body) if **body == bytes => Ok(()),
+                _ => Err(Error::Invalid),
+            }
         });
         read.is_ok() && left.next().is_none()
     }
@@ -264,11 +286,23 @@ impl<W: Write> DenseWriter<W> {
             directory.put(&mut self.out, &first.to_le_bytes())?;
             directory.put(&mut self.out, &at.to_le_bytes())?;
         }
-        let end = self.at + directory.len + super::FOOT as u64;
-        for number in [objects, self.blocks.len() as u64, self.at, end] {
-            directory.put(&mut self.out, &number.to_le_bytes())?;
+        let end;
+        if self.places.is_empty() {
+            end = self.at + directory.len + super::FOOT as u64;
+            for number in [objects, self.blocks.len() as u64, self.at, end] {
+                directory.put(&mut self.out, &number.to_le_bytes())?;
+            }
+            directory.put(&mut self.out, MAGIC)?;
+        } else {
+            let at = self.at + directory.len;
+            directory.put(&mut self.out, &table::write(self.places.places()))?;
+            end = self.at + directory.len + super::PLACED_FOOT as u64;
+            let count = self.places.places().len() as u64;
+            for number in [objects, self.blocks.len() as u64, self.at, count, at, end] {
+                directory.put(&mut self.out, &number.to_le_bytes())?;
+            }
+            directory.put(&mut self.out, PLACED_MAGIC)?;
         }
-        directory.put(&mut self.out, MAGIC)?;
         Ok((directory.finish(&mut self.out)?, end))
     }
 }

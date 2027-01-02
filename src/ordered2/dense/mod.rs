@@ -42,15 +42,18 @@ pub(crate) mod list;
 mod names;
 mod reader;
 mod record;
+mod table;
 #[cfg(test)]
 mod tests;
 mod writer;
 
 #[cfg(feature = "dense")]
+pub(crate) use block::node_keys;
+#[cfg(feature = "dense")]
 pub(crate) use changed::DEEPEST;
 pub(crate) use reader::Dense;
 #[cfg(feature = "dense")]
-pub(crate) use reader::{measure, Bytes};
+pub(crate) use reader::{measure, Bytes, TAIL};
 pub(crate) use writer::DenseWriter;
 #[cfg(feature = "dense")]
 pub(crate) use writer::{level, map_of};
@@ -58,8 +61,16 @@ pub(crate) use writer::{level, map_of};
 use super::wire::{PIN, WORD};
 
 pub(crate) const MAGIC: &[u8; 8] = b"KTSEG004";
+/// Whether a pack begins as a dense one, of either form.
+pub(crate) fn is_dense(bytes: &[u8]) -> bool {
+    bytes.starts_with(MAGIC) || bytes.starts_with(PLACED_MAGIC)
+}
+/// The same with a table of places in the directory.
+pub(crate) const PLACED_MAGIC: &[u8; 8] = b"KTSEG007";
 /// Bytes behind the directory proper. The pin covers them.
 pub(crate) const FOOT: usize = 4 * WORD + MAGIC.len();
+/// The same in a pack with a table of places, which also says how many and where.
+pub(crate) const PLACED_FOOT: usize = 6 * WORD + PLACED_MAGIC.len();
 const NUMBER: usize = 4;
 const PLACE: usize = 2 * WORD;
 /// What a directory has for each object.
