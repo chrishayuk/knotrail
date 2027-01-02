@@ -606,6 +606,12 @@ impl Repository {
         let Some(parent) = commit.parents().first().filter(|_| is_packed) else {
             return ready;
         };
+        // What it shares with the store is only in the repository once the lock is taken,
+        // and the list of its edits can name it then. Made ready without it, the commit
+        // would be written otherwise than under the lock.
+        if !commit.shared().is_empty() {
+            return ready;
+        }
         if self.is_writable().is_err() || self.place.check().is_err() {
             return ready;
         }
@@ -631,7 +637,17 @@ impl Repository {
         let segment = commit.segment();
         let mut made = ready.made;
         #[cfg(feature = "dense")]
-        let is_dense = is_packed && super::dense::is_allowed(&self.db)?;
+        let is_dense = match is_packed
+            .then(|| super::dense::is_allowed(&self.db))
+            .transpose()
+        {
+            Ok(allowed) => allowed == Some(true),
+            Err(error) => {
+                // What was made ready is named nowhere.
+                self.discard(&made);
+                return Err(error);
+            }
+        };
         #[cfg(not(feature = "dense"))]
         let is_dense = false;
         // The first one has no changes, and its pack can be written before others have to wait.
@@ -649,7 +665,14 @@ impl Repository {
                     .install(&mut made, |out| super::import::write_segment(segment, out)),
                 _ => install(&self.files, segment, &mut made),
             })
-            .transpose()?;
+            .transpose();
+        let pack = match pack {
+            Ok(pack) => pack,
+            Err(error) => {
+                self.discard(&made);
+                return Err(error);
+            }
+        };
         let files = self.files.clone();
         let out = self.transact(|tx| {
             let exact = Listing::check(tx, usize::from(!is_packed))?;
@@ -1188,6 +1211,79 @@ mod tests {
             assert_eq!(repo.head("main").unwrap(), Some(next.pin()));
         }
         (out, made.iter().all(is_named))
+    }
+    /// A large commit, published made ready or all of it under the lock. Gives the packs
+    /// and the features that the repository names afterwards.
+    #[cfg(feature = "dense")]
+    fn large_commit(name: &str, is_shared: bool, is_ready: bool) -> Vec<String> {
+        use crate::ordered2::EdgeDecl;
+        const ALL: u64 = 400;
+        let scratch = Scratch::new(name);
+        let mut repo = Repository::create(&scratch.0.join("graph"), Durability::System).unwrap();
+        let of = |id: u64, n: u64| EdgeDecl {
+            id: id + 1_000,
+            target: 1 + (id * 7 + n) % ALL,
+            port: 0,
+            weight: 1.0,
+            body: Body::new("Use", 1, &[]).unwrap(),
+        };
+        let nodes = (1..=ALL).map(put);
+        let uses = (1..=ALL).map(|id| Edit::SetRow(id, vec![of(id, 0)]));
+        let first = commit(&Store::new(), &[], &nodes.chain(uses).collect::<Vec<_>>()).unwrap();
+        repo.publish("main", &first, &[]).unwrap();
+        let store = repo.load(Verify::Now).unwrap();
+        repo.compact_dense(&store, &[], 1_000).unwrap();
+        let mut store = repo.load(Verify::Now).unwrap();
+        let next = match is_shared {
+            // The store has objects of a commit that was never published, which this one
+            // makes again.
+            true => {
+                let edits: Vec<_> = (2_000..2_300).map(put).collect();
+                let other = commit(&store, &[first.pin()], &edits).unwrap();
+                other.admit(&mut store).unwrap();
+                let more: Vec<_> = edits.into_iter().chain([put(900)]).collect();
+                commit(&store, &[first.pin()], &more).unwrap()
+            }
+            false => {
+                let edits = (1..=ALL).step_by(40).map(|id| Edit::ReplaceEdge(of(id, 1)));
+                commit(&store, &[first.pin()], &edits.collect::<Vec<_>>()).unwrap()
+            }
+        };
+        assert_eq!(next.shared().is_empty(), !is_shared);
+        let ready = match is_ready {
+            true => repo.prepare("main", &next, true),
+            false => Ready::default(),
+        };
+        repo.publish_ready("main", &next, &[], (true, ready), |_| Ok(()))
+            .unwrap();
+        let now = repo.load(Verify::Now).unwrap();
+        verify_history(&now, next.pin(), 1_000).unwrap();
+        let mut named: Vec<_> = (repo.packs().unwrap().iter())
+            .map(|pack| format!("pack {:?} {} {}", pack.pin, pack.length, pack.objects))
+            .collect();
+        named.sort();
+        let mut features = repo.db.prepare(sql::FEATURES).unwrap();
+        let features = features
+            .query_map([], |row| row.get::<_, String>(0))
+            .unwrap();
+        named.extend(features.map(|name| format!("feature {}", name.unwrap())));
+        named
+    }
+    /// Made ready or not, a large commit is written byte for byte the same, also when the
+    /// store already has objects of it.
+    #[cfg(feature = "dense")]
+    #[test]
+    fn a_large_commit_made_ready_is_what_is_written_under_the_lock() {
+        for is_shared in [false, true] {
+            let ready = large_commit("same-ready", is_shared, true);
+            let locked = large_commit("same-locked", is_shared, false);
+            assert_eq!(ready, locked, "shared: {is_shared}");
+            // Its edits are kept as a short list in both.
+            assert!(
+                ready.iter().any(|named| named == "feature lists"),
+                "{ready:?}"
+            );
+        }
     }
     #[cfg(feature = "dense")]
     #[test]
