@@ -9,14 +9,20 @@ import struct
 from collections import namedtuple
 
 from ordered2_reader import (
-    BOOL, CHILD_VALUE, CHUNK, EDGES, FLOAT, INT, KEY_WORDS, MAP_LETTERS, MAX_CHUNK_ENTRIES,
-    NODES, OBJECT_MAGIC, PIN_SIZE, RESOURCE, REVERSE, ROWS, U8, U32, U64, U64_MAX, Cursor, Refused, digest,
-    decode_chunk, encode_chunk, require,
+    BOOL, CHILD_VALUE, CHUNK, DECLARE, EDGES, EDITS, FLOAT, INSERT_USE, INT, KEY_WORDS, MAP_LETTERS,
+    MAX_CHUNK_ENTRIES, NO_DETAIL, NODES, OBJECT_MAGIC, PIN_SIZE, REMOVE_NODE, REMOVE_USE, REPLACE_USE,
+    RESOURCE, REVERSE, ROWS, SET_ROW, STATE, U8, U32, U64, U64_MAX, Cursor, Refused, digest,
+    decode_chunk, encode_chunk, fetch, require,
 )
 
 DENSE_MAGIC = b"KTSEG004"
 # Objects, blocks, position of the first digest, length of the file, magic.
 FOOT = struct.Struct("<QQQQ8s")
+# The same with a table of places, which also says how many places and where it begins.
+PLACED_MAGIC = b"KTSEG007"
+PLACED_FOOT = struct.Struct("<QQQQQQ8s")
+SECTION_PLACES = 128
+SECTION_HEAD = struct.Struct("<QQB")
 BLOCK_ENTRY = struct.Struct("<QQ")
 
 AS_THEY_ARE, CHUNKS, CHANGES = 0, 1, 2
@@ -25,12 +31,20 @@ MAX_DEPTH = 8
 TAKE, PASS, CHANGE, ADD, LINK = STEP_KINDS = range(5)
 
 CHANGED_MAGIC = b"KTSEG005"
+# Instead of it if there is a list of edits. Then the directory ends with a digest of the bodies.
+LISTS_MAGIC = b"KTSEG006"
 CHANGED_HEAD = struct.Struct("<8sII")
 CHANGED_ENTRY = struct.Struct("<32sIB")
 NAME_SIZE = 16
 MAX_STEP_VALUES = 128 * (72 << 10)
 CHUNK_START = OBJECT_MAGIC + CHUNK.encode()
 MAP_SHIFT = 4
+# The kind of a body that is a list of edits. Its steps have the numbers of the edits
+# from 0 to 5, and then those of edits whose records are in a graph.
+LIST = 64
+DECLARE_KNOWN, INSERT_KNOWN, REPLACE_KNOWN, SET_KNOWN_ROW = range(SET_ROW + 1, SET_ROW + 5)
+LIST_KINDS = range(SET_KNOWN_ROW + 1)
+LIST_START = OBJECT_MAGIC + EDITS.encode() + NO_DETAIL
 MAX_OBJECTS_IN_BLOCK = 4_096
 MAX_CHUNKS_IN_BLOCK = 256
 MAX_ENTRIES_IN_BLOCK = 256
@@ -44,7 +58,7 @@ MAX_VAR_SIZE = 10
 MAX_WIDTH = 64
 BITS_PER_BYTE = 8
 
-NEAR, STEPS, VARS, TABLE = range(4)
+NEAR, STEPS, VARS, TABLE, PLACED, SOME_PLACED = range(6)
 FIRST_BESIDE = 8
 SHIFTS = 4
 MAX_TABLE = 16
@@ -54,7 +68,8 @@ RESOURCE_SIZE = 40
 # In front of the origin of a use: edge, target, weight and port.
 USE_HEAD = struct.Struct("<QQQI")
 
-Directory = namedtuple("Directory", "digests blocks end")  # blocks: [(first object, position)]
+# blocks: [(first object, position)], places: the values of the table of places, or None.
+Directory = namedtuple("Directory", "digests blocks end places")
 Property = namedtuple("Property", "name kind common")
 
 
@@ -82,7 +97,12 @@ def read_bits(cursor, count, width):
 
 
 class Fields(Cursor):
-    """Reads the numbers and columns of a block one after the other."""
+    """Reads the numbers and columns of a block one after the other. `places` is the table of
+    places of its pack, or None if it has none."""
+
+    def __init__(self, data, offset=0, places=None):
+        super().__init__(data, offset)
+        self.places = places
 
     def var(self):
         number = 0
@@ -99,11 +119,20 @@ class Fields(Cursor):
         require(width <= MAX_WIDTH, "numbers are wider than a u64")
         return [wrap(least + number) for number in read_bits(self, count, width)]
 
-    def column(self, count, *others):
-        """column(count; others). The caller has to limit the count."""
+    def column(self, count, *others, outer=True):
+        """column(count; others). The caller has to limit the count. An inner column of the
+        forms 4 and 5 has one of the forms 0 to 3."""
         if count == 0:
             return []
         form = self.number(U8)
+        require(outer or form <= TABLE, "a column of places in another one")
+        if form in (PLACED, SOME_PLACED):
+            require(self.places is not None, "places in a pack without a table of them")
+            which = self.column(count, outer=False)
+            if form == PLACED:
+                return [self.place(place) for place in which]
+            others = iter(self.column(which.count(0), outer=False))
+            return [self.place(place - 1) if place else next(others) for place in which]
         if form == NEAR:
             return self.near(count)
         if form == STEPS:
@@ -122,6 +151,10 @@ class Fields(Cursor):
         return [wrap((number << shift) + unfold(distance))
                 for number, distance in zip(others[other], distances)]
 
+    def place(self, place):
+        require(place < len(self.places), "a place that the table does not have")
+        return self.places[place]
+
     def table(self, count):
         size = self.number(U8)
         require(1 <= size <= MAX_TABLE, "wrong size of a table")
@@ -138,17 +171,40 @@ class Fields(Cursor):
 
 # ---- The file ----
 
+def is_dense(data):
+    return data[:len(DENSE_MAGIC)] in (DENSE_MAGIC, PLACED_MAGIC)
+
+
+def directory_start(data):
+    """Where the directory begins, as the foot says, without any check."""
+    foot = PLACED_FOOT if data.endswith(PLACED_MAGIC) else FOOT
+    return foot.unpack_from(data, len(data) - foot.size)[2]
+
+
 def check_directory(data, expected_pin):
     """Check everything from the first digest to the end of the file."""
-    smallest = len(DENSE_MAGIC) + FOOT.size
-    require(len(data) >= smallest, "pack is shorter than its magic and foot")
-    require(data[:len(DENSE_MAGIC)] == DENSE_MAGIC, "wrong magic at the start of a pack")
-    count, block_count, end, length, magic = FOOT.unpack_from(data, len(data) - FOOT.size)
-    require(magic == DENSE_MAGIC, "wrong magic at the end of a pack")
+    magic = data[:len(DENSE_MAGIC)]
+    require(magic in (DENSE_MAGIC, PLACED_MAGIC), "wrong magic at the start of a pack")
+    foot = PLACED_FOOT if magic == PLACED_MAGIC else FOOT
+    require(len(data) >= len(magic) + foot.size, "pack is shorter than its magic and foot")
+    fields = foot.unpack_from(data, len(data) - foot.size)
+    if magic == PLACED_MAGIC:
+        count, block_count, end, place_count, table_at, length, last = fields
+    else:
+        (count, block_count, end, length, last), place_count, table_at = fields, 0, None
+    require(last == magic, "wrong magic at the end of a pack")
     require(length == len(data), "wrong length of a pack")
-    size = count * (PIN_SIZE + U32) + block_count * BLOCK_ENTRY.size + FOOT.size
-    require(end >= len(DENSE_MAGIC) and end + size == length, "wrong size of the directory")
+    size = count * (PIN_SIZE + U32) + block_count * BLOCK_ENTRY.size
+    require(end >= len(DENSE_MAGIC), "wrong size of the directory")
+    if table_at is None:
+        require(end + size + foot.size == length, "wrong size of the directory")
+    else:
+        require(end + size == table_at and table_at <= length - foot.size,
+                "wrong size of the directory")
     require(digest(data[end:]) == expected_pin, "wrong pin of a pack")
+    places = None
+    if table_at is not None:
+        places = read_places(data[table_at:length - foot.size], place_count)
 
     cursor = Cursor(data, end)
     digests = [cursor.pin() for _ in range(count)]
@@ -159,7 +215,28 @@ def check_directory(data, expected_pin):
     ordered = [digests[number] for number in order]
     require(all(a < b for a, b in zip(ordered, ordered[1:])), "digests are not ascending")
     check_blocks(blocks, count, end)
-    return Directory(digests, blocks, end)
+    return Directory(digests, blocks, end, places)
+
+
+def read_places(raw, count):
+    """The values of a table of places with so many, which has to end with these bytes."""
+    require(count >= 1, "a table without places")
+    sections = -(-count // SECTION_PLACES)
+    heads_size = sections * SECTION_HEAD.size
+    require(heads_size <= len(raw), "a table shorter than its sections")
+    bits, places, at = Cursor(raw, heads_size), [], 0
+    for section in range(sections):
+        base, begins, width = SECTION_HEAD.unpack_from(raw, section * SECTION_HEAD.size)
+        require(width <= MAX_WIDTH, "places are wider than a u64")
+        require(begins == at, "a section of places begins elsewhere")
+        length = min(SECTION_PLACES, count - section * SECTION_PLACES)
+        distances = read_bits(bits, length, width)
+        at += -(-length * width // BITS_PER_BYTE)
+        for distance in distances:
+            require(base + distance <= U64_MAX, "a place beyond 64 bits")
+            places.append(base + distance)
+    bits.finish("a table of places")
+    return places
 
 
 def check_blocks(blocks, count, end):
@@ -183,7 +260,7 @@ def check_pack(data, expected_pin):
         if raw[0] == CHANGES:
             check_changes(raw, first, after - first, directory.digests, objects, depths)
             continue
-        made = read_block(raw, after - first, directory.digests)
+        made = read_block(raw, after - first, directory.digests, directory.places)
         for pin, raw in zip(directory.digests[first:after], made):
             require(digest(raw) == pin, "wrong object digest")
             objects[pin] = raw
@@ -192,9 +269,9 @@ def check_pack(data, expected_pin):
 
 # ---- Blocks ----
 
-def read_block(raw, count, digests):
+def read_block(raw, count, digests, places=None):
     """The bytes of the objects of one block, which has to have as many as count."""
-    cursor = Fields(raw)
+    cursor = Fields(raw, places=places)
     kind = cursor.number(U8)
     require(kind in (AS_THEY_ARE, CHUNKS), "unknown kind of block")
     if kind == AS_THEY_ARE:
@@ -271,12 +348,17 @@ def check_changed(data, expected_pin):
     """Return ([digest], [(kind, body)]) of a segment whose objects can rest on others."""
     require(len(data) >= CHANGED_HEAD.size, "segment is shorter than its header")
     magic, count, length = CHANGED_HEAD.unpack_from(data)
-    require(magic == CHANGED_MAGIC, "wrong segment magic")
+    require(magic in (CHANGED_MAGIC, LISTS_MAGIC), "wrong segment magic")
+    has_lists = magic == LISTS_MAGIC
     require(length == len(data), "wrong segment length")
-    start = CHANGED_HEAD.size + count * CHANGED_ENTRY.size
+    end = CHANGED_HEAD.size + count * CHANGED_ENTRY.size
+    start = end + (PIN_SIZE if has_lists else 0)
     require(start <= length, "directory is longer than the segment")
     require(digest(data[:start]) == expected_pin, "wrong segment pin")
-    directory = list(CHANGED_ENTRY.iter_unpack(data[CHANGED_HEAD.size:start]))
+    require(not has_lists or digest(data[start:]) == data[end:start], "wrong digest of the bodies")
+    directory = list(CHANGED_ENTRY.iter_unpack(data[CHANGED_HEAD.size:end]))
+    require(has_lists or all(kind != LIST for _, _, kind in directory),
+            "list of edits in a segment of changes")
     digests = [pin for pin, _, _ in directory]
     require(all(a < b for a, b in zip(digests, digests[1:])), "digests are not ascending")
     limits = [at for _, at, _ in directory] + [length]
@@ -288,9 +370,12 @@ def check_changed(data, expected_pin):
 
 def resolve(segments, objects):
     """Add all objects of segments with changes to those of the whole repository."""
-    waiting = [[] for _ in range(MAX_DEPTH + 1)]
+    waiting, lists = [[] for _ in range(MAX_DEPTH + 1)], []
     for digests, bodies in segments:
         for pin, (kind, body) in zip(digests, bodies):
+            if kind == LIST:
+                lists.append((pin, body))
+                continue
             depth, place = kind % (1 << MAP_SHIFT), kind >> MAP_SHIFT
             require(depth <= MAX_DEPTH and place < len(MAP_LETTERS), "unknown kind of object")
             require(depth or not place, "unknown kind of object")
@@ -310,6 +395,106 @@ def resolve(segments, objects):
             require(digest(made[pin]) == pin, "wrong object digest")
         objects.update(made)
         names.update((pin[:NAME_SIZE], pin) for pin in made)
+    # No change rests on a list, but a list can ask any chunk that a change gave.
+    for pin, body in lists:
+        made = make_list(body, names, objects)
+        require(digest(made) == pin, "wrong object digest")
+        objects[pin] = made
+
+
+# ---- Lists of edits ----
+
+class Known:
+    """The records of a graph. Each can be asked for once."""
+
+    def __init__(self, objects, state):
+        self.objects, self.asked = objects, set()
+        self.roots = dict(zip(MAP_LETTERS, fetch(objects, state, STATE)))
+
+    def record(self, letter, *key):
+        """Read only the chunks that lead to this key, since others may be lost."""
+        require((letter, key) not in self.asked, "record that is asked for twice")
+        self.asked.add((letter, key))
+        pin, level = self.roots[letter], None
+        while level != 0:
+            chunk = fetch(self.objects, pin, CHUNK)
+            require(chunk.letter == letter, "chunk belongs to another map")
+            require(level in (None, chunk.level + 1), "chunk has the wrong level")
+            level = chunk.level
+            last, value = next((each for each in chunk.entries if each[0] >= key), (None, None))
+            require(last is not None, "record that the graph does not have")
+            pin = value[:PIN_SIZE]
+        require(last == key, "record that the graph does not have")
+        return value
+
+
+class ListSteps(Fields):
+    """Reads the steps of a list. An id and a use are distances from those before."""
+
+    last_id = last_use = 0
+
+    def id(self):
+        self.last_id = wrap(self.last_id + unfold(self.var()))
+        return self.last_id
+
+    def use(self):
+        self.last_use = wrap(self.last_use + unfold(self.var()))
+        return self.last_use
+
+    def record(self):
+        return self.take(self.var())
+
+
+def make_list(body, names, objects):
+    """The bytes of the list of edits that such a body stands for."""
+    steps = ListSteps(body)
+    state = names.get(steps.take(NAME_SIZE))
+    require(state is not None, "state that is not there")
+    known, count = Known(objects, state), steps.var()
+    left, edits = count, []
+    while not steps.at_end():
+        number, kind = divmod(steps.var(), len(LIST_KINDS))
+        require(1 <= number <= left, "wrong number of edits")
+        left -= number
+        edits += [make_edit(steps, kind, known) for _ in range(number)]
+    require(left == 0, "fewer edits than the list says")
+    return LIST_START + u64(count) + b"".join(edits)
+
+
+def make_edit(steps, kind, known):
+    """The bytes of the next edit, as docs/ordered2-format.md has them."""
+    if kind == REPLACE_USE:
+        return edit(REPLACE_USE, [], [steps.record()])
+    if kind == REMOVE_USE:
+        return edit(REMOVE_USE, [steps.use()])
+    subject = steps.id()
+    if kind == DECLARE:
+        return edit(DECLARE, [subject], [steps.record()])
+    if kind == REMOVE_NODE:
+        return edit(REMOVE_NODE, [subject])
+    if kind == DECLARE_KNOWN:
+        return edit(DECLARE, [subject], [known.record(NODES, subject)])
+    number = steps.var()  # a slot, or how many uses a row has
+    if kind == INSERT_USE:
+        return edit(INSERT_USE, [subject, number], [steps.record()])
+    if kind == SET_ROW:
+        return edit(SET_ROW, [subject, number], [steps.record() for _ in range(number)])
+    if kind == INSERT_KNOWN:
+        slot = wrap(number + unfold(steps.var()))
+        return edit(INSERT_USE, [subject, number], [known.record(ROWS, subject, slot)])
+    if kind == REPLACE_KNOWN:
+        return edit(REPLACE_USE, [], [known.record(ROWS, subject, number)])
+    require(number >= 1, "known row without uses")
+    uses = [known.record(ROWS, subject, slot) for slot in range(number)]
+    return edit(SET_ROW, [subject, number], uses)
+
+
+def edit(kind, numbers, records=()):
+    blobs = [u64(len(raw)) + raw for raw in records]
+    return b"".join([bytes([kind]), *map(u64, numbers), *blobs])
+
+
+# ---- Chunks ----
 
 
 def read_chunks(cursor, count, digests):

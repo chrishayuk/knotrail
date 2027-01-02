@@ -19,8 +19,25 @@ fn objects(segment: &[u8], id: Pin) -> Vec<(Pin, Vec<u8>)> {
     entries.iter().map(body).collect()
 }
 fn pack(objects: &[(Pin, Vec<u8>)]) -> (Vec<u8>, Pin) {
+    pack_in(objects, false)
+}
+/// The keys of the leaves of `N`, as a compaction gives them.
+fn node_keys(objects: &[(Pin, Vec<u8>)]) -> Vec<u64> {
+    objects
+        .iter()
+        .filter_map(|o| block::node_keys(&o.1))
+        .flatten()
+        .collect()
+}
+/// With a table of places if `is_placed` and the objects have leaves of `N`.
+fn pack_in(objects: &[(Pin, Vec<u8>)], is_placed: bool) -> (Vec<u8>, Pin) {
     let mut out = vec![];
-    let mut writer = DenseWriter::new(&mut out).unwrap();
+    let places = if is_placed {
+        node_keys(objects)
+    } else {
+        vec![]
+    };
+    let mut writer = DenseWriter::placed(&mut out, super::table_of(places).unwrap()).unwrap();
     for (id, bytes) in objects {
         writer.put(*id, bytes).unwrap();
     }
@@ -28,9 +45,23 @@ fn pack(objects: &[(Pin, Vec<u8>)]) -> (Vec<u8>, Pin) {
     assert_eq!(len, out.len() as u64);
     (out, id)
 }
-/// All of it comes back, by itself and in order, and nothing else is found.
+/// All of it comes back, by itself and in order, and nothing else is found, with a table of
+/// places and without. Returns the bytes of the pack without.
 fn comes_back(objects: &[(Pin, Vec<u8>)]) -> usize {
-    let (bytes, id) = pack(objects);
+    let placed = comes_back_in(objects, true);
+    let plain = comes_back_in(objects, false);
+    if node_keys(objects).is_empty() {
+        assert_eq!(placed, plain);
+    }
+    plain
+}
+fn comes_back_in(objects: &[(Pin, Vec<u8>)], is_placed: bool) -> usize {
+    let (bytes, id) = pack_in(objects, is_placed);
+    let magic = match is_placed && !node_keys(objects).is_empty() {
+        true => PLACED_MAGIC,
+        false => MAGIC,
+    };
+    assert!(bytes.starts_with(magic) && bytes.ends_with(magic));
     let dense = Dense::open(&bytes[..], id).unwrap();
     assert_eq!(dense.len(), objects.len());
     let mut seen = BTreeMap::new();
@@ -63,8 +94,8 @@ fn objects_in(dense: &Dense<&[u8]>) -> Vec<(Pin, Vec<u8>)> {
     all
 }
 fn start(bytes: &[u8]) -> usize {
-    let foot = &bytes[bytes.len() - FOOT..];
-    let [_, _, start] = reader::measure(foot, bytes.len()).unwrap();
+    let tail = &bytes[bytes.len() - bytes.len().min(reader::TAIL)..];
+    let [_, _, start] = reader::measure(tail, bytes.len()).unwrap();
     start
 }
 struct Random(u64);
@@ -198,6 +229,9 @@ fn a_regular_graph_takes_a_third() {
     let before: usize = all.iter().map(|o| o.1.len() + segment::ENTRY).sum();
     let after = pack(&all).0.len();
     assert!(after * 3 < before, "{after} of {before}");
+    // The identities of the occurrences are in the table once, and named by place.
+    let placed = pack_in(&all, true).0.len();
+    assert!(placed * 10 < after * 9, "{placed} of {after}");
 }
 /// What the columns cannot say is kept as it is.
 #[test]
@@ -221,10 +255,15 @@ fn an_object_that_nobody_would_write_comes_back_too() {
 /// they have to be enough. Nothing may panic or go on for long.
 #[test]
 fn changed_blocks_are_refused_and_never_give_another_object() {
+    for is_placed in [false, true] {
+        blocks_are_refused(is_placed);
+    }
+}
+fn blocks_are_refused(is_placed: bool) {
     let segment = history(9, 60, true);
     let all = objects(segment.bytes(), segment.pin());
     let known: BTreeMap<_, _> = all.iter().cloned().collect();
-    let (bytes, id) = pack(&all);
+    let (bytes, id) = pack_in(&all, is_placed);
     let start = start(&bytes);
     let mut random = Random(5);
     let (mut refused, mut same) = (0, 0);
@@ -264,8 +303,13 @@ fn changed_blocks_are_refused_and_never_give_another_object() {
 }
 #[test]
 fn a_changed_or_cut_directory_is_damaged() {
+    for is_placed in [false, true] {
+        directory_is_damaged(is_placed);
+    }
+}
+fn directory_is_damaged(is_placed: bool) {
     let segment = history(2, 40, false);
-    let (bytes, id) = pack(&objects(segment.bytes(), segment.pin()));
+    let (bytes, id) = pack_in(&objects(segment.bytes(), segment.pin()), is_placed);
     let start = start(&bytes);
     let refused = |bytes: &[u8], id| match Dense::open(bytes, id) {
         Err(Failure::Graph(e)) => Some(e),
@@ -313,7 +357,9 @@ fn packs_of_another_writer_can_be_read() {
     std::fs::create_dir(dir.join("rust")).unwrap();
     for seed in 0..60 {
         let segment = history(seed + 50, 1 + seed * 20, seed.is_multiple_of(2));
-        let (bytes, id) = pack(&objects(segment.bytes(), segment.pin()));
+        // Every third with a table of places.
+        let is_placed = seed.is_multiple_of(3);
+        let (bytes, id) = pack_in(&objects(segment.bytes(), segment.pin()), is_placed);
         let hex: String = id.iter().map(|b| format!("{b:02x}")).collect();
         std::fs::write(dir.join(format!("rust/{seed}.{hex}.pack")), bytes).unwrap();
     }

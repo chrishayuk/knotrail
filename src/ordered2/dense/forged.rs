@@ -74,7 +74,7 @@ fn more_properties_than_are_described_are_refused() {
             // Constant columns for which property it is, and for the lengths.
             out.raw(&[0; 6]);
         }
-        let read = block::read((&out.0, 2), &none, |_| Ok(()));
+        let read = block::read((&out.0, 2), &none, None, |_| Ok(()));
         assert_eq!(read, Err(Error::Invalid));
     }
 }
@@ -96,7 +96,7 @@ fn a_long_name_counts_for_each_property() {
     out.var(MANY);
     (0..MANY).for_each(|_| out.raw(&[0, 128]));
     (0..MANY).for_each(|_| out.raw(&[0; 3]));
-    let read = block::read((&out.0, 1), &none, |_| Ok(()));
+    let read = block::read((&out.0, 1), &none, None, |_| Ok(()));
     assert_eq!(read, Err(Error::Invalid));
 }
 #[test]

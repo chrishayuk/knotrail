@@ -11,7 +11,10 @@ use std::{
 const MAIN: &str = "main";
 const LIMIT: usize = 10_000;
 const NODES: Id = 400;
-const CHANGED: &[u8] = b"KTSEG005";
+/// Whether these are the first bytes of a segment with changes or lists of edits.
+fn is_changed(bytes: &[u8]) -> bool {
+    bytes.starts_with(b"KTSEG005") || bytes.starts_with(b"KTSEG006")
+}
 
 struct Dir(PathBuf);
 impl Dir {
@@ -92,16 +95,29 @@ fn compact(repo: &mut Repository) {
 /// So many more commits. Gives every one with all that it declares, as a store that has
 /// everything in memory and no repository says it.
 fn go_on(repo: &mut Repository, r: &mut Random, count: usize) -> Vec<(Pin, String)> {
+    go_on_as(repo, r, count, |_| false)
+}
+/// Some of them as if they were too large for the database.
+fn go_on_as(
+    repo: &mut Repository,
+    r: &mut Random,
+    count: usize,
+    is_large: impl Fn(usize) -> bool,
+) -> Vec<(Pin, String)> {
     let mut tip = repo.head(MAIN).unwrap().unwrap();
     let mut store = repo.load(Verify::OnRead).unwrap();
     let mut alone = repo.load(Verify::Now).unwrap();
     let mut out = vec![];
-    for _ in 0..count {
+    for n in 0..count {
         let edits = edits(r);
         let next = commit(&store, &[tip], &edits).unwrap();
         let same = commit(&alone, &[tip], &edits).unwrap();
         assert_eq!(next.pin(), same.pin());
-        repo.publish(MAIN, &next, &[]).unwrap();
+        if is_large(n) {
+            repo.publish_packed(MAIN, &next, &[]).unwrap();
+        } else {
+            repo.publish(MAIN, &next, &[]).unwrap();
+        }
         tip = next.admit(&mut store).unwrap();
         same.admit(&mut alone).unwrap();
         out.push((tip, read(&alone, tip)));
@@ -137,7 +153,7 @@ const FEATURE: &str = "SELECT count(*) FROM knotrail_feature WHERE name='changes
 /// Segments that hold changes, and the highest level of one.
 fn changed(file: &Path) -> (i64, i64) {
     let from = "FROM knotrail_segment s JOIN knotrail_part p ON p.part=s.part
-        WHERE substr(p.data,1,8)=CAST('KTSEG005' AS BLOB)";
+        WHERE CAST(substr(p.data,1,8) AS TEXT) IN ('KTSEG005','KTSEG006')";
     (
         ask(file, &format!("SELECT count(*) {from}")),
         ask(file, &format!("SELECT coalesce(max(s.level),-1) {from}")),
@@ -150,14 +166,22 @@ fn changed(file: &Path) -> (i64, i64) {
 fn every_commit_reads_as_it_was_made() {
     let dir = Dir::new("history");
     let (mut repo, r) = (begin(&dir), &mut Random(5));
-    assert_eq!(ask(&dir.file(), FEATURE), 0);
+    assert_eq!(
+        (changed(&dir.file()), changed_packs(&repo).len()),
+        ((0, -1), 1)
+    );
     let mut all = go_on(&mut repo, r, 300);
     assert_eq!(ask(&dir.file(), FEATURE), 1);
     let (segments, level) = changed(&dir.file());
     assert!(level >= 2 && segments < 48, "{segments} up to {level}");
     is_right(&repo, &all);
     compact(&mut repo);
-    assert_eq!(ask(&dir.file(), FEATURE), 0);
+    // Only the edits still rest on others.
+    assert_eq!(changed(&dir.file()), (0, -1));
+    assert_eq!(
+        (ask(&dir.file(), FEATURE), changed_packs(&repo).len()),
+        (1, 1)
+    );
     is_right(&repo, &all);
     all.extend(go_on(&mut repo, r, 20));
     is_right(&repo, &all);
@@ -196,7 +220,7 @@ fn a_chain_ends_however_often_one_use_changes() {
             let sql = "SELECT data FROM knotrail_part WHERE part=?1";
             bytes.extend::<Vec<u8>>(db.query_row(sql, [part], |r| r.get(0)).unwrap());
         }
-        if bytes.starts_with(CHANGED) {
+        if is_changed(&bytes) {
             let count = u32::from_le_bytes(bytes[8..12].try_into().unwrap()) as usize;
             for entry in bytes[16..].as_chunks::<37>().0.iter().take(count) {
                 *depths.entry(entry[36] & 15).or_default() += 1;
@@ -244,7 +268,7 @@ fn parts(file: &Path) -> Vec<(i64, usize)> {
     let db = rusqlite::Connection::open(file).unwrap();
     let sql =
         "SELECT s.part, s.length FROM knotrail_segment s JOIN knotrail_part p ON p.part=s.part
-        WHERE substr(p.data,1,8)=CAST('KTSEG005' AS BLOB)";
+        WHERE CAST(substr(p.data,1,8) AS TEXT) IN ('KTSEG005','KTSEG006')";
     let mut stmt = db.prepare(sql).unwrap();
     let rows = stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)));
     rows.unwrap()
@@ -328,7 +352,10 @@ fn damage_takes_what_rests_on_it_and_no_more() {
     let pack = repo.packs().unwrap();
     let pack = pack.iter().max_by_key(|pack| pack.length).unwrap();
     let whole = fs::read(&pack.path).unwrap();
-    let start = whole.len() - 24;
+    // The foot ends with the length and the magic, and the start comes before them, and
+    // before the number of places and where they begin too if it has a table of them.
+    let foot = if whole.ends_with(b"KTSEG007") { 40 } else { 24 };
+    let start = whole.len() - foot;
     let start = u64::from_le_bytes(whole[start..start + 8].try_into().unwrap());
     kept = 0;
     let mut most = 0;
@@ -380,4 +407,283 @@ fn what_rests_on_something_that_is_gone_is_refused() {
         assert!(whole < 10, "{sequence}: {whole}");
     }
     is_right(&repo, &all);
+}
+/// Packs that hold changes.
+fn changed_packs(repo: &Repository) -> Vec<Pack> {
+    let mut packs = repo.packs().unwrap();
+    packs.retain(|pack| is_changed(&fs::read(&pack.path).unwrap()));
+    packs
+}
+/// Large commits are changes in packs. They rest on small ones and small ones on them, and
+/// all of it goes through everything that others go through.
+#[test]
+fn large_commits_are_changes_too() {
+    let dir = Dir::new("large");
+    let (mut repo, r) = (begin(&dir), &mut Random(77));
+    let mut all = go_on_as(&mut repo, r, 60, |n| n % 3 == 0 || n > 45);
+    assert!(changed_packs(&repo).len() > 25);
+    assert_eq!(repo.damaged_blocks().unwrap(), []);
+    is_right(&repo, &all);
+    for derived in [Derived::Incoming, Derived::Owners] {
+        for pack in repo.drop_index(derived).unwrap() {
+            fs::remove_file(pack.path).unwrap();
+        }
+        is_right_bare(&repo, &all);
+        repo.build_index(derived, LIMIT).unwrap();
+        is_right(&repo, &all);
+    }
+    all.extend(go_on_as(&mut repo, r, 10, |n| n % 2 == 0));
+    let copy = repo.backup(&dir.0.join("copy")).unwrap();
+    is_right(&copy, &all);
+    assert!(repo.unreferenced().unwrap().is_empty());
+    compact(&mut repo);
+    assert_eq!(changed_packs(&repo).len(), 1);
+    is_right(&repo, &all);
+}
+fn is_right_bare(repo: &Repository, all: &[(Pin, String)]) {
+    let store = repo.load(Verify::Now).unwrap();
+    assert!(all.iter().all(|(tip, text)| read(&store, *tip) == *text));
+}
+/// A large commit takes fewer bytes as changes than as whole chunks.
+#[test]
+fn changes_make_a_large_commit_smaller() {
+    let dir = Dir::new("smaller");
+    let mut repo = begin(&dir);
+    let tip = repo.head(MAIN).unwrap().unwrap();
+    let store = repo.load(Verify::OnRead).unwrap();
+    let edits: Vec<_> = (1..=NODES).step_by(40).map(|id| node(id, 1)).collect();
+    let next = commit(&store, &[tip], &edits).unwrap();
+    let before: Vec<_> = repo.packs().unwrap().iter().map(|p| p.pin).collect();
+    repo.publish_packed(MAIN, &next, &[]).unwrap();
+    let mut new = repo.packs().unwrap();
+    new.retain(|pack| !before.contains(&pack.pin));
+    assert_eq!(new.len(), 2);
+    let sum: u64 = new.iter().map(|pack| pack.length).sum();
+    assert!(sum * 3 < next.segment().bytes().len() as u64, "{sum}");
+    // A commit that is refused leaves no file.
+    assert!(repo.publish_packed(MAIN, &next, &[]).is_err());
+    assert!(repo.unreferenced().unwrap().is_empty());
+    assert_eq!(repo.packs().unwrap().len(), before.len() + 2);
+}
+/// A byte that changed in a pack of changes is noticed and named, and no wrong thing is read.
+#[test]
+fn damage_to_a_large_commit_is_noticed() {
+    let dir = Dir::new("large-damage");
+    let (mut repo, r) = (begin(&dir), &mut Random(31));
+    let all = go_on_as(&mut repo, r, 12, |n| n % 2 == 0);
+    let (packs, mut kept) = (changed_packs(&repo), 0);
+    for round in 0..40 {
+        let pack = &packs[round % packs.len()];
+        let whole = fs::read(&pack.path).unwrap();
+        let mut harmed = whole.clone();
+        harmed[(8 + r.below(whole.len() as u64 - 8)) as usize] ^= 1 << r.below(8);
+        fs::write(&pack.path, &harmed).unwrap();
+        assert!(repo.load(Verify::Now).is_err());
+        match repo.damaged_blocks() {
+            Ok(found) => assert!(found.iter().any(|block| block.pack == pack.pin)),
+            Err(Failure::Graph(Error::Damaged | Error::Invalid)) => {}
+            Err(e) => panic!("{e:?}"),
+        }
+        if let Ok(store) = repo.load(Verify::OnRead) {
+            kept += survives_in(&store, &all, false);
+        }
+        fs::write(&pack.path, &whole).unwrap();
+    }
+    assert!(kept > 40, "{kept}");
+    is_right(&repo, &all);
+}
+/// Two commits with the same edits have one list of them, and another graph each. The list
+/// names the records of one of the two, which has to stay with it.
+#[test]
+fn two_branches_can_share_a_list_of_edits() {
+    let dir = Dir::new("shared");
+    let mut repo = begin(&dir);
+    let root = repo.head(MAIN).unwrap().unwrap();
+    let mut store = repo.load(Verify::OnRead).unwrap();
+    repo.branch_at("other", root, &store).unwrap();
+    // The other branch has one commit more before it, so its graph is another one.
+    let apart = commit(&store, &[root], &[node(3, 9)]).unwrap();
+    repo.publish("other", &apart, &[]).unwrap();
+    let apart = apart.admit(&mut store).unwrap();
+    let same: Vec<_> = (50..250).map(|id| node(id, 5)).collect();
+    let mut all = vec![];
+    for (branch, parent) in [(MAIN, root), ("other", apart)] {
+        let next = commit(&store, &[parent], &same).unwrap();
+        repo.publish(branch, &next, &[]).unwrap();
+        let tip = next.admit(&mut store).unwrap();
+        all.push((tip, read(&store, tip)));
+    }
+    assert_ne!(all[0], all[1]);
+    for _ in 0..2 {
+        is_right(&repo, &all);
+        for (tip, _) in &all {
+            verify_history(&repo.load(Verify::OnRead).unwrap(), *tip, LIMIT).unwrap();
+        }
+        assert_eq!(repo.damaged_blocks().unwrap(), []);
+        compact(&mut repo);
+    }
+}
+
+/// A compaction leaves a pack of lists, which rest on the graph. Damage to the graph is no
+/// reason to keep an index.
+#[test]
+fn an_index_can_be_dropped_beside_a_damaged_graph() {
+    let dir = Dir::new("beside");
+    let mut repo = begin(&dir);
+    for n in 1..=20 {
+        let edits: Vec<_> = (1..=100).map(|i| node(i * 4 - n % 4, n)).collect();
+        let store = repo.load(Verify::OnRead).unwrap();
+        let tip = repo.head(MAIN).unwrap().unwrap();
+        let next = commit(&store, &[tip], &edits).unwrap();
+        repo.publish(MAIN, &next, &[]).unwrap();
+    }
+    let store = repo.load(Verify::OnRead).unwrap();
+    let packs = repo.compact_dense(&store, &[], LIMIT).unwrap();
+    assert!(is_changed(&fs::read(&packs.last().unwrap().path).unwrap()));
+    drop((store, repo));
+    // The blocks of the graph come first in its pack.
+    let mut bytes = fs::read(&packs[0].path).unwrap();
+    bytes[1_000] ^= 16;
+    fs::write(&packs[0].path, bytes).unwrap();
+    let mut repo = Repository::open(&dir.file(), Durability::System).unwrap();
+    let lost = repo.damaged_blocks().unwrap();
+    let in_lists = |found: &DamagedBlock| found.pack == packs.last().unwrap().pin;
+    assert!(lost.len() > 1 && lost.iter().any(in_lists), "{lost:?}");
+    assert_eq!(repo.drop_index(Derived::Incoming).unwrap().len(), 1);
+    // It is as lost as before, and that is still said.
+    assert_eq!(repo.damaged_blocks().unwrap(), lost);
+}
+/// A large commit to a branch that has moved on is refused, and leaves nothing.
+#[test]
+fn a_large_commit_that_is_too_late_writes_nothing() {
+    let dir = Dir::new("late");
+    let mut repo = begin(&dir);
+    let store = repo.load(Verify::OnRead).unwrap();
+    let tip = repo.head(MAIN).unwrap().unwrap();
+    let large: Vec<_> = (1..=200).map(|id| node(id, 7)).collect();
+    let large = commit(&store, &[tip], &large).unwrap();
+    let other = commit(&store, &[tip], &[node(1, 8)]).unwrap();
+    repo.publish(MAIN, &other, &[]).unwrap();
+    let before = fs::read_dir(&dir.0).unwrap().count();
+    let late = repo.publish_packed(MAIN, &large, &[]);
+    assert!(
+        matches!(late, Err(Failure::Graph(Error::Stale))),
+        "{late:?}"
+    );
+    assert_eq!(fs::read_dir(&dir.0).unwrap().count(), before);
+    assert_eq!(repo.head(MAIN).unwrap(), Some(other.pin()));
+}
+/// Two commits with the same edits on two graphs. The first is published and the second is a
+/// trial that only the store has. Gives the repository, the store and both.
+fn a_commit_and_its_trial(dir: &Dir, value: u64) -> (Repository, Store<'static>, [Pin; 2]) {
+    let mut repo = begin(dir);
+    let root = repo.head(MAIN).unwrap().unwrap();
+    let mut store = repo.load(Verify::Now).unwrap();
+    let edits: Vec<_> = (50..250).map(|id| node(id, value)).collect();
+    let apart = commit(&store, &[root], &[node(3, 9)]).unwrap();
+    repo.publish(MAIN, &apart, &[]).unwrap();
+    let apart = apart.admit(&mut store).unwrap();
+    let next = commit(&store, &[apart], &edits).unwrap();
+    repo.publish(MAIN, &next, &[]).unwrap();
+    let next = next.admit(&mut store).unwrap();
+    let trial = commit(&store, &[root], &edits).unwrap();
+    let trial = trial.admit(&mut store).unwrap();
+    (repo, store, [next, trial])
+}
+/// The pack of lists of a compaction has another name if the lists rest on another graph. So
+/// one that fails leaves the pack that is in use as it is.
+#[test]
+fn a_compaction_that_fails_leaves_every_list() {
+    // Which of the two commits comes first follows from their digests.
+    for value in 5..13 {
+        let dir = Dir::new(&format!("same-edits-{value}"));
+        let (mut repo, store, [tip, trial]) = a_commit_and_its_trial(&dir, value);
+        repo.compact_dense(&store, &[], LIMIT).unwrap();
+        let before = repo.packs().unwrap();
+        let bytes: Vec<_> = before.iter().map(|p| fs::read(&p.path).unwrap()).collect();
+        let other = rusqlite::Connection::open(dir.file()).unwrap();
+        other.execute_batch("BEGIN IMMEDIATE").unwrap();
+        assert!(repo.compact_dense(&store, &[trial], LIMIT).is_err());
+        other.execute_batch("ROLLBACK").unwrap();
+        drop(repo);
+        let mut repo = Repository::open(&dir.file(), Durability::System).unwrap();
+        assert_eq!(repo.packs().unwrap(), before);
+        for (pack, bytes) in before.iter().zip(bytes) {
+            assert!(fs::read(&pack.path).unwrap() == bytes);
+        }
+        for verify in [Verify::Now, Verify::OnRead] {
+            verify_history(&repo.load(verify).unwrap(), tip, LIMIT).unwrap();
+        }
+        assert_eq!(repo.damaged_blocks().unwrap(), []);
+        compact(&mut repo);
+    }
+}
+/// Somebody who opened the repository before a compaction still finds every list after it.
+#[test]
+fn a_reader_finds_its_lists_after_a_compaction() {
+    for value in 5..13 {
+        let dir = Dir::new(&format!("reader-{value}"));
+        let (mut repo, store, [tip, trial]) = a_commit_and_its_trial(&dir, value);
+        repo.compact_dense(&store, &[trial], LIMIT).unwrap();
+        let reader = repo.load(Verify::OnRead).unwrap();
+        Graph::open(&reader, tip).unwrap();
+        repo.compact_dense(&store, &[], LIMIT).unwrap();
+        verify_history(&reader, tip, LIMIT).unwrap();
+        verify_history(&repo.load(Verify::Now).unwrap(), tip, LIMIT).unwrap();
+    }
+}
+/// A commit that needs nothing of a repository does not ask for its packs.
+#[test]
+fn a_first_commit_needs_no_pack() {
+    let dir = Dir::new("lost-pack");
+    let mut repo = begin(&dir);
+    fs::remove_file(repo.packs().unwrap().pop().unwrap().path).unwrap();
+    // Enough of them that segments are joined.
+    for n in 0..40 {
+        let first = commit(&Store::new(), &[], &[node(1, n)]).unwrap();
+        repo.publish(&format!("other-{n}"), &first, &[]).unwrap();
+    }
+}
+/// A list can name records that its commit did not change. Damage to those stops neither the
+/// commits elsewhere nor the joining of their segments, and is still noticed.
+#[test]
+fn damage_behind_a_list_stops_no_commit_elsewhere() {
+    let dir = Dir::new("join-damage");
+    let mut repo = begin(&dir);
+    let store = repo.load(Verify::OnRead).unwrap();
+    let tip = repo.head(MAIN).unwrap().unwrap();
+    // These are declared again as they are.
+    let mut edits: Vec<_> = (1..=40).map(|id| node(id, 0)).collect();
+    edits.push(node(390, 1));
+    let next = commit(&store, &[tip], &edits).unwrap();
+    repo.publish(MAIN, &next, &[]).unwrap();
+    let (mut went_on, mut lost_lists) = (0, 0);
+    for n in 0..60 {
+        let file = dir.0.join(format!("copy-{n}"));
+        let copy = repo.backup(&file).unwrap();
+        let pack = copy.packs().unwrap();
+        let pack = pack.iter().max_by_key(|pack| pack.length).unwrap();
+        let mut bytes = fs::read(&pack.path).unwrap();
+        let at = 8 + n * (bytes.len() / 2) / 60;
+        bytes[at] ^= 16;
+        fs::write(&pack.path, bytes).unwrap();
+        drop(copy);
+        let mut copy = Repository::open(&file, Durability::System).unwrap();
+        let mut is_whole = true;
+        for i in 0..20 {
+            let store = copy.load(Verify::OnRead).unwrap();
+            let tip = copy.head(MAIN).unwrap().unwrap();
+            // It may need the damaged chunk itself. What can be made can be published.
+            let Ok(next) = commit(&store, &[tip], &[node(385 + i % 10, 5 + i)]) else {
+                is_whole = false;
+                break;
+            };
+            copy.publish(MAIN, &next, &[]).unwrap();
+        }
+        went_on += usize::from(is_whole);
+        let store = copy.load(Verify::OnRead).unwrap();
+        let tip = copy.head(MAIN).unwrap().unwrap();
+        lost_lists += usize::from(verify_history(&store, tip, LIMIT).is_err());
+    }
+    assert!(went_on > 30 && lost_lists > 5, "{went_on} {lost_lists}");
 }

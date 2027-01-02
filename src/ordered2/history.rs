@@ -132,9 +132,19 @@ pub(crate) struct Order {
     /// For a chunk of a later commit, the one of its first parent at the same place.
     #[cfg(feature = "dense")]
     pub bases: ByPin<Pin>,
+    /// The edits and the state of every commit, and the chunks of its uses that were not
+    /// given for one before.
+    #[cfg(feature = "dense")]
+    pub edits: Vec<(Pin, Pin, Vec<Pin>)>,
 }
 #[cfg(feature = "dense")]
 impl Order {
+    /// Those of `N`.
+    pub fn nodes(&self) -> Vec<Pin> {
+        let all = self.pins.iter().zip(&self.maps);
+        let nodes = all.filter(|(_, map)| **map == Some(Map::Nodes));
+        nodes.map(|(pin, _)| *pin).collect()
+    }
     /// Those of an index, or without it those that are of none.
     pub fn of(&self, derived: Option<Derived>) -> Vec<Pin> {
         let all = self.pins.iter().zip(&self.maps);
@@ -201,12 +211,20 @@ impl Walk {
                 }
                 None => None,
             };
+            #[cfg(feature = "dense")]
+            let mut uses = vec![];
             for map in Map::ALL {
                 #[cfg(feature = "dense")]
                 if self.without.iter().any(|derived| derived.map() == map) {
                     continue;
                 }
-                let name = |pin| name(pin, Some(map));
+                let name = |pin| {
+                    #[cfg(feature = "dense")]
+                    if self.is_dense && map == Map::Forward {
+                        uses.push(pin);
+                    }
+                    name(pin, Some(map));
+                };
                 let done = tree::reach(store, map.shape(), &roots[map], &mut self.walked, name);
                 store.explain(map, done)?;
                 #[cfg(feature = "dense")]
@@ -216,6 +234,10 @@ impl Walk {
                     let note = |new, old| _ = bases.entry(new).or_insert(old);
                     _ = tree::replaced(store, map.shape(), (before[map], roots[map]), note);
                 }
+            }
+            #[cfg(feature = "dense")]
+            if self.is_dense {
+                order.edits.push((header.changes, header.state, uses));
             }
             self.commits.insert(pin);
         }

@@ -131,7 +131,7 @@ impl Repository {
         let done = self.transact(|tx| {
             let mut dropped = vec![];
             for pack in packs(tx, &files)? {
-                if pack.form()? == Form::Dense && holds_only(&pack, derived.map())? {
+                if matches!(pack.form()?, Form::Dense { .. }) && holds_only(&pack, derived.map())? {
                     dropped.push(pack);
                 }
             }

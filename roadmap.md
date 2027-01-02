@@ -16,12 +16,15 @@ Knotrail runs the graph. Consumers say what it means.
 | Invalidation propagation | Domain-specific dependencies |
 | Revision management | Learning and acquisition |
 | Execution tracing | Interpretation of results |
+| Persistent state, all of it | Nothing that outlives a process |
 
 An operation is supplied by the consumer and called by Knotrail. The library never contains a tensor kernel, a model format or a learning rule. QLM, Glimmer and unrelated applications use the same infrastructure.
 
 **Equal current outputs never imply equivalent future computation.** Every release must hold to this. Knotrail reuses a result only when the consumer's validity requirements are met.
 
 **Whatever changes later computation or learning is represented, versioned and recoverable.** A cache may disappear. Anything whose loss would change what a consumer learns next belongs in the graph, in the evidence or in a result.
+
+**Knotrail is the only store.** Decided on 2 January 2027. A consumer keeps no caches, sidecar files, private packs, databases or structures that outlive a process. Working memory inside one computation is allowed, and its results land in nodes. What a consumer needs and Knotrail lacks, such as an index, faster lookups or partial loading, becomes a Knotrail issue in general terms. A workaround is allowed while it waits, if it is labelled, names that issue and has a date for its removal. A model that is handed on is a pinned export of a commit that Knotrail itself opens, not a format of the consumer's.
 
 ## Goals
 
@@ -34,7 +37,7 @@ Ten goals lead to a stable engine. **A goal is not a version.** Releases carry w
 | **3** | Storage qualification and graph evolution | ordered2 passes its [qualification list](docs/ordered2.md#before-this-can-replace-ordered1). ordered1 is gone, and a converter of its own reads its files |
 | **4** | Production-quality incremental runtime | The [acceptance test](#goal-4-acceptance-test) passes under independent review, for more than one consumer on the same engine |
 | **5** | [Computational substitution](docs/substitution.md) | A replaced region is accepted only with evidence that covers later edits and observations |
-| **6** | Scale and native persistence of computation | A consumer opens a model, learns, saves only what is new and goes on after a restart, without storage of its own. Costs are reported at 1, 10 and 100 million nodes |
+| **6** | Scale and native persistence of computation | A consumer opens a model, learns, saves only what is new and goes on after a restart, without storage of its own. Deleting everything but its Knotrail repository and rebuilding gives identical results. Costs are reported at 1, 10 and 100 million nodes |
 | **7** | Wider queries and graph algorithms | A consumer uses each one that is added |
 | **8** | Language bindings and hardware acceleration | A consumer outside Rust runs the conformance fixture. Accelerated operations state their numerical contract |
 | **9** | Hardening and compatibility | Exercise upgrades, fault injection and independent readers |
@@ -59,6 +62,8 @@ By the rule of 27 December 2026, a capability counts as demonstrated only when a
 | **9** | [Faults at every system call](docs/ordered2.md#what-faults-do), files of v0.4.2 and v0.7.7, and Python readers of repositories and causes | Power loss and Windows |
 | **10** | A draft [specification](docs/specification.md) that names the test behind each promise | The owner's decision on what is promised, and the promises that have no test yet |
 
+**Each consumer is audited against the rule.** It lists every file, cache and directory it writes, each marked as Knotrail storage, transient, or a breach. A breach becomes a Knotrail issue or a labelled workaround. The audits are the evidence for goal 6, and they decide what the next release contains.
+
 Available means opt-in, with an API that can change before 1.0 and an experimental format on disk. [What you can count on](docs/adopting.md#replace-your-own-graph-structures) has the details.
 
 ### Towards v1.0
@@ -74,17 +79,19 @@ Released. The [changelog](CHANGELOG.md) has all of it.
 | **v0.10.3** | 1 January 2027 | [`Graph::visit`](docs/ordered2.md), which reads all or much of a stored graph once, in order, without keeping it |
 | **v0.11.0** | 1 January 2027 | An experiment, off unless it is asked for: [stored graphs in fewer bytes](docs/compact-storage.md), with every identity unchanged. For everybody: a first commit in less memory, and edits in long rows that follow what changed |
 | **v0.11.1** | 2 January 2027 | [Python](docs/python.md) from PyPI, with `pip install knotrail`, and an import of a new graph use by use in less memory |
+| **v0.12.0** | 2 January 2027 | The compact form, still an experiment, writes less: a large commit as what it changes, and places in place of identities. 0.11.0 and 0.11.1 refuse what it writes. `audit` reads without keeping the graph |
 
 Planned contents, without dates.
 
 | Release | Focus |
 |---|---|
-| **Later in v0.10** | Consumers that run on the engine, computational substitution, and speed and memory where a consumer needs them. In v0.10.0 a session still holds 130 to 170 bytes for each tick after it was opened, and more than 300 while it opens. This was the plan for v0.10.0, which brought only part of the speed. [What is open](#open-after-v0100). Only under consideration: reading what is in doubt, and a state of the repository that says how far a recovery has come |
-| **Later in v0.11** | The compact form: indexes that are built when they are needed, with progress and a way to stop, compaction in a fixed amount of memory, and a graph ten times as large as the one that was measured |
+| **v0.12.x** | Memory within a budget: checking a history, writing a large commit, and checking while opening. Identities computed only when something asks for them. The compact form loses its experimental label once its long random histories and a run of a large consumer graph pass. [The list](https://github.com/chrishayuk/knotrail/milestone/1) |
+| **v0.13** | What the audits show consumers need in order to keep nothing outside Knotrail: incremental recompute fast enough that no consumer runs a loop of its own, exports without history or indexes, and large objects that never change, kept by pin. Each needs several consumers, as the rule says |
+| **Later** | A derived index over large text, if consumers show it is needed. In the compact form, indexes that are built when a read needs them, with progress and a way to stop (today one is built again on request, and goes on after an interruption), and compaction in a fixed amount of memory. [What is open after v0.10.0](#open-after-v0100) |
 | **Without a date** | Parked while consumers come first: acceleration, interoperability and qualification |
 | **v1.0** | Stability, compatibility, and guarantees that somebody independent has verified |
 
-**From v0.12 on, a new capability comes in only when several consumers have shown that it is necessary.** Making what exists faster is not a new capability, so it does not have to wait for that. Where this page says that something waits for a consumer, it means several from v0.12 on.
+**From v0.13 on, a new capability comes in only when several consumers have shown that it is necessary.** Making what exists faster is not a new capability, so it does not have to wait for that. Where this page says that something waits for a consumer, it means several from v0.13 on.
 
 Decided on 27 December 2026:
 

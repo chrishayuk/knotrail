@@ -68,6 +68,11 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo test --release --locked -p knotrail --all-features --no-fail-fast --test evolution --test compute --test defer --test topics --test analysis --test lost_work -- --ignored --skip costs_at_a_million
+      # Random histories of storage, long: every form, the compact one with lists and places
+      # included, against a model at every step.
+      - run: cargo test --release --locked -p knotrail --all-features --test storage_histories
+        env:
+          KNOTRAIL_LONG: "1"
   minimum:
     name: Declared minimum Rust version
     runs-on: ubuntu-latest

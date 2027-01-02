@@ -1,6 +1,6 @@
 [package]
 name = "knotrail-c"
-version = "0.11.1"
+version = "0.12.0"
 edition = "2021"
 rust-version = "1.88"
 license = "Apache-2.0"
@@ -16,5 +16,5 @@ crate-type = ["cdylib"]
 panic = []
 
 [dependencies]
-knotrail = { path = "../..", version = "=0.11.1", features = ["compute", "sqlite"] }
+knotrail = { path = "../..", version = "=0.12.0", features = ["compute", "sqlite"] }
 serde_json = "1"
