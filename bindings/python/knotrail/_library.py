@@ -8,12 +8,13 @@ import struct
 import sys
 import weakref
 
+from ._version import VERSION
 from .errors import BadRequest, WrongFormat, refused
 
 # The format of requests and replies that this package speaks.
 FORMAT = 2
 
-# Names the library file if it is not beside this package.
+# Names another library file than the one beside this package, for development.
 VARIABLE = "KNOTRAIL_LIBRARY"
 NAMES = {"darwin": "libknotrail_c.dylib", "win32": "knotrail_c.dll"}
 # Bytes of results that a file of saved sessions keeps.
@@ -30,17 +31,62 @@ CALLBACK = ctypes.CFUNCTYPE(
 NOBODY = CALLBACK()
 
 
-def load():
+AGAIN = f"python -m pip install --force-reinstall --no-cache-dir knotrail=={VERSION}"
+
+
+def find():
+    """The path of the library, and how to speak of it."""
+    named = os.environ.get(VARIABLE)
+    if named:
+        if not os.path.isfile(named):
+            raise ImportError(f"{VARIABLE} names {named}, which is not a file. An installed "
+                              "package does not need that variable")
+        return named, f"{named}, which {VARIABLE} names,"
     beside = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                           NAMES.get(sys.platform, "libknotrail_c.so"))
-    library = ctypes.CDLL(os.environ.get(VARIABLE, beside))
+    if not os.path.isfile(beside):
+        raise ImportError(
+            f"the native library of Knotrail is missing: {beside}. If you installed Knotrail, "
+            f"install it again: {AGAIN}. In a checkout, bindings/check.sh builds the library, "
+            f"and {VARIABLE} names it")
+    return beside, beside
+
+
+def is_cut_off(path):
+    """Whether an ELF file ends before its last part. Linux loads such a file and
+    then ends the process, so nobody could say why. Other systems refuse it."""
+    with open(path, "rb") as file:
+        head = file.read(64)
+        size = file.seek(0, os.SEEK_END)
+    if len(head) < 64 or head[:6] != b"\x7fELF\x02\x01":
+        return False  # The system will say what it is.
+    offset, = struct.unpack_from("<Q", head, 40)
+    length, count = struct.unpack_from("<HH", head, 58)
+    return offset + length * count > size
+
+
+def load():
+    path, where = find()
+    try:
+        if is_cut_off(path):
+            raise OSError("the file is too short")
+        library = ctypes.CDLL(path)
+        declare(library)
+    except (OSError, AttributeError) as error:
+        raise ImportError(
+            f"the native library {where} cannot be used. It is damaged, for another system, or "
+            f"not Knotrail's. Try {AGAIN}. The system says: {error}") from error
+    check_format(library)
+    check_version(library, where)
+    return library
+
+
+def declare(library):
     library.knotrail_call.argtypes = [
         ctypes.c_char_p, ctypes.c_size_t, CALLBACK, ctypes.c_uint64, ctypes.POINTER(Bytes)]
     library.knotrail_call.restype = None
     library.knotrail_free.argtypes = [ctypes.POINTER(Bytes)]
     library.knotrail_free.restype = None
-    check_format(library)
-    return library
 
 
 class Host:
@@ -87,6 +133,17 @@ def check_format(library):
         raise WrongFormat({
             "kind": "format", "library": its, "caller": FORMAT,
             "message": f"this library speaks {said}, the caller format {FORMAT}"})
+
+
+def check_version(library, where):
+    """Refuse a library of another version, even if it speaks the same format."""
+    try:
+        its = exchange(library, {"do": "version"}, NOBODY)
+    except BadRequest:
+        its = "from before it could say its version"
+    if its != VERSION:
+        raise ImportError(f"this package is Knotrail {VERSION}, but the native library {where} "
+                          f"is {its}. Use the two from one build, or try {AGAIN}")
 
 
 LIBRARY = load()

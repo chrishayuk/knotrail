@@ -2,15 +2,26 @@
 
 ## Unreleased
 
+### Changed
+
+- **A large commit to a compact repository is written as what it changes.** Before, a commit of more than 16 MiB had every chunk that it touched whole, in compact blocks. 25,000 new occurrences with 75,000 uses, scattered over a graph of 5.1 million, now take 13.6 MB and not 72.3 MB. One property changed in 1.8 million records takes 267 MB and not 360 MB. Nearly all that is left there is the list of edits. Saving takes longer, about twice as long for the last one, because every change is tried before it is written. Others wait with their writes meanwhile. v0.11.0 reads the result.
+- **`audit` no longer keeps the graph that it reads.** Of a repository with 5.1 million occurrences and 15.3 million uses it took at most 650 MB and not 2.98 GB, in 13 seconds and not 25. In the compact form it was 638 MB and not 2.97 GB, in 23 seconds and not 34. Load the store with `Verify::OnRead` for that. `verify_history` still keeps what it reads, since commits share most of it.
+
+## [v0.11.1](https://github.com/chrishayuk/knotrail/releases/tag/v0.11.1) — 2027-01-02
+
+**Python, with `pip install knotrail`.** `from knotrail import Graph` writes a computation as Python, and every tick of it is kept. Wheels are for macOS 11 and newer, on Apple silicon and Intel, and for Linux on x86-64 and arm64 with glibc 2.28 and newer. Elsewhere pip builds from source, with Rust. Repositories and identities are as in v0.11.0, and v0.11.0 reads what this release writes.
+
 ### Added
 
+- **The Python binding can be built as a wheel.** `bindings/wheel.sh` puts the C library into it, installs it in an empty directory without Rust or variables, and runs the tests of the binding there. One wheel for each platform does for Python 3.9 and newer. [The Python package](docs/python-packaging.md) says what was tested where.
+- The C library says its version when asked for `version`. The Python package refuses a library of another version, and says what to do if it is missing or damaged.
+- **Python: `from knotrail import Graph`.** Write `y = 3 * x + 7`, run it, change an input or the graph, and only what is affected runs again. Every tick is kept: change the past, try something and take it back, fork, save and go on in another process, or replace a part once it gave the same on cases that you choose. [The guide](docs/python.md) shows it beside the same in Rust. It is a layer over `Store` and `Session`. **One name of theirs moves:** `knotrail.Graph` was the summary that `Store.graph` returns, and that is `knotrail.graph.Graph` now.
+- **The C library answers ten more requests:** `demand`, `replace`, `replaced`, `probe`, `trial`, `configure`, `spent`, `blockers`, `saved` and `copy`. `copy` gives a session that was told the same as another one, with its results, so that it can be saved under a name of its own. `save` can name another store than the one that the session computes on, `branch` can start at any published commit, and `operations` can name labels that wait for an observation. The format of requests is still 2, since every request of before means what it did.
 - **`Repository::import_dense_pieces` takes a new graph use by use** (feature `dense`). `import_dense` needs every row as a whole, so one row with millions of uses sets how much memory the import takes. The commit is the same, and both calls write the same pack of the graph. It can also write the indexes at once, each to the pack that `build_index` would write.
 
 ### Changed
 
 - **`import_dense` and `build_index` hold less in memory.** The upper levels of each map are written along with the lower ones, and the digest of an object is kept once. With a graph of 40 million occurrences and 121 million uses, given use by use, the process took at most 408 MB and not 2.1 GB. Identities are the same, and v0.11.0 reads the new packs. **A pack is not byte for byte the one that v0.11.0 writes from the same rows:** its chunks are in another order, and it was 0.2 percent larger.
-- **A large commit to a compact repository is written as what it changes.** Before, a commit of more than 16 MiB had every chunk that it touched whole, in compact blocks. 25,000 new occurrences with 75,000 uses, scattered over a graph of 5.1 million, now take 13.6 MB and not 72.3 MB. One property changed in 1.8 million records takes 267 MB and not 360 MB. Nearly all that is left there is the list of edits. Saving takes longer, about twice as long for the last one, because every change is tried before it is written. Others wait with their writes meanwhile. v0.11.0 reads the result.
-- **`audit` no longer keeps the graph that it reads.** Of a repository with 5.1 million occurrences and 15.3 million uses it took at most 650 MB and not 2.98 GB, in 13 seconds and not 25. In the compact form it was 638 MB and not 2.97 GB, in 23 seconds and not 34. Load the store with `Verify::OnRead` for that. `verify_history` still keeps what it reads, since commits share most of it.
 
 ### Fixed
 
