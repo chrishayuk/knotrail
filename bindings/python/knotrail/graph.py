@@ -93,6 +93,10 @@ def a_use(raw):
                properties(raw["properties"]), raw["origin"])
 
 
+def entry(raw):
+    return raw and (raw[0], bytes.fromhex(raw[1]))
+
+
 class PutNode(NamedTuple):
     id: int
     declaration: Declaration
@@ -188,7 +192,14 @@ class Store(Handle):
         return {name: bytes.fromhex(tip) for name, tip in self._call("heads")}
 
     def start_branch(self, name, origin):
-        return bytes.fromhex(self._call("branch", name=name, **{"from": origin}))
+        """Start a branch at the tip of another one, or at any published commit."""
+        where = {"from": origin} if isinstance(origin, str) else {"commit": origin.hex()}
+        return bytes.fromhex(self._call("branch", name=name, **where))
+
+    def saved(self, name):
+        """How many entries the session of this name has in the repository, and the
+        digest of the last one. None if there is no such session."""
+        return entry(self._call("saved", name=name))
 
     def verify(self, commit, commits=COMMITS):
         """Check a commit and everything before it. Returns the number of commits."""
