@@ -222,6 +222,10 @@ mod lab {
                     }],
                 ));
                 let c = commit(&store, &[par], &b.edits)?;
+                // A branch only moves on from its own tip, so the fork's branch starts
+                // at the parent first. These are two writes: if the second fails, the
+                // fork is left with the branch at the parent and is thrown away.
+                model.branch(CHILD, BR)?;
                 (hex(model.publish(CHILD, &c, &[])?), None)
             }
             Job::Read { pin } => (pin, None),

@@ -5,7 +5,7 @@ import random,itertools,json,os,shutil,subprocess,time,resource,hashlib
 D=Path(os.environ['WORK'])
 bin=Path(os.environ.get('BIND','/private/tmp/learn-bind-v1'))
 pin="f1e83aa7b9e8f6f60b2516fdd6bf789c41ddab1a3cc2c8b870239a1bf3857dc9"
-assert hashlib.sha256(bin.read_bytes()).hexdigest()=="e9266243264c0303468c4e63c652449e873709e575619e38894ded8c2ce82a7f"
+assert hashlib.sha256(bin.read_bytes()).hexdigest()=="c7fa65ef696e99324282c92dae4f1675109ceead5d556dbd546a6aa098894abc"
 shutil.copyfile(os.environ['LIB'],D/'library')
 book={};models={};cost=[];result={};fixtures={}
 def ask(name,op,ok=True,**args):
