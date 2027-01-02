@@ -10,7 +10,9 @@ A **learner** is any program that gets better from examples, like one that spots
 
 To see it work before you install anything, [run the experiment in your browser](https://knotrail.org/learn).
 
-This is version 0.1, an experiment, and its calls may change. It works with Knotrail 0.11.0.
+This is version 0.3, an experiment, and its calls may change. It works with Knotrail 0.12.
+
+**Why 0.3 follows 0.1.** The library is the same as 0.1.2. `reopen` takes types of Knotrail, so moving to Knotrail 0.12 is a new minor version. The number 0.2 belongs to a research candidate that was not released.
 
 ## Start here
 

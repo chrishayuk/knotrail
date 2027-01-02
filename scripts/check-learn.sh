@@ -33,6 +33,6 @@ learn = manifest("crates/knotrail-learn/Cargo.toml")
 if any(d["name"] == learn["name"] for d in core["dependencies"]):
     raise SystemExit("Core must remain independent of Learn")
 engine, = [d for d in learn["dependencies"] if d["name"] == core["name"]]
-if engine["req"] != "=0.11.0" or not (engine["source"] or "").startswith("registry+"):
+if engine["req"] != "^0.12" or not (engine["source"] or "").startswith("registry+"):
     raise SystemExit("Requalify the public Knotrail dependency before changing it")
 PY
