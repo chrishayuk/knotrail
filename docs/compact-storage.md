@@ -5,7 +5,7 @@
 A graph of many small declarations says the same things again and again: the same labels, the same weight, identities that lie close together. The compact form keeps such things once. It is still a graph: every occurrence, use and property can be read and changed by itself, and **every commit, chunk and state has the identity that it had.**
 
 ```toml
-knotrail = { version = "0.11", features = ["dense"] }
+knotrail = { version = "0.12", features = ["dense"] }
 ```
 
 ## Before you begin

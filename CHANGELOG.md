@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased
+## [v0.12.0](https://github.com/chrishayuk/knotrail/releases/tag/v0.12.0) — 2027-01-02
+
+**The compact form writes less.** A large commit to a compact repository is written as what it changes, with a list of edits that names what the graph already has, and a compaction names each occurrence by its place in a table. A graph of 5.1 million occurrences and 15.3 million uses takes 509 MB compacted, not 687 MB. One commit that changes 1.8 million of its records adds 33.6 MB, not 360 MB, and takes as long as before. The compact form is still an experiment, behind the feature `dense`: the form on disk can change in a later version.
+
+**0.11.0 and 0.11.1 refuse a repository that 0.12.0 has written in the compact form** with a list of edits or a table of places. They refuse it by name and leave it as it is. A repository that 0.11.0 or 0.11.1 wrote opens in 0.12.0. Without the feature `dense`, nothing on disk changes.
+
+**Why 0.12 and not 0.11.2.** Cargo takes any 0.11.x for `knotrail = "0.11"`, and a repository written by the new version would then be refused by the one a project had before. Depend on `knotrail = "0.12"`.
 
 ### Changed
 

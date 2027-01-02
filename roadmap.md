@@ -74,17 +74,18 @@ Released. The [changelog](CHANGELOG.md) has all of it.
 | **v0.10.3** | 1 January 2027 | [`Graph::visit`](docs/ordered2.md), which reads all or much of a stored graph once, in order, without keeping it |
 | **v0.11.0** | 1 January 2027 | An experiment, off unless it is asked for: [stored graphs in fewer bytes](docs/compact-storage.md), with every identity unchanged. For everybody: a first commit in less memory, and edits in long rows that follow what changed |
 | **v0.11.1** | 2 January 2027 | [Python](docs/python.md) from PyPI, with `pip install knotrail`, and an import of a new graph use by use in less memory |
+| **v0.12.0** | 2 January 2027 | The compact form, still an experiment, writes less: a large commit as what it changes, and places in place of identities. 0.11.0 and 0.11.1 refuse what it writes. `audit` reads without keeping the graph |
 
 Planned contents, without dates.
 
 | Release | Focus |
 |---|---|
-| **Later in v0.10** | Consumers that run on the engine, computational substitution, and speed and memory where a consumer needs them. In v0.10.0 a session still holds 130 to 170 bytes for each tick after it was opened, and more than 300 while it opens. This was the plan for v0.10.0, which brought only part of the speed. [What is open](#open-after-v0100). Only under consideration: reading what is in doubt, and a state of the repository that says how far a recovery has come |
-| **Later in v0.11** | The compact form: indexes that are built when they are needed, with progress and a way to stop, compaction in a fixed amount of memory, and a graph ten times as large as the one that was measured |
+| **v0.12.x** | Memory that follows a buffer, not the size of the work: checking a history without keeping what it read, a large commit, and loading with a full check. Then the compact form without the label of an experiment, once long random histories pass in it. [The list](https://github.com/chrishayuk/knotrail/milestone/1) |
+| **Later** | The compact form: indexes that are built when a read needs them, with progress and a way to stop (today one is built again on request, and goes on after an interruption), and compaction in a fixed amount of memory. [What is open after v0.10.0](#open-after-v0100) |
 | **Without a date** | Parked while consumers come first: acceleration, interoperability and qualification |
 | **v1.0** | Stability, compatibility, and guarantees that somebody independent has verified |
 
-**From v0.12 on, a new capability comes in only when several consumers have shown that it is necessary.** Making what exists faster is not a new capability, so it does not have to wait for that. Where this page says that something waits for a consumer, it means several from v0.12 on.
+**From v0.13 on, a new capability comes in only when several consumers have shown that it is necessary.** Making what exists faster is not a new capability, so it does not have to wait for that. Where this page says that something waits for a consumer, it means several from v0.13 on.
 
 Decided on 27 December 2026:
 
