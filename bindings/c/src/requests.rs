@@ -40,6 +40,7 @@ fn perform(request: Option<&[u8]>, host: Option<Host>) -> Result<Value, Refused>
     };
     match name {
         "format" => with(&["caller"], &format),
+        "version" => with(&[], &|_| Ok(env!("CARGO_PKG_VERSION").into())),
         "open" => with(&["path"], &stores::open),
         "create" => with(&["path"], &stores::create),
         "heads" => with(&["store"], &stores::heads),

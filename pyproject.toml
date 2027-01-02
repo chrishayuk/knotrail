@@ -1,0 +1,49 @@
+# The Python package. Its version, licence and Rust code are those of Cargo.toml.
+# See docs/python-packaging.md.
+[build-system]
+requires = ["hatchling>=1.27,<2"]
+build-backend = "hatchling.build"
+
+[project]
+name = "knotrail"
+dynamic = ["version"]
+description = "An embedded, versioned computational graph engine"
+readme = "bindings/python/README.md"
+requires-python = ">=3.9"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+keywords = ["graph", "incremental computation", "persistence", "versioning"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Operating System :: MacOS :: MacOS X",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Rust",
+]
+
+[project.urls]
+Source = "https://github.com/chrishayuk/knotrail"
+Documentation = "https://github.com/chrishayuk/knotrail/blob/main/docs/python.md"
+Changelog = "https://github.com/chrishayuk/knotrail/blob/main/CHANGELOG.md"
+
+[tool.hatch.version]
+path = "Cargo.toml"
+pattern = '^version = "(?P<version>[^"]+)"$'
+
+[tool.hatch.build.targets.wheel]
+packages = ["bindings/python/knotrail"]
+
+[tool.hatch.build.targets.wheel.hooks.custom]
+path = "bindings/python/build_library.py"
+
+# Cargo reads the manifest of every member of the workspace, and so wants its
+# sources there, although it builds only two of them.
+[tool.hatch.build.targets.sdist]
+only-include = [
+    "Cargo.toml", "Cargo.lock", "LICENSE", "README.md", "src", "examples",
+    "bindings/c", "bindings/python/knotrail", "bindings/python/build_library.py",
+    "bindings/python/README.md",
+    "cli/Cargo.toml", "cli/src", "mcp/Cargo.toml", "mcp/src", "qualify/Cargo.toml", "qualify/src",
+    "importers/contract/Cargo.toml", "importers/contract/src",
+    "importers/vindex3/Cargo.toml", "importers/vindex3/src",
+]

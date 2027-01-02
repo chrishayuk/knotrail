@@ -2,7 +2,7 @@
 
 Publishing is permanent. A version can be yanked but never replaced. Publish only from a clean, tagged commit on `main` with passing CI.
 
-1. Set the version in both manifests. Update the CLI's exact dependency on the library, both `Cargo.lock` files, the [changelog](../CHANGELOG.md) and the versions in the README and [getting started](getting-started.md). The registry keeps the README as uploaded, so it must already be right.
+1. Set the version in both manifests and in `bindings/python/knotrail/_version.py`. Update the CLI's exact dependency on the library, both `Cargo.lock` files, the [changelog](../CHANGELOG.md) and the versions in the README and [getting started](getting-started.md). The registry keeps the README as uploaded, so it must already be right.
 2. Run `scripts/check.sh`, then `cargo +1.88.0 check --locked --workspace --all-features` for the declared minimum Rust version. The script leaves out the [simulated loss of power](#the-simulated-loss-of-power), which 1.0 needs.
 3. Inspect `cargo package --list -p knotrail` and `cargo package --list -p knotrail-cli`.
 4. Run `cargo publish --locked --workspace --dry-run`. This builds both packages as the registry would.

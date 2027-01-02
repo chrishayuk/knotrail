@@ -4,7 +4,7 @@
 
 To use Knotrail from Python, begin with [its guide](python.md). This page is about what is underneath: the boundary itself and the engine's own calls.
 
-**Prototype. The requests will change.** [`bindings/c`](../bindings/c/src/lib.rs) builds a shared library with two C functions. [`bindings/python`](../bindings/python/knotrail/__init__.py) is a Python package on top of it that needs only the standard library. Neither is published.
+**Prototype. The requests will change.** [`bindings/c`](../bindings/c/src/lib.rs) builds a shared library with two C functions. [`bindings/python`](../bindings/python/knotrail/__init__.py) is a Python package on top of it that needs only the standard library. Neither is published. How the package is built and what is left to do before that is in [the Python package](python-packaging.md).
 
 ```sh
 bindings/check.sh
@@ -49,6 +49,7 @@ Every request and reply is one JSON object, so a new request needs no new C func
 | `do` | For |
 |---|---|
 | `format` | Agreeing on the format of requests, now 2. The package asks when it loads the library, and either side refuses another number and names both |
+| `version` | The version of the library. The package refuses every other than its own, and one that does not know this request |
 | `create`, `open`, `close` | A new repository, one that is there, or without a path a store in memory. `close` also ends a session |
 | `commit`, `merge`, `attach` | New commits, or a finished segment |
 | `heads`, `branch` | Branches of a repository. A new one starts at the tip of another, or at any published commit |
@@ -151,4 +152,4 @@ So the boundary suits operations that take much longer than 125 µs and have sma
 - Notes on commits, topics, evolution, `skip_provenance`, withdrawing observations, receipts and tolerances of replacements, and compaction.
 - An operation gets all its inputs at once, so every one counts as looked at. A result is never kept because an input [was not looked at](compute.md#inputs-that-were-not-looked-at).
 - Values cross as hex inside JSON. For large ones, let the value name a resource that the consumer keeps.
-- An installable Python package, Windows, and other languages.
+- A [published Python package](python-packaging.md), Windows, and other languages.
