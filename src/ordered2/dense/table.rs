@@ -8,7 +8,7 @@ use crate::Error;
 /// Places in a section, the last one with the rest.
 pub(super) const SECTION: usize = 128;
 /// Bytes that describe a section: its first value, where its bits begin and their width.
-const HEAD: usize = 17;
+pub(super) const HEAD: usize = 17;
 const WORD: usize = u64::BITS as usize;
 const BYTE: usize = u8::BITS as usize;
 

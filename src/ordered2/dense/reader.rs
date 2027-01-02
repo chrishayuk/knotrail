@@ -97,7 +97,7 @@ pub(crate) fn shape(tail: &[u8], length: usize) -> Result<Shape, Error> {
     let is_right = match places {
         None => r.rest() == MAGIC && table.and_then(|n| n.checked_add(FOOT)) == Some(end),
         Some((count, at)) => {
-            let heads = count.div_ceil(table::SECTION).checked_mul(17);
+            let heads = count.div_ceil(table::SECTION).checked_mul(table::HEAD);
             let most = end.checked_sub(PLACED_FOOT);
             let fits = heads.zip(most).is_some_and(|(heads, most)| {
                 at.checked_add(heads)

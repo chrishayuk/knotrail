@@ -352,7 +352,10 @@ fn damage_takes_what_rests_on_it_and_no_more() {
     let pack = repo.packs().unwrap();
     let pack = pack.iter().max_by_key(|pack| pack.length).unwrap();
     let whole = fs::read(&pack.path).unwrap();
-    let start = whole.len() - 24;
+    // The foot ends with the length and the magic, and the start comes before them, and
+    // before the number of places and where they begin too if it has a table of them.
+    let foot = if whole.ends_with(b"KTSEG007") { 40 } else { 24 };
+    let start = whole.len() - foot;
     let start = u64::from_le_bytes(whole[start..start + 8].try_into().unwrap());
     kept = 0;
     let mut most = 0;
