@@ -5,7 +5,7 @@ use crate::{
         log::{Checkpoint, Content, Note, Receipt, Standing, Stored, StoredAs, Unadmitted},
         operation,
         reach::everything,
-        timeline::{Held, Kept, Placed},
+        timeline::{Held, Identity, Kept, Placed},
         Codec, ExecutionContract, Operations, Place, Refusal,
     },
     ordered2::{Graph, Maps},
@@ -149,7 +149,7 @@ impl<O: Operations> Session<O> {
             let placed = self.state.results.placed(place).ok_or(Error::Missing)?;
             let held = match &placed.kept.held {
                 Held::Value { identity, value } => StoredAs::Value {
-                    identity: *identity,
+                    identity: identity.of(&self.ops, value),
                     value: codec.encode(value),
                 },
                 Held::Pending(waits) => StoredAs::Pending(waits.to_vec()),
@@ -223,7 +223,7 @@ impl<O: Operations> Session<O> {
                     let value = value.filter(|value| self.ops.identity(value) == *identity);
                     let value = value?;
                     Held::Value {
-                        identity: *identity,
+                        identity: Identity::known(*identity),
                         value: Arc::new(value),
                     }
                 }

@@ -7,7 +7,7 @@
 use super::{checkpoint::Checkpoint, standing::Standings, Stored, StoredAs};
 use crate::{
     compute::{
-        timeline::{Held, Kept, Placed},
+        timeline::{Held, Identity, Kept, Placed},
         Codec, Place,
     },
     Error, Pin,
@@ -156,7 +156,7 @@ impl Stored {
             } => {
                 let value = codec.decode(value).filter(|value| identity(value) == *is)?;
                 Held::Value {
-                    identity: *is,
+                    identity: Identity::known(*is),
                     value: Arc::new(value),
                 }
             }

@@ -142,7 +142,7 @@ pub(super) fn effects<O: Operations>(session: &Session<O>) -> Vec<Effect<'_, O::
         let after = state.current(place);
         let is_unknown = before.is_none() && state.was_lost(place);
         let lost = || is_unknown.then_some(Status::Lost);
-        (is_unknown || !is_same(before, after)).then(|| Effect {
+        (is_unknown || !is_same(session.operations(), before, after)).then(|| Effect {
             tick: place.0,
             node: place.1,
             before: before.map(Kept::status).or_else(lost),
@@ -152,11 +152,18 @@ pub(super) fn effects<O: Operations>(session: &Session<O>) -> Vec<Effect<'_, O::
     let effects = effects.filter(|effect| !matches!(effect.after, Some(Status::Lost)));
     effects.collect()
 }
-fn is_same<V>(before: Option<&Kept<V>>, after: Option<&Kept<V>>) -> bool {
-    match (before.map(|kept| &kept.held), after.map(|kept| &kept.held)) {
+fn is_same<O: Operations>(
+    ops: &O,
+    before: Option<&Kept<O::Value>>,
+    after: Option<&Kept<O::Value>>,
+) -> bool {
+    match (before, after) {
         (None, None) => true,
-        (Some(Held::Value { identity: a, .. }), Some(Held::Value { identity: b, .. })) => a == b,
-        (Some(Held::Pending(a)), Some(Held::Pending(b))) => a == b,
+        (Some(before), Some(after)) => match (&before.held, &after.held) {
+            (Held::Value { .. }, Held::Value { .. }) => before.identity(ops) == after.identity(ops),
+            (Held::Pending(a), Held::Pending(b)) => a == b,
+            _ => false,
+        },
         _ => false,
     }
 }

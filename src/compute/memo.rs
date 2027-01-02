@@ -157,7 +157,7 @@ mod tests {
         Kept {
             cause: [n; 32],
             held: Held::Value {
-                identity: [n; 32],
+                identity: crate::compute::timeline::Identity::known([n; 32]),
                 value: Arc::new(n),
             },
             seen: None,

@@ -113,7 +113,8 @@ where
                     continue;
                 };
                 let before = ledger.contradictions();
-                let number = ledger.result(codec, kept, left(ledger))?;
+                let identity = |value: &O::Value| session.operations().identity(value);
+                let number = ledger.result(codec, kept, identity, left(ledger))?;
                 let has_no_room = number.is_none() && ledger.contradictions() == before;
                 misfits += usize::from(has_no_room);
                 *entry.insert(number)

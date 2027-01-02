@@ -795,9 +795,10 @@ impl<'t> Ledger<'t> {
         &mut self,
         codec: &C,
         kept: &Kept<C::Value>,
+        identity: impl Fn(&C::Value) -> Pin,
         room: u64,
     ) -> Result<Option<i64>, Failed> {
-        let new = results::Bytes::of(codec, kept);
+        let new = results::Bytes::of(codec, kept, identity);
         let version = codec.version();
         let found = results::find(self.tx, &version, &kept.cause)?;
         if let Some((number, bytes)) = found {

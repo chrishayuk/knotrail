@@ -10,7 +10,7 @@ use super::{
     revisions::{Graphs, Opened},
     rows::Known,
     stale::Stale,
-    timeline::{Held, Kept, Placed, Timeline},
+    timeline::{Held, Identity, Kept, Placed, Timeline},
     topics::{Found, Topics},
     unread::{Seen, Slots},
     window::Choice,
@@ -224,13 +224,12 @@ impl<'k, V> Link<'k, V> {
         let of = |dependence: &Dependence| *dependence == Dependence::Value;
         matches!(self, Self::Kept { dependence, .. } if of(dependence))
     }
-    /// What the reader depends on.
-    fn declared(&self) -> Source {
+    /// What the reader depends on. Only a reader of the value alone needs its identity.
+    fn declared<O: Operations<Value = V>>(&self, ops: &O) -> Source {
         match self {
-            Self::Kept { kept, .. } if self.is_value_only() => match &kept.held {
-                Held::Value { identity, .. } => Source::Identity(*identity),
-                Held::Pending(_) => Source::Pending,
-            },
+            Self::Kept { kept, .. } if self.is_value_only() => {
+                kept.identity(ops).map_or(Source::Pending, Source::Identity)
+            }
             _ => self.complete(),
         }
     }
@@ -490,7 +489,7 @@ impl<'p, 'g, O: Operations> Context<'p, 'g, O> {
             let kept = Kept {
                 cause: cause.replaced(&identity),
                 held: Held::Value {
-                    identity,
+                    identity: Identity::known(identity),
                     value: value.clone(),
                 },
                 seen: None,
@@ -524,7 +523,7 @@ impl<'p, 'g, O: Operations> Context<'p, 'g, O> {
         let mut waits = awaited(self.ops, uses, &links);
         let mut consulted = Slots::default();
         if waits.is_empty() && uses.iter().any(is_candidate) {
-            let inputs = inputs(uses, &links);
+            let inputs = inputs(self.ops, uses, &links);
             let call = Call {
                 node,
                 inputs: &inputs,
@@ -556,7 +555,7 @@ impl<'p, 'g, O: Operations> Context<'p, 'g, O> {
             meter,
             place,
             node,
-            inputs: inputs(uses, &links),
+            inputs: inputs(self.ops, uses, &links),
             read,
             witness: observed.as_deref().map(|v| self.ops.identity(v)),
             observed,
@@ -565,7 +564,7 @@ impl<'p, 'g, O: Operations> Context<'p, 'g, O> {
             consulted,
         });
         let method = Method::of(self.ops, &ready.node);
-        ready.cause = ready.digest(&method, links.iter().map(Link::declared))?;
+        ready.cause = ready.digest(&method, links.iter().map(|link| link.declared(self.ops)))?;
         // Without a use that depends on a value alone they are the same.
         ready.provenance = match self.traces.covers(id) && links.iter().any(Link::is_value_only) {
             true => ready.digest(&method, links.iter().map(Link::complete))?,
@@ -615,7 +614,7 @@ impl<'p, 'g, O: Operations> Context<'p, 'g, O> {
         let saved = saved.and_then(|saved| saved.recall(&ready.cause));
         // A changed decoder must not pass off another value under this cause.
         let is_true = |kept: &Kept<O::Value>| match &kept.held {
-            Held::Value { identity, value } => self.ops.identity(value) == *identity,
+            Held::Value { identity, value } => identity.agrees(self.ops, value),
             Held::Pending(_) => false,
         };
         if let Some(kept) = saved.filter(is_true) {
@@ -662,8 +661,9 @@ impl<'p, 'g, O: Operations> Context<'p, 'g, O> {
         let took = Some(start.elapsed());
         let kept = Kept {
             cause: ready.cause,
+            // Worked out only if something asks for it (#164).
             held: Held::Value {
-                identity: self.ops.identity(&value),
+                identity: Identity::later(),
                 value: Arc::new(value),
             },
             seen: Seen::by(&Method::of(self.ops, &ready.node), ready)?.map(Arc::new),
@@ -718,9 +718,13 @@ fn done<'k, V>(
         read,
     }))
 }
-fn inputs<'c, V>(uses: &[Outgoing<'c>], links: &[Link<'c, V>]) -> Vec<Input<'c, V>> {
-    let pair = |(edge, link): (&Outgoing<'c>, &Link<'c, V>)| {
-        Input::told(*edge, link.read(), Some(link.declared()))
+fn inputs<'c, O: Operations>(
+    ops: &O,
+    uses: &[Outgoing<'c>],
+    links: &[Link<'c, O::Value>],
+) -> Vec<Input<'c, O::Value>> {
+    let pair = |(edge, link): (&Outgoing<'c>, &Link<'c, O::Value>)| {
+        Input::told(*edge, link.read(), Some(link.declared(ops)))
     };
     uses.iter().zip(links).map(pair).collect()
 }

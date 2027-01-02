@@ -1037,7 +1037,7 @@ mod tests {
     const NODES: u64 = 4;
     fn placed(cause: u8, provenance: u8) -> Placed<u8> {
         let held = Held::Value {
-            identity: [cause; 32],
+            identity: crate::compute::timeline::Identity::known([cause; 32]),
             value: Arc::new(cause),
         };
         Placed {

@@ -13,16 +13,36 @@ use crate::{
     ordered2::{Graph, Lookups},
     Id, Pin,
 };
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    cell::OnceCell,
+    collections::{BTreeMap, BTreeSet},
+};
 
 /// What readers can see of a place.
-#[derive(PartialEq, Eq)]
-pub(super) struct Shown {
-    /// All that a use sees which depends on the value alone: nothing, or a
-    /// pending result, or the identity of a value.
-    value: Option<Option<Pin>>,
+pub(super) struct Shown<V> {
+    /// All that a use sees which depends on the value alone: nothing, or a pending
+    /// result, or a value by its identity. The result itself is kept, so that its
+    /// identity is worked out only if a comparison needs it (#164).
+    value: Option<Kept<V>>,
     /// None if nobody may look.
     provenance: Option<Pin>,
+}
+impl<V> Shown<V> {
+    /// Whether a use that depends on the value alone sees the same. Two results of one
+    /// cause are one result, so only results of two causes are compared by identity.
+    fn has_same_value<O: Operations<Value = V>>(&self, other: &Self, ops: &O) -> bool {
+        match (&self.value, &other.value) {
+            (None, None) => true,
+            (Some(a), Some(b)) => match (&a.held, &b.held) {
+                (Held::Pending(_), Held::Pending(_)) => true,
+                (Held::Value { .. }, Held::Value { .. }) => {
+                    a.cause == b.cause || a.identity(ops) == b.identity(ops)
+                }
+                _ => false,
+            },
+            _ => false,
+        }
+    }
 }
 impl<O: Operations> Session<O> {
     /// Keep the order in step with an edited graph, except for what is heard
@@ -231,16 +251,20 @@ impl<O: Operations> Session<O> {
             self.went_over(&places, &mut was);
             for (place, before) in before {
                 let after = self.shown(place)?;
-                if after == before {
+                // The value is compared only if the provenance cannot tell, or a reader
+                // depends on the value alone.
+                let has_same_value = OnceCell::new();
+                let is_same =
+                    || *has_same_value.get_or_init(|| after.has_same_value(&before, &self.ops));
+                if after.provenance == before.provenance && is_same() {
                     continue;
                 }
-                let is_new_value = after.value != before.value;
                 let (ops, meter) = (&self.ops, &self.meter);
                 listed.find(ops, meter, &lookups, &mut self.rows, place.1)?;
                 for reader in listed.of(&self.rows, graph.commit(), place.1) {
                     let tick = place.0.saturating_add(reader.delay);
                     let is_told = reader.is_told || self.traces().covers(reader.id);
-                    if tick < ticks && (is_new_value || is_told) {
+                    if tick < ticks && (is_told || !is_same()) {
                         let level = (tick, height(self, reader.id));
                         todo.entry(level).or_default().insert((tick, reader.id));
                     }
@@ -253,7 +277,7 @@ impl<O: Operations> Session<O> {
     ///
     /// **One that is lost is no such place.** If it were, one that is lost before a change and
     /// after it would count as the same, and the change would end there. So that is refused.
-    pub(super) fn shown(&self, place: Place) -> Result<Shown, Refusal<O::Error>> {
+    pub(super) fn shown(&self, place: Place) -> Result<Shown<O::Value>, Refusal<O::Error>> {
         if self.state.is_lost(place) {
             // There was no room for it, but the call has it still.
             let passed = self.window.passed.as_ref();
@@ -266,15 +290,12 @@ impl<O: Operations> Session<O> {
         let kept = origin.and_then(|origin| self.state.results.find(&origin.cause));
         Ok(self.shows(place, kept.zip(origin.map(|origin| origin.provenance))))
     }
-    pub(super) fn shown_in(&self, done: &Done<O::Value>, place: Place) -> Shown {
+    pub(super) fn shown_in(&self, done: &Done<O::Value>, place: Place) -> Shown<O::Value> {
         self.shows(place, Some((&done.kept, done.provenance)))
     }
-    fn shows(&self, (_, id): Place, result: Option<(&Kept<O::Value>, Pin)>) -> Shown {
+    fn shows(&self, (_, id): Place, result: Option<(&Kept<O::Value>, Pin)>) -> Shown<O::Value> {
         Shown {
-            value: result.map(|(kept, _)| match &kept.held {
-                Held::Value { identity, .. } => Some(*identity),
-                Held::Pending(_) => None,
-            }),
+            value: result.map(|(kept, _)| kept.clone()),
             provenance: result
                 .map(|result| result.1)
                 .filter(|_| self.traces().covers(id)),
