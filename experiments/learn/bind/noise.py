@@ -13,6 +13,7 @@ from pathlib import Path
 import copy, hashlib, json, os, random, subprocess
 
 from fixtures import make
+from stray import NOISE_SEED, with_stray_tokens
 
 WORK = Path(os.environ['WORK'])
 BIND = os.environ['BIND']
@@ -22,10 +23,6 @@ BATCH = 32
 # The first stage's streams: teaching, review and held, for words and for arithmetic.
 SEEDS = {False: (38001, 38002, 38003), True: (38101, 38102, 38103)}
 TEACH, REVIEW, HELD = 16, 8, 64
-# A new stream, used only for where noise goes and which answers are wrong.
-NOISE_SEED = 38301
-# Unfamiliar tokens sit above an episode's own values and above those of the `novel` variant.
-UNFAMILIAR = 600
 STREAM_COUNTS = (1, 3)
 # Wrong answers in teaching: in one episode of one construction, in one of each construction,
 # and in a quarter of all episodes.
@@ -41,18 +38,6 @@ def ask(name, op, **args):
     reply = json.loads(out)
     assert reply['ok'], str(reply)[:200]
     return reply
-
-
-def with_stream_noise(stories, count):
-    """Put `count` tokens nobody taught at random places of each sequence."""
-    out = []
-    for s in stories:
-        r = random.Random(NOISE_SEED * 10**9 + s['id'] * 10 + count)
-        seq = list(s['seq'])
-        for j in range(count):
-            seq.insert(r.randrange(len(seq) + 1), s['id'] * 100 + UNFAMILIAR + j)
-        out.append(dict(s, seq=seq))
-    return out
 
 
 def with_wrong_answers(stories, level):
@@ -114,7 +99,7 @@ for math in (False, True):
     held = make(held_seed, HELD, math)
     for count in STREAM_COUNTS:
         report['stream'][f'{key}_{count}'] = assess(
-            key, models[key]['pin'], with_stream_noise(held, count))
+            key, models[key]['pin'], with_stray_tokens(held, count))
     train, review = make(teach_seed, TEACH, math), make(review_seed, REVIEW, math)
     for where in ('teaching', 'review'):
         for level in TEACHING_LEVELS:

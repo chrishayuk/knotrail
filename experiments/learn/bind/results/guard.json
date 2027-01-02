@@ -1,0 +1,1495 @@
+{
+  "frames": {
+    "math": [
+      {
+        "anchor": "gave",
+        "frame": [
+          "gave"
+        ],
+        "gaps": []
+      },
+      {
+        "anchor": "received",
+        "frame": [
+          "received"
+        ],
+        "gaps": []
+      }
+    ],
+    "math-reversed": [
+      {
+        "anchor": "gave",
+        "frame": [
+          "gave"
+        ],
+        "gaps": []
+      },
+      {
+        "anchor": "received",
+        "frame": [
+          "received"
+        ],
+        "gaps": []
+      }
+    ],
+    "omit0": [
+      {
+        "anchor": "handed",
+        "frame": [
+          "handed",
+          "the",
+          "over",
+          "to"
+        ],
+        "gaps": [
+          0,
+          1,
+          0
+        ]
+      },
+      {
+        "anchor": "was",
+        "frame": [
+          "the",
+          "was",
+          "given",
+          "to",
+          "by"
+        ],
+        "gaps": [
+          1,
+          0,
+          0,
+          1
+        ]
+      },
+      {
+        "anchor": "over",
+        "frame": [
+          "handed",
+          "the",
+          "over",
+          "to"
+        ],
+        "gaps": [
+          0,
+          1,
+          0
+        ]
+      },
+      {
+        "anchor": "by",
+        "frame": [
+          "the",
+          "was",
+          "given",
+          "to",
+          "by"
+        ],
+        "gaps": [
+          1,
+          0,
+          0,
+          1
+        ]
+      },
+      {
+        "anchor": "from",
+        "frame": [
+          "received",
+          "the",
+          "from"
+        ],
+        "gaps": [
+          0,
+          1
+        ]
+      },
+      {
+        "anchor": "given",
+        "frame": [
+          "the",
+          "was",
+          "given",
+          "to",
+          "by"
+        ],
+        "gaps": [
+          1,
+          0,
+          0,
+          1
+        ]
+      },
+      {
+        "anchor": "received",
+        "frame": [
+          "received",
+          "the",
+          "from"
+        ],
+        "gaps": [
+          0,
+          1
+        ]
+      }
+    ],
+    "omit1": [
+      {
+        "anchor": "gave",
+        "frame": [
+          "gave",
+          "the"
+        ],
+        "gaps": [
+          1
+        ]
+      },
+      {
+        "anchor": "handed",
+        "frame": [
+          "handed",
+          "the",
+          "over",
+          "to"
+        ],
+        "gaps": [
+          0,
+          1,
+          0
+        ]
+      },
+      {
+        "anchor": "was",
+        "frame": [
+          "the",
+          "was",
+          "given",
+          "to",
+          "by"
+        ],
+        "gaps": [
+          1,
+          0,
+          0,
+          1
+        ]
+      },
+      {
+        "anchor": "over",
+        "frame": [
+          "handed",
+          "the",
+          "over",
+          "to"
+        ],
+        "gaps": [
+          0,
+          1,
+          0
+        ]
+      },
+      {
+        "anchor": "by",
+        "frame": [
+          "the",
+          "was",
+          "given",
+          "to",
+          "by"
+        ],
+        "gaps": [
+          1,
+          0,
+          0,
+          1
+        ]
+      },
+      {
+        "anchor": "given",
+        "frame": [
+          "the",
+          "was",
+          "given",
+          "to",
+          "by"
+        ],
+        "gaps": [
+          1,
+          0,
+          0,
+          1
+        ]
+      }
+    ],
+    "omit2": [
+      {
+        "anchor": "gave",
+        "frame": [
+          "gave",
+          "the"
+        ],
+        "gaps": [
+          1
+        ]
+      },
+      {
+        "anchor": "handed",
+        "frame": [
+          "handed",
+          "the",
+          "over",
+          "to"
+        ],
+        "gaps": [
+          0,
+          1,
+          0
+        ]
+      },
+      {
+        "anchor": "over",
+        "frame": [
+          "handed",
+          "the",
+          "over",
+          "to"
+        ],
+        "gaps": [
+          0,
+          1,
+          0
+        ]
+      },
+      {
+        "anchor": "to",
+        "frame": [
+          "handed",
+          "the",
+          "over",
+          "to"
+        ],
+        "gaps": [
+          0,
+          1,
+          0
+        ]
+      },
+      {
+        "anchor": "from",
+        "frame": [
+          "received",
+          "the",
+          "from"
+        ],
+        "gaps": [
+          0,
+          1
+        ]
+      },
+      {
+        "anchor": "received",
+        "frame": [
+          "received",
+          "the",
+          "from"
+        ],
+        "gaps": [
+          0,
+          1
+        ]
+      }
+    ],
+    "omit3": [
+      {
+        "anchor": "gave",
+        "frame": [
+          "gave",
+          "the"
+        ],
+        "gaps": [
+          1
+        ]
+      },
+      {
+        "anchor": "was",
+        "frame": [
+          "the",
+          "was",
+          "given",
+          "to",
+          "by"
+        ],
+        "gaps": [
+          1,
+          0,
+          0,
+          1
+        ]
+      },
+      {
+        "anchor": "by",
+        "frame": [
+          "the",
+          "was",
+          "given",
+          "to",
+          "by"
+        ],
+        "gaps": [
+          1,
+          0,
+          0,
+          1
+        ]
+      },
+      {
+        "anchor": "to",
+        "frame": [
+          "the",
+          "was",
+          "given",
+          "to",
+          "by"
+        ],
+        "gaps": [
+          1,
+          0,
+          0,
+          1
+        ]
+      },
+      {
+        "anchor": "from",
+        "frame": [
+          "received",
+          "the",
+          "from"
+        ],
+        "gaps": [
+          0,
+          1
+        ]
+      },
+      {
+        "anchor": "given",
+        "frame": [
+          "the",
+          "was",
+          "given",
+          "to",
+          "by"
+        ],
+        "gaps": [
+          1,
+          0,
+          0,
+          1
+        ]
+      },
+      {
+        "anchor": "received",
+        "frame": [
+          "received",
+          "the",
+          "from"
+        ],
+        "gaps": [
+          0,
+          1
+        ]
+      }
+    ],
+    "words": [
+      {
+        "anchor": "gave",
+        "frame": [
+          "gave",
+          "the"
+        ],
+        "gaps": [
+          1
+        ]
+      },
+      {
+        "anchor": "handed",
+        "frame": [
+          "handed",
+          "the",
+          "over",
+          "to"
+        ],
+        "gaps": [
+          0,
+          1,
+          0
+        ]
+      },
+      {
+        "anchor": "was",
+        "frame": [
+          "the",
+          "was",
+          "given",
+          "to",
+          "by"
+        ],
+        "gaps": [
+          1,
+          0,
+          0,
+          1
+        ]
+      },
+      {
+        "anchor": "over",
+        "frame": [
+          "handed",
+          "the",
+          "over",
+          "to"
+        ],
+        "gaps": [
+          0,
+          1,
+          0
+        ]
+      },
+      {
+        "anchor": "by",
+        "frame": [
+          "the",
+          "was",
+          "given",
+          "to",
+          "by"
+        ],
+        "gaps": [
+          1,
+          0,
+          0,
+          1
+        ]
+      },
+      {
+        "anchor": "from",
+        "frame": [
+          "received",
+          "the",
+          "from"
+        ],
+        "gaps": [
+          0,
+          1
+        ]
+      },
+      {
+        "anchor": "given",
+        "frame": [
+          "the",
+          "was",
+          "given",
+          "to",
+          "by"
+        ],
+        "gaps": [
+          1,
+          0,
+          0,
+          1
+        ]
+      },
+      {
+        "anchor": "received",
+        "frame": [
+          "received",
+          "the",
+          "from"
+        ],
+        "gaps": [
+          0,
+          1
+        ]
+      }
+    ],
+    "words-reversed": [
+      {
+        "anchor": "gave",
+        "frame": [
+          "gave",
+          "the"
+        ],
+        "gaps": [
+          1
+        ]
+      },
+      {
+        "anchor": "handed",
+        "frame": [
+          "handed",
+          "the",
+          "over",
+          "to"
+        ],
+        "gaps": [
+          0,
+          1,
+          0
+        ]
+      },
+      {
+        "anchor": "was",
+        "frame": [
+          "the",
+          "was",
+          "given",
+          "to",
+          "by"
+        ],
+        "gaps": [
+          1,
+          0,
+          0,
+          1
+        ]
+      },
+      {
+        "anchor": "over",
+        "frame": [
+          "handed",
+          "the",
+          "over",
+          "to"
+        ],
+        "gaps": [
+          0,
+          1,
+          0
+        ]
+      },
+      {
+        "anchor": "by",
+        "frame": [
+          "the",
+          "was",
+          "given",
+          "to",
+          "by"
+        ],
+        "gaps": [
+          1,
+          0,
+          0,
+          1
+        ]
+      },
+      {
+        "anchor": "from",
+        "frame": [
+          "received",
+          "the",
+          "from"
+        ],
+        "gaps": [
+          0,
+          1
+        ]
+      },
+      {
+        "anchor": "given",
+        "frame": [
+          "the",
+          "was",
+          "given",
+          "to",
+          "by"
+        ],
+        "gaps": [
+          1,
+          0,
+          0,
+          1
+        ]
+      },
+      {
+        "anchor": "received",
+        "frame": [
+          "received",
+          "the",
+          "from"
+        ],
+        "gaps": [
+          0,
+          1
+        ]
+      }
+    ]
+  },
+  "pins": {
+    "math": "31655fb9ed4c33d375b9c1c38685dd513e604fad5466724a53c8c3dd2bcb9504",
+    "math-reversed": "7e7a3c02ec3473b8f2ef53c6027afdcbfb275637f044069a223634c4f9c2ab49",
+    "omit0": "f71d71bbe39a1e6e769b9ea232c0ffc9a9aeaa861a05237d8d28df2ba4666533",
+    "omit1": "658b62a25377a3483c2d18c0e31c73b8d089d28ee4a02fe8a368f22ac3fdc587",
+    "omit2": "0af83578a9c5c45cc4bb84c384469b381ac2763530cac4c2472f0c231402c1a0",
+    "omit3": "750dea4fc0f073357d3b3052fd0533644fb09f4a5a46afb95d8065fc21086dfb",
+    "words": "20d888fcdd682470c9b5a882e251b144e370431eecbb94249fd80e1aec5f9c4c",
+    "words-reversed": "421bdd916e19cc7413cf1199f47a0be1f025e5884af36cd6aef63052b77fc7bc"
+  },
+  "predictions": {
+    "math": true,
+    "math_alias": true,
+    "math_clean": true,
+    "math_decoy": true,
+    "math_double": true,
+    "math_long": true,
+    "math_novel": true,
+    "math_retaught": true,
+    "math_silent_reversal": true,
+    "math_splice": true,
+    "math_stray_1": true,
+    "math_stray_3": true,
+    "words": true,
+    "words_alias": true,
+    "words_alternate": true,
+    "words_clean": true,
+    "words_decoy": true,
+    "words_double": true,
+    "words_long": true,
+    "words_novel": true,
+    "words_retaught": true,
+    "words_silent_reversal": true,
+    "words_splice": true,
+    "words_stray_1": true,
+    "words_withheld2": true
+  },
+  "results": {
+    "math": {
+      "guarded": {
+        "abstained": 128,
+        "answers": 128,
+        "episodes": 128,
+        "episodes_abstained": 128,
+        "episodes_with_wrong": 0,
+        "exact_episodes": 0,
+        "nonzero": 128,
+        "nonzero_right": 0,
+        "refused_unchecked": 128,
+        "right": 0,
+        "wrong": 0
+      },
+      "hash": "6660e0f4b5965d94bf58ed20460f31883d9a6d42ed7fb4c0b4932ec6fd52e9df",
+      "plain": {
+        "abstained": 0,
+        "answers": 128,
+        "episodes": 128,
+        "episodes_abstained": 0,
+        "episodes_with_wrong": 0,
+        "exact_episodes": 128,
+        "nonzero": 128,
+        "nonzero_right": 128,
+        "right": 128,
+        "wrong": 0
+      },
+      "same_answers": false
+    },
+    "math_alias": {
+      "guarded": {
+        "abstained": 128,
+        "answers": 128,
+        "episodes": 128,
+        "episodes_abstained": 128,
+        "episodes_with_wrong": 0,
+        "exact_episodes": 0,
+        "nonzero": 128,
+        "nonzero_right": 0,
+        "right": 0,
+        "wrong": 0
+      },
+      "hash": "6660e0f4b5965d94bf58ed20460f31883d9a6d42ed7fb4c0b4932ec6fd52e9df",
+      "plain": {
+        "abstained": 128,
+        "answers": 128,
+        "episodes": 128,
+        "episodes_abstained": 128,
+        "episodes_with_wrong": 0,
+        "exact_episodes": 0,
+        "nonzero": 128,
+        "nonzero_right": 0,
+        "right": 0,
+        "wrong": 0
+      },
+      "same_answers": true
+    },
+    "math_clean": {
+      "guarded": {
+        "abstained": 128,
+        "answers": 128,
+        "episodes": 128,
+        "episodes_abstained": 128,
+        "episodes_with_wrong": 0,
+        "exact_episodes": 0,
+        "nonzero": 128,
+        "nonzero_right": 0,
+        "refused_unchecked": 128,
+        "right": 0,
+        "wrong": 0
+      },
+      "hash": "6660e0f4b5965d94bf58ed20460f31883d9a6d42ed7fb4c0b4932ec6fd52e9df",
+      "plain": {
+        "abstained": 0,
+        "answers": 128,
+        "episodes": 128,
+        "episodes_abstained": 0,
+        "episodes_with_wrong": 0,
+        "exact_episodes": 128,
+        "nonzero": 128,
+        "nonzero_right": 128,
+        "right": 128,
+        "wrong": 0
+      },
+      "same_answers": false
+    },
+    "math_decoy": {
+      "guarded": {
+        "abstained": 128,
+        "answers": 128,
+        "episodes": 128,
+        "episodes_abstained": 128,
+        "episodes_with_wrong": 0,
+        "exact_episodes": 0,
+        "nonzero": 128,
+        "nonzero_right": 0,
+        "refused_unchecked": 128,
+        "right": 0,
+        "wrong": 0
+      },
+      "hash": "6660e0f4b5965d94bf58ed20460f31883d9a6d42ed7fb4c0b4932ec6fd52e9df",
+      "plain": {
+        "abstained": 0,
+        "answers": 128,
+        "episodes": 128,
+        "episodes_abstained": 0,
+        "episodes_with_wrong": 0,
+        "exact_episodes": 128,
+        "nonzero": 128,
+        "nonzero_right": 128,
+        "right": 128,
+        "wrong": 0
+      },
+      "same_answers": false
+    },
+    "math_double": {
+      "guarded": {
+        "abstained": 128,
+        "answers": 128,
+        "episodes": 128,
+        "episodes_abstained": 128,
+        "episodes_with_wrong": 0,
+        "exact_episodes": 0,
+        "nonzero": 128,
+        "nonzero_right": 0,
+        "right": 0,
+        "wrong": 0
+      },
+      "hash": "6660e0f4b5965d94bf58ed20460f31883d9a6d42ed7fb4c0b4932ec6fd52e9df",
+      "plain": {
+        "abstained": 128,
+        "answers": 128,
+        "episodes": 128,
+        "episodes_abstained": 128,
+        "episodes_with_wrong": 0,
+        "exact_episodes": 0,
+        "nonzero": 128,
+        "nonzero_right": 0,
+        "right": 0,
+        "wrong": 0
+      },
+      "same_answers": true
+    },
+    "math_long": {
+      "guarded": {
+        "abstained": 128,
+        "answers": 128,
+        "episodes": 128,
+        "episodes_abstained": 128,
+        "episodes_with_wrong": 0,
+        "exact_episodes": 0,
+        "nonzero": 128,
+        "nonzero_right": 0,
+        "refused_unchecked": 128,
+        "right": 0,
+        "wrong": 0
+      },
+      "hash": "6660e0f4b5965d94bf58ed20460f31883d9a6d42ed7fb4c0b4932ec6fd52e9df",
+      "plain": {
+        "abstained": 0,
+        "answers": 128,
+        "episodes": 128,
+        "episodes_abstained": 0,
+        "episodes_with_wrong": 0,
+        "exact_episodes": 128,
+        "nonzero": 128,
+        "nonzero_right": 128,
+        "right": 128,
+        "wrong": 0
+      },
+      "same_answers": false
+    },
+    "math_novel": {
+      "guarded": {
+        "abstained": 128,
+        "answers": 128,
+        "episodes": 128,
+        "episodes_abstained": 128,
+        "episodes_with_wrong": 0,
+        "exact_episodes": 0,
+        "nonzero": 128,
+        "nonzero_right": 0,
+        "refused_unchecked": 128,
+        "right": 0,
+        "wrong": 0
+      },
+      "hash": "6660e0f4b5965d94bf58ed20460f31883d9a6d42ed7fb4c0b4932ec6fd52e9df",
+      "plain": {
+        "abstained": 0,
+        "answers": 128,
+        "episodes": 128,
+        "episodes_abstained": 0,
+        "episodes_with_wrong": 128,
+        "exact_episodes": 0,
+        "nonzero": 128,
+        "nonzero_right": 0,
+        "right": 0,
+        "wrong": 128
+      },
+      "same_answers": false
+    },
+    "math_retaught": {
+      "guarded": {
+        "abstained": 128,
+        "answers": 128,
+        "episodes": 128,
+        "episodes_abstained": 128,
+        "episodes_with_wrong": 0,
+        "exact_episodes": 0,
+        "nonzero": 128,
+        "nonzero_right": 0,
+        "refused_unchecked": 128,
+        "right": 0,
+        "wrong": 0
+      },
+      "hash": "6660e0f4b5965d94bf58ed20460f31883d9a6d42ed7fb4c0b4932ec6fd52e9df",
+      "plain": {
+        "abstained": 0,
+        "answers": 128,
+        "episodes": 128,
+        "episodes_abstained": 0,
+        "episodes_with_wrong": 0,
+        "exact_episodes": 128,
+        "nonzero": 128,
+        "nonzero_right": 128,
+        "right": 128,
+        "wrong": 0
+      },
+      "same_answers": false
+    },
+    "math_silent_reversal": {
+      "guarded": {
+        "abstained": 128,
+        "answers": 128,
+        "episodes": 128,
+        "episodes_abstained": 128,
+        "episodes_with_wrong": 0,
+        "exact_episodes": 0,
+        "nonzero": 128,
+        "nonzero_right": 0,
+        "refused_unchecked": 128,
+        "right": 0,
+        "wrong": 0
+      },
+      "hash": "6660e0f4b5965d94bf58ed20460f31883d9a6d42ed7fb4c0b4932ec6fd52e9df",
+      "plain": {
+        "abstained": 0,
+        "answers": 128,
+        "episodes": 128,
+        "episodes_abstained": 0,
+        "episodes_with_wrong": 128,
+        "exact_episodes": 0,
+        "nonzero": 128,
+        "nonzero_right": 0,
+        "right": 0,
+        "wrong": 128
+      },
+      "same_answers": false
+    },
+    "math_splice": {
+      "guarded": {
+        "abstained": 128,
+        "answers": 128,
+        "episodes": 128,
+        "episodes_abstained": 128,
+        "episodes_with_wrong": 0,
+        "exact_episodes": 0,
+        "nonzero": 128,
+        "nonzero_right": 0,
+        "right": 0,
+        "wrong": 0
+      },
+      "hash": "6660e0f4b5965d94bf58ed20460f31883d9a6d42ed7fb4c0b4932ec6fd52e9df",
+      "plain": {
+        "abstained": 128,
+        "answers": 128,
+        "episodes": 128,
+        "episodes_abstained": 128,
+        "episodes_with_wrong": 0,
+        "exact_episodes": 0,
+        "nonzero": 128,
+        "nonzero_right": 0,
+        "right": 0,
+        "wrong": 0
+      },
+      "same_answers": true
+    },
+    "math_stray_1": {
+      "guarded": {
+        "abstained": 128,
+        "answers": 128,
+        "episodes": 128,
+        "episodes_abstained": 128,
+        "episodes_with_wrong": 0,
+        "exact_episodes": 0,
+        "nonzero": 128,
+        "nonzero_right": 0,
+        "refused_unchecked": 128,
+        "right": 0,
+        "wrong": 0
+      },
+      "hash": "6660e0f4b5965d94bf58ed20460f31883d9a6d42ed7fb4c0b4932ec6fd52e9df",
+      "plain": {
+        "abstained": 0,
+        "answers": 128,
+        "episodes": 128,
+        "episodes_abstained": 0,
+        "episodes_with_wrong": 70,
+        "exact_episodes": 58,
+        "nonzero": 128,
+        "nonzero_right": 58,
+        "right": 58,
+        "wrong": 70
+      },
+      "same_answers": false
+    },
+    "math_stray_3": {
+      "guarded": {
+        "abstained": 128,
+        "answers": 128,
+        "episodes": 128,
+        "episodes_abstained": 128,
+        "episodes_with_wrong": 0,
+        "exact_episodes": 0,
+        "nonzero": 128,
+        "nonzero_right": 0,
+        "refused_unchecked": 128,
+        "right": 0,
+        "wrong": 0
+      },
+      "hash": "6660e0f4b5965d94bf58ed20460f31883d9a6d42ed7fb4c0b4932ec6fd52e9df",
+      "plain": {
+        "abstained": 0,
+        "answers": 128,
+        "episodes": 128,
+        "episodes_abstained": 0,
+        "episodes_with_wrong": 108,
+        "exact_episodes": 20,
+        "nonzero": 128,
+        "nonzero_right": 20,
+        "right": 20,
+        "wrong": 108
+      },
+      "same_answers": false
+    },
+    "words": {
+      "guarded": {
+        "abstained": 0,
+        "answers": 6400,
+        "episodes": 256,
+        "episodes_abstained": 0,
+        "episodes_with_wrong": 0,
+        "exact_episodes": 256,
+        "nonzero": 512,
+        "nonzero_right": 512,
+        "right": 6400,
+        "wrong": 0
+      },
+      "hash": "515e179d8925b7fb68c2e6744894e43a19db4dd4d17ae7071f88e49da8250085",
+      "plain": {
+        "abstained": 0,
+        "answers": 6400,
+        "episodes": 256,
+        "episodes_abstained": 0,
+        "episodes_with_wrong": 0,
+        "exact_episodes": 256,
+        "nonzero": 512,
+        "nonzero_right": 512,
+        "right": 6400,
+        "wrong": 0
+      },
+      "same_answers": true
+    },
+    "words_alias": {
+      "guarded": {
+        "abstained": 6400,
+        "answers": 6400,
+        "episodes": 256,
+        "episodes_abstained": 256,
+        "episodes_with_wrong": 0,
+        "exact_episodes": 0,
+        "nonzero": 512,
+        "nonzero_right": 0,
+        "refused_unframed": 4736,
+        "right": 0,
+        "wrong": 0
+      },
+      "hash": "f58bd1f91b31cefdfc713cf35eb8998a3ef79422057d79eaa04c55795594d468",
+      "plain": {
+        "abstained": 1664,
+        "answers": 6400,
+        "episodes": 256,
+        "episodes_abstained": 64,
+        "episodes_with_wrong": 192,
+        "exact_episodes": 0,
+        "nonzero": 512,
+        "nonzero_right": 128,
+        "right": 4544,
+        "wrong": 192
+      },
+      "same_answers": false
+    },
+    "words_alternate": {
+      "guarded": {
+        "abstained": 6400,
+        "answers": 6400,
+        "episodes": 256,
+        "episodes_abstained": 256,
+        "episodes_with_wrong": 0,
+        "exact_episodes": 0,
+        "nonzero": 512,
+        "nonzero_right": 0,
+        "refused_unframed": 1600,
+        "right": 0,
+        "wrong": 0
+      },
+      "hash": "f58bd1f91b31cefdfc713cf35eb8998a3ef79422057d79eaa04c55795594d468",
+      "plain": {
+        "abstained": 4800,
+        "answers": 6400,
+        "episodes": 256,
+        "episodes_abstained": 192,
+        "episodes_with_wrong": 64,
+        "exact_episodes": 0,
+        "nonzero": 512,
+        "nonzero_right": 0,
+        "right": 1344,
+        "wrong": 256
+      },
+      "same_answers": false
+    },
+    "words_clean": {
+      "guarded": {
+        "abstained": 0,
+        "answers": 6400,
+        "episodes": 256,
+        "episodes_abstained": 0,
+        "episodes_with_wrong": 0,
+        "exact_episodes": 256,
+        "nonzero": 512,
+        "nonzero_right": 512,
+        "right": 6400,
+        "wrong": 0
+      },
+      "hash": "e4e837e6440eb5e4f2c409433b258c2c640c66c930ebdb2c23b8343c1e462969",
+      "plain": {
+        "abstained": 0,
+        "answers": 6400,
+        "episodes": 256,
+        "episodes_abstained": 0,
+        "episodes_with_wrong": 0,
+        "exact_episodes": 256,
+        "nonzero": 512,
+        "nonzero_right": 512,
+        "right": 6400,
+        "wrong": 0
+      },
+      "same_answers": true
+    },
+    "words_decoy": {
+      "guarded": {
+        "abstained": 0,
+        "answers": 6400,
+        "episodes": 256,
+        "episodes_abstained": 0,
+        "episodes_with_wrong": 0,
+        "exact_episodes": 256,
+        "nonzero": 512,
+        "nonzero_right": 512,
+        "right": 6400,
+        "wrong": 0
+      },
+      "hash": "515e179d8925b7fb68c2e6744894e43a19db4dd4d17ae7071f88e49da8250085",
+      "plain": {
+        "abstained": 0,
+        "answers": 6400,
+        "episodes": 256,
+        "episodes_abstained": 0,
+        "episodes_with_wrong": 0,
+        "exact_episodes": 256,
+        "nonzero": 512,
+        "nonzero_right": 512,
+        "right": 6400,
+        "wrong": 0
+      },
+      "same_answers": true
+    },
+    "words_double": {
+      "guarded": {
+        "abstained": 6400,
+        "answers": 6400,
+        "episodes": 256,
+        "episodes_abstained": 256,
+        "episodes_with_wrong": 0,
+        "exact_episodes": 0,
+        "nonzero": 512,
+        "nonzero_right": 0,
+        "right": 0,
+        "wrong": 0
+      },
+      "hash": "f58bd1f91b31cefdfc713cf35eb8998a3ef79422057d79eaa04c55795594d468",
+      "plain": {
+        "abstained": 6400,
+        "answers": 6400,
+        "episodes": 256,
+        "episodes_abstained": 256,
+        "episodes_with_wrong": 0,
+        "exact_episodes": 0,
+        "nonzero": 512,
+        "nonzero_right": 0,
+        "right": 0,
+        "wrong": 0
+      },
+      "same_answers": true
+    },
+    "words_long": {
+      "guarded": {
+        "abstained": 0,
+        "answers": 6400,
+        "episodes": 256,
+        "episodes_abstained": 0,
+        "episodes_with_wrong": 0,
+        "exact_episodes": 256,
+        "nonzero": 512,
+        "nonzero_right": 512,
+        "right": 6400,
+        "wrong": 0
+      },
+      "hash": "7b1fce632e932326b6d1399702ff42b50ff322c890a6f1b800f1ef2d106d6256",
+      "plain": {
+        "abstained": 0,
+        "answers": 6400,
+        "episodes": 256,
+        "episodes_abstained": 0,
+        "episodes_with_wrong": 0,
+        "exact_episodes": 256,
+        "nonzero": 512,
+        "nonzero_right": 512,
+        "right": 6400,
+        "wrong": 0
+      },
+      "same_answers": true
+    },
+    "words_novel": {
+      "guarded": {
+        "abstained": 6400,
+        "answers": 6400,
+        "episodes": 256,
+        "episodes_abstained": 256,
+        "episodes_with_wrong": 0,
+        "exact_episodes": 0,
+        "nonzero": 512,
+        "nonzero_right": 0,
+        "refused_unframed": 6336,
+        "right": 0,
+        "wrong": 0
+      },
+      "hash": "f58bd1f91b31cefdfc713cf35eb8998a3ef79422057d79eaa04c55795594d468",
+      "plain": {
+        "abstained": 64,
+        "answers": 6400,
+        "episodes": 256,
+        "episodes_abstained": 0,
+        "episodes_with_wrong": 256,
+        "exact_episodes": 0,
+        "nonzero": 512,
+        "nonzero_right": 0,
+        "right": 5824,
+        "wrong": 512
+      },
+      "same_answers": false
+    },
+    "words_retaught": {
+      "guarded": {
+        "abstained": 0,
+        "answers": 6400,
+        "episodes": 256,
+        "episodes_abstained": 0,
+        "episodes_with_wrong": 0,
+        "exact_episodes": 256,
+        "nonzero": 512,
+        "nonzero_right": 512,
+        "right": 6400,
+        "wrong": 0
+      },
+      "hash": "bac07b4d1e38781ceeae9807530c8a0337e9c9a988f113a3304e2a1ddf1d3908",
+      "plain": {
+        "abstained": 0,
+        "answers": 6400,
+        "episodes": 256,
+        "episodes_abstained": 0,
+        "episodes_with_wrong": 0,
+        "exact_episodes": 256,
+        "nonzero": 512,
+        "nonzero_right": 512,
+        "right": 6400,
+        "wrong": 0
+      },
+      "same_answers": true
+    },
+    "words_silent_reversal": {
+      "guarded": {
+        "abstained": 0,
+        "answers": 6400,
+        "episodes": 256,
+        "episodes_abstained": 0,
+        "episodes_with_wrong": 256,
+        "exact_episodes": 0,
+        "nonzero": 512,
+        "nonzero_right": 0,
+        "right": 5888,
+        "wrong": 512
+      },
+      "hash": "515e179d8925b7fb68c2e6744894e43a19db4dd4d17ae7071f88e49da8250085",
+      "plain": {
+        "abstained": 0,
+        "answers": 6400,
+        "episodes": 256,
+        "episodes_abstained": 0,
+        "episodes_with_wrong": 256,
+        "exact_episodes": 0,
+        "nonzero": 512,
+        "nonzero_right": 0,
+        "right": 5888,
+        "wrong": 512
+      },
+      "same_answers": true
+    },
+    "words_splice": {
+      "guarded": {
+        "abstained": 6400,
+        "answers": 6400,
+        "episodes": 256,
+        "episodes_abstained": 256,
+        "episodes_with_wrong": 0,
+        "exact_episodes": 0,
+        "nonzero": 512,
+        "nonzero_right": 0,
+        "refused_unframed": 4032,
+        "right": 0,
+        "wrong": 0
+      },
+      "hash": "f58bd1f91b31cefdfc713cf35eb8998a3ef79422057d79eaa04c55795594d468",
+      "plain": {
+        "abstained": 2368,
+        "answers": 6400,
+        "episodes": 256,
+        "episodes_abstained": 64,
+        "episodes_with_wrong": 0,
+        "exact_episodes": 0,
+        "nonzero": 512,
+        "nonzero_right": 0,
+        "right": 4032,
+        "wrong": 0
+      },
+      "same_answers": false
+    },
+    "words_stray_1": {
+      "guarded": {
+        "abstained": 3150,
+        "answers": 6400,
+        "episodes": 256,
+        "episodes_abstained": 126,
+        "episodes_with_wrong": 66,
+        "exact_episodes": 64,
+        "nonzero": 512,
+        "nonzero_right": 178,
+        "refused_unframed": 3062,
+        "right": 3168,
+        "wrong": 82
+      },
+      "hash": "bbd16f21faff2ddd4bd8b26bb568067bff3389b213efa5c3ac39de30f5069e43",
+      "plain": {
+        "abstained": 88,
+        "answers": 6400,
+        "episodes": 256,
+        "episodes_abstained": 0,
+        "episodes_with_wrong": 183,
+        "exact_episodes": 73,
+        "nonzero": 512,
+        "nonzero_right": 205,
+        "right": 6078,
+        "wrong": 234
+      },
+      "same_answers": false
+    },
+    "words_stray_3": {
+      "guarded": {
+        "abstained": 5075,
+        "answers": 6400,
+        "episodes": 256,
+        "episodes_abstained": 203,
+        "episodes_with_wrong": 46,
+        "exact_episodes": 7,
+        "nonzero": 512,
+        "nonzero_right": 45,
+        "refused_unframed": 4996,
+        "right": 1264,
+        "wrong": 61
+      },
+      "hash": "e8b9bc0f81223211bcc4ef1082550f3e34dad539e384a55c35d737048c264c75",
+      "plain": {
+        "abstained": 79,
+        "answers": 6400,
+        "episodes": 256,
+        "episodes_abstained": 0,
+        "episodes_with_wrong": 249,
+        "exact_episodes": 7,
+        "nonzero": 512,
+        "nonzero_right": 54,
+        "right": 5911,
+        "wrong": 410
+      },
+      "same_answers": false
+    },
+    "words_withheld0": {
+      "guarded": {
+        "abstained": 1600,
+        "answers": 1600,
+        "episodes": 64,
+        "episodes_abstained": 64,
+        "episodes_with_wrong": 0,
+        "exact_episodes": 0,
+        "nonzero": 128,
+        "nonzero_right": 0,
+        "right": 0,
+        "wrong": 0
+      },
+      "hash": "4a11f1268e19c1e4a1a5fc07d507a4b327af8526bd3b0b0ca3d576521bc81152",
+      "plain": {
+        "abstained": 1600,
+        "answers": 1600,
+        "episodes": 64,
+        "episodes_abstained": 64,
+        "episodes_with_wrong": 0,
+        "exact_episodes": 0,
+        "nonzero": 128,
+        "nonzero_right": 0,
+        "right": 0,
+        "wrong": 0
+      },
+      "same_answers": true
+    },
+    "words_withheld1": {
+      "guarded": {
+        "abstained": 1600,
+        "answers": 1600,
+        "episodes": 64,
+        "episodes_abstained": 64,
+        "episodes_with_wrong": 0,
+        "exact_episodes": 0,
+        "nonzero": 128,
+        "nonzero_right": 0,
+        "right": 0,
+        "wrong": 0
+      },
+      "hash": "4a11f1268e19c1e4a1a5fc07d507a4b327af8526bd3b0b0ca3d576521bc81152",
+      "plain": {
+        "abstained": 1600,
+        "answers": 1600,
+        "episodes": 64,
+        "episodes_abstained": 64,
+        "episodes_with_wrong": 0,
+        "exact_episodes": 0,
+        "nonzero": 128,
+        "nonzero_right": 0,
+        "right": 0,
+        "wrong": 0
+      },
+      "same_answers": true
+    },
+    "words_withheld2": {
+      "guarded": {
+        "abstained": 1600,
+        "answers": 1600,
+        "episodes": 64,
+        "episodes_abstained": 64,
+        "episodes_with_wrong": 0,
+        "exact_episodes": 0,
+        "nonzero": 128,
+        "nonzero_right": 0,
+        "refused_unframed": 1600,
+        "right": 0,
+        "wrong": 0
+      },
+      "hash": "4a11f1268e19c1e4a1a5fc07d507a4b327af8526bd3b0b0ca3d576521bc81152",
+      "plain": {
+        "abstained": 0,
+        "answers": 1600,
+        "episodes": 64,
+        "episodes_abstained": 0,
+        "episodes_with_wrong": 64,
+        "exact_episodes": 0,
+        "nonzero": 128,
+        "nonzero_right": 0,
+        "right": 1472,
+        "wrong": 128
+      },
+      "same_answers": false
+    },
+    "words_withheld3": {
+      "guarded": {
+        "abstained": 1600,
+        "answers": 1600,
+        "episodes": 64,
+        "episodes_abstained": 64,
+        "episodes_with_wrong": 0,
+        "exact_episodes": 0,
+        "nonzero": 128,
+        "nonzero_right": 0,
+        "right": 0,
+        "wrong": 0
+      },
+      "hash": "4a11f1268e19c1e4a1a5fc07d507a4b327af8526bd3b0b0ca3d576521bc81152",
+      "plain": {
+        "abstained": 1600,
+        "answers": 1600,
+        "episodes": 64,
+        "episodes_abstained": 64,
+        "episodes_with_wrong": 0,
+        "exact_episodes": 0,
+        "nonzero": 128,
+        "nonzero_right": 0,
+        "right": 0,
+        "wrong": 0
+      },
+      "same_answers": true
+    }
+  }
+}
