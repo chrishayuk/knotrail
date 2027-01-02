@@ -112,5 +112,5 @@ The tags up to v0.11.0 have no `version` request in their C library, so the pack
 - A run on macOS older than 27, on an Intel Mac, and on a system with glibc 2.28 other than the image of the builds.
 - Builds that give the same bytes twice on two machines. This was not tried.
 - Python without a global lock, PyPy, and several interpreters in one process. None was tried.
-- The images and actions of `Wheels` are named by tag, not by digest. Those of the job that uploads are named by digest.
+- The images and actions of `Wheels` and `Publish to PyPI` are named by digest, Rust by its version, and `build` and `twine` by theirs. Still taken as they come: the installer of Rust, hatchling within `>=1.27,<2`, and what the images install themselves.
 - The upload to PyPI builds again and does not send the files that were on TestPyPI.
