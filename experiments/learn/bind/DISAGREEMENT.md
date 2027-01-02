@@ -1,6 +1,8 @@
 # Disagreement in place of a guard · one page
 
-A sketch of 2 January 2027 for the owner. It is not a protocol and nothing is built.
+**Shelved on 2 January 2027: not tested, not refuted.** It would make safer a binder that no consumer we hold can use, so it waits for [the reopening condition](CLOSING.md#the-one-condition-for-reopening).
+
+A sketch for the owner. It is not a protocol and nothing is built.
 
 **The idea.** [The guard was refuted](GUARD-VERDICT.md) because it required every word that stood in every taught episode. Teaching cannot say which of those words matter. That is an ambiguity, and the binder already has a way with ambiguity: rules that teaching cannot separate all survive, they abstain where they disagree, and [one chosen label](RESULTS.md) settles it. So a rule's conditions are treated as the undecided thing.
 

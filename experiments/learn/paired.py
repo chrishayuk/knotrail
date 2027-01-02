@@ -1,4 +1,9 @@
-"""Run four fresh ARCH-007 training histories with the packaged coordinator."""
+"""Run four fresh ARCH-007 training histories with the packaged coordinator.
+
+This check is pinned to the frozen ARCH-007 study: Learn 0.1.0 on Knotrail 0.10.2, with the
+study's snapshot in a folder beside the repository. At any other revision it says so and stops
+with status 2. That is not a failure of the revision it was run on.
+"""
 
 import os
 from pathlib import Path
@@ -11,10 +16,33 @@ import tarfile
 from qualify import HERE, LIB, cargo, run, snapshot, unpack
 
 
+# What the frozen study was made with, and the status that says the check does not apply.
+LEARN = "0.1.0"
+NOT_APPLICABLE = 2
+
+
+def pinned(parent):
+    """Why this revision is not the one the study is pinned to, or nothing."""
+    version = next(
+        line.split('"')[1]
+        for line in (LIB / "Cargo.toml").read_text().splitlines()
+        if line.startswith("version")
+    )
+    if version != LEARN:
+        return f"this revision has Learn {version}"
+    if not (parent / "knotrail-learn-arch-007").is_dir():
+        return f"no knotrail-learn-arch-007 beside {parent}"
+    return None
+
+
 def main():
     if not __debug__:
         raise RuntimeError("Assertions must be enabled")
     parent = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else HERE.parents[2]
+    why = pinned(parent)
+    if why:
+        print(f"paired.py is pinned to ARCH-007 on Learn {LEARN} and was not run: {why}")
+        sys.exit(NOT_APPLICABLE)
     base = snapshot(parent, 7)
     run("shasum", "--quiet", "-a", "256", "-c", "SHA256SUMS", cwd=base)
     with tempfile.TemporaryDirectory() as work:

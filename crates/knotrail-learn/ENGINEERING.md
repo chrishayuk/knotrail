@@ -1,5 +1,7 @@
 # Learn 0.2 engineering review
 
+**0.2 stays frozen.** Its condition for going further was a positive result on a consumer. That was not met: [the binding line was closed](../../experiments/learn/bind/CLOSING.md) on 2 January 2027 with no consumer that it fits.
+
 **Keep 0.2.0-alpha.1 experimental.** This review uses source `823afefb`, Core 0.10.2 and Rust 1.88 on macOS arm64. It adds examples and tests only. The library surface, Core and the released baseline are unchanged.
 
 ## Which equivalence was measured?
