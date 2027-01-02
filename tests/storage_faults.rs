@@ -554,7 +554,10 @@ fn a_full_disk_is_reported_and_loses_nothing() {
             let filler = disk.fill(room * 1024);
             let out = sample.work(work, &dir);
             fs::remove_file(filler).unwrap();
-            let is_after = sample.check(&dir);
+            // It failed once on a runner, opening again with the room back (#186). If it
+            // does again, it says where.
+            let said = || format!("{work:?} with {room} KiB of room, {}", free(&dir));
+            let is_after = said_on_panic(said, || sample.check(&dir));
             match out {
                 Ok(()) => {
                     assert_eq!(is_after, work.shows());
@@ -565,10 +568,30 @@ fn a_full_disk_is_reported_and_loses_nothing() {
                     refused += 1;
                 }
             }
-            sample.retry(work, &dir, is_after);
+            said_on_panic(said, || sample.retry(work, &dir, is_after));
             fs::remove_dir_all(dir).unwrap();
         }
         println!("{work:?}: {done} done, {refused} refused");
         assert!(done > 0 && refused > 0);
     }
+}
+/// How much room the file system of a path has now.
+#[cfg(target_os = "macos")]
+fn free(path: &Path) -> String {
+    let name = std::ffi::CString::new(path.as_os_str().as_encoded_bytes()).unwrap();
+    let mut found: libc::statvfs = unsafe { std::mem::zeroed() };
+    // SAFETY: the name ends in a zero, and the function fills in only what it is given.
+    match unsafe { libc::statvfs(name.as_ptr(), &mut found) } {
+        0 => format!("{} KiB free", found.f_bavail as u64 * found.f_frsize / 1024),
+        _ => format!("room unknown: {}", io::Error::last_os_error()),
+    }
+}
+/// What `run` gives, and if it panics, what `said` says first.
+#[cfg(target_os = "macos")]
+fn said_on_panic<T>(said: impl Fn() -> String, run: impl FnOnce() -> T) -> T {
+    let run = std::panic::AssertUnwindSafe(run);
+    std::panic::catch_unwind(run).unwrap_or_else(|panic| {
+        eprintln!("while checking after {}", said());
+        std::panic::resume_unwind(panic)
+    })
 }
