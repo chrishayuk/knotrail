@@ -188,7 +188,7 @@ impl Pack {
         #[cfg(feature = "dense")]
         if form != super::dense::Form::Usual {
             let objects = match form {
-                super::dense::Form::Dense => super::dense::count(&mut file, size)?,
+                super::dense::Form::Dense { .. } => super::dense::count(&mut file, size)?,
                 _ => super::changes::count(&mut file, size)?,
             } as u64;
             return Ok(Self {
@@ -222,7 +222,7 @@ impl Pack {
         verify: Verify,
     ) -> Result<(), Failure> {
         #[cfg(feature = "dense")]
-        if bytes.starts_with(crate::ordered2::dense::MAGIC) {
+        if crate::ordered2::dense::is_dense(&bytes) {
             return Ok(store.admit(super::dense::expand(&bytes, self)?)?);
         }
         self.agrees(&bytes)?;

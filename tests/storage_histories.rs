@@ -326,7 +326,10 @@ impl World {
     }
     #[cfg(feature = "dense")]
     fn is_dense(&self) -> bool {
-        let is_dense = |pack: &Pack| fs::read(&pack.path).unwrap().starts_with(b"KTSEG004");
+        let is_dense = |pack: &Pack| {
+            let bytes = fs::read(&pack.path).unwrap();
+            bytes.starts_with(b"KTSEG004") || bytes.starts_with(b"KTSEG007")
+        };
         self.repo.packs().unwrap().iter().any(is_dense)
     }
     fn step(&mut self) {

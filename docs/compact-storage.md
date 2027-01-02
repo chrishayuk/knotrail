@@ -54,6 +54,8 @@ One graph with about 40 million occurrences and 121 million uses, and one of an 
 
 Graphs that keep their content in large byte values gain little: 1 to 6 percent for two others.
 
+**These are the packs of v0.11.0.** A compaction now names occurrences by their place in a table of each pack, and the packs are smaller. A graph of 2 million occurrences with random identities, three uses each and two small properties took 176.5 MB and not 293.6 MB with both indexes, and 63.9 MB and not 108.0 MB without them. Such a repository can only be read by a version that knows the feature `places`. **Each pack that is read keeps its table in memory, outside the limit of `Store::hold_at_most`:** about 6.5 bytes for each occurrence, so about 390 MB for the three packs of a graph with 20 million occurrences.
+
 **A change,** in bytes for each change, in the smaller graph with both indexes. The changes are scattered over the whole graph:
 
 | Changed | In a commit | v0.10 | At once | After the next compaction |

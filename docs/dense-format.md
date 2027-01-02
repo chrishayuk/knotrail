@@ -10,6 +10,8 @@ All numbers are little-endian. Only the numbers of a near, distances, shifts and
 
 The table `knotrail_feature` has the row `dense`, version 1, need `read`, while a dense pack is there. A dense pack without it is refused. The row without such a pack is allowed. A program that does not know the feature refuses the repository by that name. Segments in the database never have this form, and can have the one [below](#segments-with-changes). Dense and usual packs can lie side by side. Row and name of a pack are as for others: `pin` is the pin below, `length` the size of the file, and `objects` the number of its objects.
 
+A pack of the form `KTSEG007`, which has [a table of places](#places), is allowed only while `knotrail_feature` also has the row `places`, version 1, need `read`. The row without such a pack is allowed. A program that does not know it refuses the repository by that name, and not as damaged.
+
 ### Indexes that are left out
 
 The maps `R` and `E` follow from `F`. A repository can leave the chunks of either out, and says so with a feature of version 1, need `read`:
@@ -40,7 +42,21 @@ A new commit that changes uses needs both indexes, and so does a program that ma
 | 8 | `u64` length of the file |
 | 8 | `KTSEG004` |
 
-The **directory** is everything from the first digest to the end of the file. The SHA-256 of the directory is the pin of the pack.
+A pack can also begin and end with `KTSEG007`. Then it has a **table of places** between the 16 bytes for each block and the numbers at the end, and two more numbers there:
+
+| Bytes | Content |
+|---|---|
+| | As above, up to the 16 bytes for each block |
+| | The table, see [places](#places) |
+| 8 | `u64` number of objects |
+| 8 | `u64` number of blocks |
+| 8 | `u64` position of the first digest |
+| 8 | `u64` number of places, at least 1 |
+| 8 | `u64` position of the table |
+| 8 | `u64` length of the file |
+| 8 | `KTSEG007` |
+
+The **directory** is everything from the first digest to the end of the file, with the table if there is one. The SHA-256 of the directory is the pin of the pack.
 
 - No digest is there twice.
 - The first block begins at position 8 with object 0. Number and position grow strictly from block to block. Every block has at least one object.
@@ -67,9 +83,26 @@ A **column** has a length `n` that the reader knows already, and may name other 
 | 1 | A var with the first number, then near(n-1) with the folded distance of each further number from the one before it. The near is there also for `n = 1` |
 | 2 | `n` vars |
 | 3 | A byte `k` from 1 to 16, then `k` vars, the table. Then bits(n, w) with places in the table, where `w` is the fewest bits that hold `k-1`, so 0 for `k = 1`. A place of `k` or more is refused |
+| 4 | Only in a pack with a table of places. A column(n) `p` of one of the forms 0 to 3. Number `i` is the value at place `p[i]` of the table. A place that the table does not have is refused |
+| 5 | The same with some values that are not in the table. A column(n) `q` of one of the forms 0 to 3. Let `e` be how many of them are 0. Then a column(e) of one of the forms 0 to 3. Number `i` is the value at place `q[i] - 1` of the table if `q[i]` is not 0, and otherwise the next one of the column(e) |
 | 8 and more | With `t` as the byte less 8: `t / 4` is the number of another column, which has to exist, and `s = t % 4`. Then near(n) with the folded distance of each number from the one at the same place of that column shifted left by `s` bits |
 
-A writer may take any form. Readers accept all.
+A writer may take any form. Readers accept all, with one exception: **the forms 4 and 5 are only for the columns of a block of chunks** in a pack with a table of places. In a segment with changes, in a list of edits and in a pack without a table they are refused. A column of the forms 4 and 5 is read only as described there. A column of the forms 8 and more compares with the values of the other column, not with its places.
+
+### Places
+
+A table of places is a list of `u64` values, numbered from 0. It is there so that a column can name a value that many chunks of the pack share by where it stands in the table, which takes fewer bits than the value itself. A reader makes no assumption about the values: they need not be ordered or distinct. A compaction gives every pack that it writes, that of the graphs and that of each index, a table of its own with the keys of every chunk of level 0 of `N` of the commits that it writes, in ascending order and each once. So the places of occurrences stand for their identities, in the keys of `N`, in the owners and targets of `F`, in the owners and targets of `R`, in the owners that are the values of `E`, and wherever else an identity of an occurrence is a value of a column. A writer uses a form of places only where it is shorter. Other writers, such as an import or `build_index`, write packs without a table, and a later compaction gives them one. A table in each pack costs more than one for all, and keeps an index a pack that can be dropped and built again by itself.
+
+The table is in **sections** of 128 places, the last one with the rest. With `t` places there are `s = ceil(t / 128)`.
+
+| Bytes | Content |
+|---|---|
+| 17 for each section | `u64` a base, `u64` where its bits begin, counted from the end of these 17 bytes of all sections, and a byte `w` from 0 to 64 |
+| | The bits of each section, one after the other |
+
+A section with `m` places has bits(m, w), which begin at a whole byte. The value at place `j` of it is its base plus number `j` of the bits. **A table with a sum beyond 64 bits is refused when it is read,** and not when the place is first asked for. The bits of the first section begin at 0, those of each further one where those of the one before end, and those of the last one end where the table ends, at the last 56 bytes of the file. Anything else is refused.
+
+**What it costs.** The writer here gives each section its least value as the base and the fewest bits that hold the distance of the others from it. For identities that are random 64-bit numbers, as those of the engine are, that is about `72 - log2(t)` bits for each, or 52 with a million places, and the 17 bytes of each section add about one. In return the keys of `N` take close to nothing, runs of owners in `F` a few bits, and a target `log2(t)` bits. **Memory.** A reader keeps the table of each pack in memory from the first column that needs it until the pack is closed. That is its bits as on disk, at most 8 bytes for each place, and 24 bytes for each section of 128, **outside the limit that `hold` and `Store::hold_at_most` set**, since every block of the pack needs it. With the identities of the engine it is about 6.5 bytes for each occurrence and pack: 130 MB for each of three packs of a graph with 20 million occurrences. A writer of this crate makes the table once for all packs of a compaction.
 
 ## Blocks
 
@@ -219,7 +252,7 @@ The pin covers the directory. A changed directory is noticed before anything cou
 
 | Where | What is lost |
 |---|---|
-| Directory of a pack or segment | Everything in it, and every change that rests on it. Never silently |
+| Directory of a pack or segment, the table of places included | Everything in it, and every change that rests on it. Never silently |
 | Block of objects or chunks | At most the objects of that block, and every change that rests on one of them |
 | Block of changes | At most the objects of that block, which are 64, and every change that rests on one of them |
 | Body in a segment with changes | That object, and every change that rests on it |
@@ -233,6 +266,6 @@ A block of chunks has at most 256 entries. The writer here ends one with the chu
 
 **Damage in a pack can stop later commits.** Every sixteenth segment of a level is joined with the others, which makes their objects again and so reads the chunks that they rest on. If one of those is damaged, the commit that began the join is refused, and so are those after it. Nothing that was committed before is touched. Go back to a backup, or call `compact_dense` with a store that still has everything in memory.
 
-Objects whose digest still fits are read all the same, and so is everything that rests on nothing damaged.
+Objects whose digest still fits are read all the same, and so is everything that rests on nothing damaged. **A block of a pack with a table of places needs the table.** Since the table is part of the directory, that takes no more than a damaged directory does.
 
 `Repository::damaged_blocks` names the pack, the block and every object that is lost. For a segment with changes it names the segment and these objects. Nothing repairs a pack. The way back is a backup, whose objects have the same identities. Only for a pack that holds nothing but an index there is another way: `drop_index` and `build_index`. That works if the damage is inside a block or in the directory. With a damaged foot it is refused, and with damaged first bytes of the pack or a block it can drop nothing, which the empty list says. The foot and the feature row leave room for a later version with parity blocks.

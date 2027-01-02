@@ -355,10 +355,13 @@ impl History {
 /// Whether the first block of a dense pack has chunks of the index that says who uses what.
 /// Each index has packs of its own, so then nothing else is in there.
 fn is_of_incoming(pack: &Path) -> io::Result<bool> {
-    const MAGIC: &[u8] = b"KTSEG004";
+    /// Without a table of places and with one.
+    const MAGICS: [&[u8]; 2] = [b"KTSEG004", b"KTSEG007"];
     /// Behind what a chunk begins with.
     const LETTER: usize = 5;
-    Ok(match fs::read(pack)?.strip_prefix(MAGIC) {
+    let bytes = fs::read(pack)?;
+    let after = MAGICS.iter().find_map(|magic| bytes.strip_prefix(*magic));
+    Ok(match after {
         // Chunks in columns, with the letter of their map.
         Some([1, letter, ..]) => *letter == b'R',
         // One object as it is, with its length: the empty root.

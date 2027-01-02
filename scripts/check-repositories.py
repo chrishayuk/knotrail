@@ -32,7 +32,7 @@ FORMAT = 2
 COMPLETE = 1
 PART = 4032
 # Names of the features that this reader understands.
-KNOWN = {"dense": 1, "changes": 1, "lists": 1, "no-incoming": 1, "no-owners": 1}
+KNOWN = {"dense": 1, "places": 1, "changes": 1, "lists": 1, "no-incoming": 1, "no-owners": 1}
 # Those that say which map a repository leaves out.
 WITHOUT = {"no-incoming": "R", "no-owners": "E"}
 # The lists that have a sum. The last one is there with the feature of that name.
@@ -147,9 +147,11 @@ def has_feature(tables, name):
 
 def check_pack(tables, data, pin):
     """A pack can have the dense form, which a segment in the database never has."""
-    if not data.startswith(dense.DENSE_MAGIC):
+    if not dense.is_dense(data):
         return reader.check_segment(data, pin)
     require(has_feature(tables, "dense"), "a dense pack without its feature")
+    if data.startswith(dense.PLACED_MAGIC):
+        require(has_feature(tables, "places"), "a table of places without its feature")
     return dense.check_pack(data, pin)
 
 

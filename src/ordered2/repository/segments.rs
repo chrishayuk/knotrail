@@ -618,8 +618,8 @@ impl Listing {
                     let form = form(&mut file).map_err(|e| unread(&e, &pack.path))?;
                     #[cfg(feature = "dense")]
                     let bytes = match form {
-                        Form::Dense => {
-                            super::dense::expect(db)?;
+                        Form::Dense { has_places } => {
+                            super::dense::expect_form(db, has_places)?;
                             Bytes::Dense(Box::new(DensePack::open(file, &pack, WINDOWS)?))
                         }
                         Form::Usual => Bytes::Pack(file),
