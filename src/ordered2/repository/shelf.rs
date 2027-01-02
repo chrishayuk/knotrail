@@ -289,9 +289,47 @@ mod tests {
     /// and for a while the one of every commit read the whole graph again.
     #[test]
     fn a_history_is_checked_without_reading_it_again() {
-        const COMMITS: u64 = 20;
         let dir = env::temp_dir().join(format!("knotrail-history-{}", process::id()));
-        fs::create_dir(&dir).unwrap();
+        let (repo, tip) = history(&dir);
+        let store = repo.load(Verify::OnRead).unwrap();
+        let objects = store.size().0;
+        ASKED.set(0);
+        audit(&store, tip).unwrap();
+        let of_one = ASKED.replace(0);
+        assert_eq!(verify_history(&store, tip, 100), Ok(COMMITS as usize));
+        let of_all = ASKED.get();
+        assert!(of_all <= objects, "{of_all} of {objects}");
+        // It would show if every commit read its graph.
+        assert!(of_all < 4 * of_one, "{of_all} and {of_one} for one");
+        fs::remove_dir_all(dir).unwrap();
+    }
+    /// **With a limit, a history is checked in it (#189).** What the commits share is kept
+    /// apart, and read again once that is full. The store itself keeps nothing more.
+    #[test]
+    fn a_history_is_checked_within_the_limit_of_its_store() {
+        let dir = env::temp_dir().join(format!("knotrail-history-held-{}", process::id()));
+        let (repo, tip) = history(&dir);
+        let unlimited = repo.load(Verify::OnRead).unwrap();
+        assert_eq!(verify_history(&unlimited, tip, 100), Ok(COMMITS as usize));
+        let unlimited = unlimited.in_memory();
+        let mut store = repo.load(Verify::OnRead).unwrap();
+        ASKED.set(0);
+        audit(&store, tip).unwrap();
+        let of_one = ASKED.replace(0);
+        store.hold_at_most(64 << 10);
+        let before = store.in_memory();
+        assert_eq!(verify_history(&store, tip, 100), Ok(COMMITS as usize));
+        let of_all = ASKED.get();
+        assert_eq!(store.in_memory(), before, "it kept what it read");
+        assert!(before < unlimited, "{before} and {unlimited}");
+        // A quarter of the limit holds less than one graph, so they are read again.
+        assert!(of_all >= 4 * of_one, "{of_all} and {of_one} for one");
+        fs::remove_dir_all(dir).unwrap();
+    }
+    const COMMITS: u64 = 20;
+    /// A graph of 5,000 occurrences, and 19 commits that each change one of them.
+    fn history(dir: &std::path::Path) -> (Repository, crate::Pin) {
+        fs::create_dir(dir).unwrap();
         let mut repo = Repository::create(&dir.join("graph"), Durability::System).unwrap();
         let mut store = crate::ordered2::Store::new();
         let put = |id, origin| Edit::PutNode(id, Body::new("Op", origin, &[]).unwrap());
@@ -306,17 +344,6 @@ mod tests {
             repo.publish("main", &made, &[]).unwrap();
             tip = Some(made.admit(&mut store).unwrap());
         }
-        let tip = tip.unwrap();
-        let store = repo.load(Verify::OnRead).unwrap();
-        let objects = store.size().0;
-        ASKED.set(0);
-        audit(&store, tip).unwrap();
-        let of_one = ASKED.replace(0);
-        assert_eq!(verify_history(&store, tip, 100), Ok(COMMITS as usize));
-        let of_all = ASKED.get();
-        assert!(of_all <= objects, "{of_all} of {objects}");
-        // It would show if every commit read its graph.
-        assert!(of_all < 4 * of_one, "{of_all} and {of_one} for one");
-        fs::remove_dir_all(dir).unwrap();
+        (repo, tip.unwrap())
     }
 }

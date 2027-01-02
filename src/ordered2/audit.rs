@@ -62,15 +62,22 @@ fn check(
 /// If an index is left out, this needs none: what a change of uses would ask of it is found
 /// by one more walk through the rows of its parent.
 ///
-/// What is read from a repository stays in the store, since the commits share most of it. So
-/// this holds the graphs of the history, unlike [`audit`].
+/// What is read from a repository is kept, since the commits share most of it. Without a
+/// limit it stays in the store, so this holds the graphs of the history, unlike [`audit`].
+/// With [`Store::hold_at_most`] it is kept apart, up to a quarter of the limit, and given up
+/// when that is full: then what later commits share is read again.
 pub fn verify_history(store: &Store<'_>, tip: Pin, limit: usize) -> Result<usize, Error> {
-    let commits = ancestry(store, &[tip], limit)?;
+    let mut aside = store.aside();
+    let commits = ancestry(aside.as_ref().unwrap_or(store), &[tip], limit)?;
     for (pin, header) in &commits {
-        check(store, *pin, |g, map, each| {
+        if aside.as_ref().is_some_and(Store::is_full) {
+            aside = store.aside();
+        }
+        let reading = aside.as_ref().unwrap_or(store);
+        check(reading, *pin, |g, map, each| {
             g.scan(map, &START, |key, value| each(key, value).map(|()| true))
         })?;
-        check_changes(store, header)?;
+        check_changes(reading, header)?;
     }
     Ok(commits.len())
 }

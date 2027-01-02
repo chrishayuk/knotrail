@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- **`verify_history` stays within the limit of its store** (#189). With `Store::hold_at_most`, what it reads is kept apart, up to a quarter of the limit, and given up when that is full, and the store keeps nothing more. Commits share most of what they read, so a smaller limit reads more again. Without a limit it keeps the graphs of the history, as before. What is checked is the same.
+
 ## [v0.12.0](https://github.com/chrishayuk/knotrail/releases/tag/v0.12.0) — 2027-01-02
 
 **The compact form writes less.** A large commit to a compact repository is written as what it changes, with a list of edits that names what the graph already has, and a compaction names each occurrence by its place in a table. A graph of 5.1 million occurrences and 15.3 million uses takes 509 MB compacted, not 687 MB. One commit that changes 1.8 million of its records adds 33.6 MB, not 360 MB, and takes as long as before. The compact form is still an experiment, behind the feature `dense`: the form on disk can change in a later version.
