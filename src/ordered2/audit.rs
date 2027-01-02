@@ -8,8 +8,9 @@ use super::{
     header::Header,
     history::ancestry,
     load,
-    schema::{Map, Roots},
+    schema::{Map, Roots, START},
     store::{Digests, Objects, Stage, Store},
+    tree::Key,
     view::Graph,
 };
 use crate::{Error, Pin};
@@ -24,17 +25,31 @@ use crate::{Error, Pin};
 /// What is read from a repository is not kept, so this holds about 24 bytes for each use and
 /// not the graph, if the store was loaded with [`Verify::OnRead`](super::Verify::OnRead).
 pub fn audit(store: &Store<'_>, commit: Pin) -> Result<(u64, u64), Error> {
+    check(store, commit, |g, map, each| g.pass(map, each))
+}
+/// What is done with each entry of a map.
+type Each<'e> = &'e mut dyn FnMut(Key, &[u8]) -> Result<(), Error>;
+/// `read` goes through every entry of a map in order.
+fn check(
+    store: &Store<'_>,
+    commit: Pin,
+    read: impl Fn(&Graph<'_>, Map, Each<'_>) -> Result<(), Error>,
+) -> Result<(u64, u64), Error> {
     let g = Graph::open(store, commit)?;
     let (mut graph, mut sink) = (Assembler::new(), Digests);
-    g.pass(Map::Nodes, |key, value| graph.node(&mut sink, key, value))?;
-    g.pass(Map::Forward, |key, value| graph.edge(&mut sink, key, value))?;
+    read(&g, Map::Nodes, &mut |key, value| {
+        graph.node(&mut sink, key, value)
+    })?;
+    read(&g, Map::Forward, &mut |key, value| {
+        graph.edge(&mut sink, key, value)
+    })?;
     if graph.finish(&mut sink)? != *g.roots() {
         return Err(Error::Invalid);
     }
     // Reconstruction proves both index roots. Reading proves their bodies
     // are present, unless one is left out.
     for map in [Map::Reverse, Map::Edges] {
-        match g.pass(map, |_, _| Ok(())) {
+        match read(&g, map, &mut |_, _| Ok(())) {
             Err(Error::Unindexed) => {}
             read => read?,
         }
@@ -46,10 +61,15 @@ pub fn audit(store: &Store<'_>, commit: Pin) -> Result<(u64, u64), Error> {
 ///
 /// If an index is left out, this needs none: what a change of uses would ask of it is found
 /// by one more walk through the rows of its parent.
+///
+/// What is read from a repository stays in the store, since the commits share most of it. So
+/// this holds the graphs of the history, unlike [`audit`].
 pub fn verify_history(store: &Store<'_>, tip: Pin, limit: usize) -> Result<usize, Error> {
     let commits = ancestry(store, &[tip], limit)?;
     for (pin, header) in &commits {
-        audit(store, *pin)?;
+        check(store, *pin, |g, map, each| {
+            g.scan(map, &START, |key, value| each(key, value).map(|()| true))
+        })?;
         check_changes(store, header)?;
     }
     Ok(commits.len())

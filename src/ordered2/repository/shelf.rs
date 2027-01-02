@@ -71,6 +71,11 @@ thread_local! {
     /// blocks there that it left.
     static LAST: Cell<usize> = const { Cell::new(0) };
 }
+#[cfg(test)]
+thread_local! {
+    /// How many objects this thread asked for.
+    pub(super) static ASKED: Cell<usize> = const { Cell::new(0) };
+}
 impl Shelf {
     /// `room` as in [`Listing::share`].
     pub fn open(files: &Files, held: BTreeSet<Pin>, room: Option<usize>) -> Result<Self, Failure> {
@@ -194,11 +199,15 @@ impl Source for Shelf {
             .map_err(told)
     }
     fn read(&self, id: &Pin) -> Result<Option<Vec<u8>>, Error> {
+        #[cfg(test)]
+        ASKED.set(ASKED.get() + 1);
         self.with(|db, listing| listing.read_object(db, id))
             .map_err(told)
     }
     /// In one transaction too.
     fn read_each(&self, ids: &[Pin]) -> Result<Vec<Found>, Error> {
+        #[cfg(test)]
+        ASKED.set(ASKED.get() + ids.len());
         let read = |db: &Connection, listing: &mut Listing| {
             let one = |id| match listing.read_object(db, id) {
                 Err(Failure::Graph(e)) => Ok(Err(e)),
@@ -230,9 +239,14 @@ impl Source for Shelf {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{levels::add_segment, segments::READS, Repository};
+    use super::{
+        super::{levels::add_segment, segments::READS, Repository},
+        ASKED,
+    };
     use crate::{
-        ordered2::{store::Objects, Durability, Segment, Verify},
+        ordered2::{
+            audit, commit, store::Objects, verify_history, Body, Durability, Edit, Segment, Verify,
+        },
         pin,
     };
     use std::{env, fs, process};
@@ -270,5 +284,39 @@ mod tests {
         }
         drop(repo);
         fs::remove_dir_all(&dir).unwrap();
+    }
+    /// **To check a history reads what its commits share once.** An audit alone keeps nothing,
+    /// and for a while the one of every commit read the whole graph again.
+    #[test]
+    fn a_history_is_checked_without_reading_it_again() {
+        const COMMITS: u64 = 20;
+        let dir = env::temp_dir().join(format!("knotrail-history-{}", process::id()));
+        fs::create_dir(&dir).unwrap();
+        let mut repo = Repository::create(&dir.join("graph"), Durability::System).unwrap();
+        let mut store = crate::ordered2::Store::new();
+        let put = |id, origin| Edit::PutNode(id, Body::new("Op", origin, &[]).unwrap());
+        let mut tip = None;
+        for n in 0..COMMITS {
+            let edits: Vec<_> = match n {
+                0 => (1..=5_000).map(|id| put(id, 1)).collect(),
+                n => vec![put(n * 200, n + 1)],
+            };
+            let parents: Vec<_> = tip.into_iter().collect();
+            let made = commit(&store, &parents, &edits).unwrap();
+            repo.publish("main", &made, &[]).unwrap();
+            tip = Some(made.admit(&mut store).unwrap());
+        }
+        let tip = tip.unwrap();
+        let store = repo.load(Verify::OnRead).unwrap();
+        let objects = store.size().0;
+        ASKED.set(0);
+        audit(&store, tip).unwrap();
+        let of_one = ASKED.replace(0);
+        assert_eq!(verify_history(&store, tip, 100), Ok(COMMITS as usize));
+        let of_all = ASKED.get();
+        assert!(of_all <= objects, "{of_all} of {objects}");
+        // It would show if every commit read its graph.
+        assert!(of_all < 4 * of_one, "{of_all} and {of_one} for one");
+        fs::remove_dir_all(dir).unwrap();
     }
 }
