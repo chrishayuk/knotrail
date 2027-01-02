@@ -163,7 +163,7 @@ Shares are of all 88,500 rows. A frame word is one of the 188 words in at least 
 - The simplest copy, the word that followed the last earlier use of the word before, gains 2,982 rows and loses 6,281. The consumer's own trials of a repeat model and of a word cache of the story gained 0.002 bits per byte or less, or were worse.
 - **What this count leaves out:** a binding that reads a value through one frame and answers at a different one. Only a repeated frame is counted, because no rule has been taught on this text. It is one way to count, on one split.
 
-**So the lexical consumer is the wrong first consumer for this binder.** The guard study stands on its own, since it mends a real defect. A consumer with more formulaic text, where frames repeat with changing values, would suit it better.
+**So the lexical consumer is closed as the first consumer for this binder: not through repeated frames.** Reading through one frame and answering at another was not counted, so this does not say never. The two-word frame nets 348 rows today against a bar of 885, and the strict frame has 53 gains in all. The guard study stands on its own, since it mends a real defect. No replacement consumer is chosen yet.
 
 ## For the engine
 
