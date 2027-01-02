@@ -1,0 +1,673 @@
+{
+  "QLM arithmetic prompts": {
+    "all": {
+      "answer_in_text": 8,
+      "binder": {
+        "right": 200,
+        "uncovered": 299,
+        "wrong": 1
+      },
+      "binder_copy_only": {
+        "uncovered": 500
+      },
+      "cases": 500,
+      "repeated_frame": {
+        "right": 0,
+        "wrong": 0
+      },
+      "through_asked_word": {
+        "best_step": null,
+        "cases_with_an_asked_name": 0,
+        "right_at_best_step": 0,
+        "right_at_some_step": 0,
+        "wrong_at_best_step": 0
+      },
+      "with_last_occurrence": {
+        "uncovered": 500
+      },
+      "with_sum_and_product": {
+        "right": 403,
+        "split": 2,
+        "uncovered": 95
+      }
+    },
+    "groups": {
+      "1dc": {
+        "answer_in_text": 2,
+        "binder": {
+          "uncovered": 50
+        },
+        "binder_copy_only": {
+          "uncovered": 50
+        },
+        "cases": 50,
+        "repeated_frame": {
+          "right": 0,
+          "wrong": 0
+        },
+        "through_asked_word": {
+          "best_step": null,
+          "cases_with_an_asked_name": 0,
+          "right_at_best_step": 0,
+          "right_at_some_step": 0,
+          "wrong_at_best_step": 0
+        },
+        "with_last_occurrence": {
+          "uncovered": 50
+        },
+        "with_sum_and_product": {
+          "uncovered": 50
+        }
+      },
+      "2da": {
+        "answer_in_text": 1,
+        "binder": {
+          "uncovered": 50
+        },
+        "binder_copy_only": {
+          "uncovered": 50
+        },
+        "cases": 50,
+        "repeated_frame": {
+          "right": 0,
+          "wrong": 0
+        },
+        "through_asked_word": {
+          "best_step": null,
+          "cases_with_an_asked_name": 0,
+          "right_at_best_step": 0,
+          "right_at_some_step": 0,
+          "wrong_at_best_step": 0
+        },
+        "with_last_occurrence": {
+          "uncovered": 50
+        },
+        "with_sum_and_product": {
+          "right": 50
+        }
+      },
+      "2dm": {
+        "answer_in_text": 5,
+        "binder": {
+          "uncovered": 49,
+          "wrong": 1
+        },
+        "binder_copy_only": {
+          "uncovered": 49,
+          "wrong": 1
+        },
+        "cases": 50,
+        "repeated_frame": {
+          "right": 0,
+          "wrong": 0
+        },
+        "through_asked_word": {
+          "best_step": null,
+          "cases_with_an_asked_name": 0,
+          "right_at_best_step": 0,
+          "right_at_some_step": 0,
+          "wrong_at_best_step": 0
+        },
+        "with_last_occurrence": {
+          "uncovered": 50
+        },
+        "with_sum_and_product": {
+          "right": 5,
+          "uncovered": 44,
+          "wrong": 1
+        }
+      },
+      "2ds": {
+        "answer_in_text": 0,
+        "binder": {
+          "right": 50
+        },
+        "binder_copy_only": {
+          "uncovered": 50
+        },
+        "cases": 50,
+        "repeated_frame": {
+          "right": 0,
+          "wrong": 0
+        },
+        "through_asked_word": {
+          "best_step": null,
+          "cases_with_an_asked_name": 0,
+          "right_at_best_step": 0,
+          "right_at_some_step": 0,
+          "wrong_at_best_step": 0
+        },
+        "with_last_occurrence": {
+          "uncovered": 50
+        },
+        "with_sum_and_product": {
+          "right": 50
+        }
+      },
+      "3da": {
+        "answer_in_text": 0,
+        "binder": {
+          "uncovered": 50
+        },
+        "binder_copy_only": {
+          "uncovered": 50
+        },
+        "cases": 50,
+        "repeated_frame": {
+          "right": 0,
+          "wrong": 0
+        },
+        "through_asked_word": {
+          "best_step": null,
+          "cases_with_an_asked_name": 0,
+          "right_at_best_step": 0,
+          "right_at_some_step": 0,
+          "wrong_at_best_step": 0
+        },
+        "with_last_occurrence": {
+          "uncovered": 50
+        },
+        "with_sum_and_product": {
+          "right": 50
+        }
+      },
+      "3ds": {
+        "answer_in_text": 0,
+        "binder": {
+          "right": 50
+        },
+        "binder_copy_only": {
+          "uncovered": 50
+        },
+        "cases": 50,
+        "repeated_frame": {
+          "right": 0,
+          "wrong": 0
+        },
+        "through_asked_word": {
+          "best_step": null,
+          "cases_with_an_asked_name": 0,
+          "right_at_best_step": 0,
+          "right_at_some_step": 0,
+          "wrong_at_best_step": 0
+        },
+        "with_last_occurrence": {
+          "uncovered": 50
+        },
+        "with_sum_and_product": {
+          "right": 50
+        }
+      },
+      "4da": {
+        "answer_in_text": 0,
+        "binder": {
+          "uncovered": 50
+        },
+        "binder_copy_only": {
+          "uncovered": 50
+        },
+        "cases": 50,
+        "repeated_frame": {
+          "right": 0,
+          "wrong": 0
+        },
+        "through_asked_word": {
+          "best_step": null,
+          "cases_with_an_asked_name": 0,
+          "right_at_best_step": 0,
+          "right_at_some_step": 0,
+          "wrong_at_best_step": 0
+        },
+        "with_last_occurrence": {
+          "uncovered": 50
+        },
+        "with_sum_and_product": {
+          "right": 50
+        }
+      },
+      "4ds": {
+        "answer_in_text": 0,
+        "binder": {
+          "right": 50
+        },
+        "binder_copy_only": {
+          "uncovered": 50
+        },
+        "cases": 50,
+        "repeated_frame": {
+          "right": 0,
+          "wrong": 0
+        },
+        "through_asked_word": {
+          "best_step": null,
+          "cases_with_an_asked_name": 0,
+          "right_at_best_step": 0,
+          "right_at_some_step": 0,
+          "wrong_at_best_step": 0
+        },
+        "with_last_occurrence": {
+          "right": 50
+        },
+        "with_sum_and_product": {
+          "right": 50
+        }
+      },
+      "5da": {
+        "answer_in_text": 0,
+        "binder": {
+          "uncovered": 50
+        },
+        "binder_copy_only": {
+          "uncovered": 50
+        },
+        "cases": 50,
+        "repeated_frame": {
+          "right": 0,
+          "wrong": 0
+        },
+        "through_asked_word": {
+          "best_step": null,
+          "cases_with_an_asked_name": 0,
+          "right_at_best_step": 0,
+          "right_at_some_step": 0,
+          "wrong_at_best_step": 0
+        },
+        "with_last_occurrence": {
+          "uncovered": 50
+        },
+        "with_sum_and_product": {
+          "right": 50
+        }
+      },
+      "5ds": {
+        "answer_in_text": 0,
+        "binder": {
+          "right": 50
+        },
+        "binder_copy_only": {
+          "uncovered": 50
+        },
+        "cases": 50,
+        "repeated_frame": {
+          "right": 0,
+          "wrong": 0
+        },
+        "through_asked_word": {
+          "best_step": null,
+          "cases_with_an_asked_name": 0,
+          "right_at_best_step": 0,
+          "right_at_some_step": 0,
+          "wrong_at_best_step": 0
+        },
+        "with_last_occurrence": {
+          "right": 50
+        },
+        "with_sum_and_product": {
+          "right": 50
+        }
+      }
+    }
+  },
+  "Reasoning gym, development families": {
+    "all": {
+      "answer_in_text": 1197,
+      "binder": {
+        "uncovered": 3129
+      },
+      "binder_copy_only": {
+        "uncovered": 3129
+      },
+      "cases": 3129,
+      "repeated_frame": {
+        "right": 0,
+        "wrong": 220
+      },
+      "through_asked_word": {
+        "best_step": 2,
+        "cases_with_an_asked_name": 2970,
+        "right_at_best_step": 508,
+        "right_at_some_step": 762,
+        "wrong_at_best_step": 2165
+      },
+      "with_last_occurrence": {
+        "uncovered": 3129
+      },
+      "with_sum_and_product": {
+        "uncovered": 3129
+      }
+    },
+    "groups": {
+      "add_subtract": {
+        "answer_in_text": 132,
+        "binder": {
+          "uncovered": 400
+        },
+        "binder_copy_only": {
+          "uncovered": 400
+        },
+        "cases": 400,
+        "repeated_frame": {
+          "right": 0,
+          "wrong": 60
+        },
+        "through_asked_word": {
+          "best_step": 2,
+          "cases_with_an_asked_name": 400,
+          "right_at_best_step": 89,
+          "right_at_some_step": 130,
+          "wrong_at_best_step": 311
+        },
+        "with_last_occurrence": {
+          "uncovered": 398,
+          "wrong": 2
+        },
+        "with_sum_and_product": {
+          "uncovered": 400
+        }
+      },
+      "binding": {
+        "answer_in_text": 400,
+        "binder": {
+          "uncovered": 400
+        },
+        "binder_copy_only": {
+          "uncovered": 400
+        },
+        "cases": 400,
+        "repeated_frame": {
+          "right": 0,
+          "wrong": 64
+        },
+        "through_asked_word": {
+          "best_step": 2,
+          "cases_with_an_asked_name": 400,
+          "right_at_best_step": 268,
+          "right_at_some_step": 400,
+          "wrong_at_best_step": 132
+        },
+        "with_last_occurrence": {
+          "uncovered": 400
+        },
+        "with_sum_and_product": {
+          "uncovered": 400
+        }
+      },
+      "distractors": {
+        "answer_in_text": 358,
+        "binder": {
+          "uncovered": 400
+        },
+        "binder_copy_only": {
+          "uncovered": 400
+        },
+        "cases": 400,
+        "repeated_frame": {
+          "right": 0,
+          "wrong": 0
+        },
+        "through_asked_word": {
+          "best_step": 2,
+          "cases_with_an_asked_name": 400,
+          "right_at_best_step": 38,
+          "right_at_some_step": 61,
+          "wrong_at_best_step": 362
+        },
+        "with_last_occurrence": {
+          "uncovered": 400
+        },
+        "with_sum_and_product": {
+          "uncovered": 400
+        }
+      },
+      "multi_step": {
+        "answer_in_text": 26,
+        "binder": {
+          "uncovered": 400
+        },
+        "binder_copy_only": {
+          "uncovered": 400
+        },
+        "cases": 400,
+        "repeated_frame": {
+          "right": 0,
+          "wrong": 32
+        },
+        "through_asked_word": {
+          "best_step": 2,
+          "cases_with_an_asked_name": 400,
+          "right_at_best_step": 10,
+          "right_at_some_step": 16,
+          "wrong_at_best_step": 345
+        },
+        "with_last_occurrence": {
+          "uncovered": 400
+        },
+        "with_sum_and_product": {
+          "uncovered": 400
+        }
+      },
+      "multiply_divide": {
+        "answer_in_text": 114,
+        "binder": {
+          "uncovered": 400
+        },
+        "binder_copy_only": {
+          "uncovered": 400
+        },
+        "cases": 400,
+        "repeated_frame": {
+          "right": 0,
+          "wrong": 64
+        },
+        "through_asked_word": {
+          "best_step": 2,
+          "cases_with_an_asked_name": 241,
+          "right_at_best_step": 31,
+          "right_at_some_step": 47,
+          "wrong_at_best_step": 210
+        },
+        "with_last_occurrence": {
+          "uncovered": 400
+        },
+        "with_sum_and_product": {
+          "uncovered": 400
+        }
+      },
+      "replacement": {
+        "answer_in_text": 105,
+        "binder": {
+          "uncovered": 400
+        },
+        "binder_copy_only": {
+          "uncovered": 400
+        },
+        "cases": 400,
+        "repeated_frame": {
+          "right": 0,
+          "wrong": 0
+        },
+        "through_asked_word": {
+          "best_step": 2,
+          "cases_with_an_asked_name": 400,
+          "right_at_best_step": 67,
+          "right_at_some_step": 100,
+          "wrong_at_best_step": 333
+        },
+        "with_last_occurrence": {
+          "uncovered": 398,
+          "wrong": 2
+        },
+        "with_sum_and_product": {
+          "uncovered": 400
+        }
+      },
+      "reuse": {
+        "answer_in_text": 55,
+        "binder": {
+          "uncovered": 329
+        },
+        "binder_copy_only": {
+          "uncovered": 329
+        },
+        "cases": 329,
+        "repeated_frame": {
+          "right": 0,
+          "wrong": 0
+        },
+        "through_asked_word": {
+          "best_step": 2,
+          "cases_with_an_asked_name": 329,
+          "right_at_best_step": 2,
+          "right_at_some_step": 2,
+          "wrong_at_best_step": 201
+        },
+        "with_last_occurrence": {
+          "uncovered": 329
+        },
+        "with_sum_and_product": {
+          "uncovered": 329
+        }
+      },
+      "transfer": {
+        "answer_in_text": 7,
+        "binder": {
+          "uncovered": 400
+        },
+        "binder_copy_only": {
+          "uncovered": 400
+        },
+        "cases": 400,
+        "repeated_frame": {
+          "right": 0,
+          "wrong": 0
+        },
+        "through_asked_word": {
+          "best_step": 2,
+          "cases_with_an_asked_name": 400,
+          "right_at_best_step": 3,
+          "right_at_some_step": 6,
+          "wrong_at_best_step": 271
+        },
+        "with_last_occurrence": {
+          "uncovered": 397,
+          "wrong": 3
+        },
+        "with_sum_and_product": {
+          "uncovered": 400
+        }
+      }
+    }
+  },
+  "bAbI, tasks 1 to 3": {
+    "all": {
+      "answer_in_text": 150,
+      "binder": {
+        "uncovered": 150
+      },
+      "binder_copy_only": {
+        "uncovered": 150
+      },
+      "cases": 150,
+      "repeated_frame": {
+        "right": 0,
+        "wrong": 0
+      },
+      "through_asked_word": {
+        "best_step": 4,
+        "cases_with_an_asked_name": 50,
+        "right_at_best_step": 41,
+        "right_at_some_step": 41,
+        "wrong_at_best_step": 9
+      },
+      "with_last_occurrence": {
+        "uncovered": 150
+      },
+      "with_sum_and_product": {
+        "uncovered": 150
+      }
+    },
+    "groups": {
+      "task 1": {
+        "answer_in_text": 50,
+        "binder": {
+          "uncovered": 50
+        },
+        "binder_copy_only": {
+          "uncovered": 50
+        },
+        "cases": 50,
+        "repeated_frame": {
+          "right": 0,
+          "wrong": 0
+        },
+        "through_asked_word": {
+          "best_step": 4,
+          "cases_with_an_asked_name": 50,
+          "right_at_best_step": 41,
+          "right_at_some_step": 41,
+          "wrong_at_best_step": 9
+        },
+        "with_last_occurrence": {
+          "uncovered": 50
+        },
+        "with_sum_and_product": {
+          "uncovered": 50
+        }
+      },
+      "task 2": {
+        "answer_in_text": 50,
+        "binder": {
+          "uncovered": 50
+        },
+        "binder_copy_only": {
+          "uncovered": 50
+        },
+        "cases": 50,
+        "repeated_frame": {
+          "right": 0,
+          "wrong": 0
+        },
+        "through_asked_word": {
+          "best_step": null,
+          "cases_with_an_asked_name": 0,
+          "right_at_best_step": 0,
+          "right_at_some_step": 0,
+          "wrong_at_best_step": 0
+        },
+        "with_last_occurrence": {
+          "uncovered": 50
+        },
+        "with_sum_and_product": {
+          "uncovered": 50
+        }
+      },
+      "task 3": {
+        "answer_in_text": 50,
+        "binder": {
+          "uncovered": 50
+        },
+        "binder_copy_only": {
+          "uncovered": 50
+        },
+        "cases": 50,
+        "repeated_frame": {
+          "right": 0,
+          "wrong": 0
+        },
+        "through_asked_word": {
+          "best_step": null,
+          "cases_with_an_asked_name": 0,
+          "right_at_best_step": 0,
+          "right_at_some_step": 0,
+          "wrong_at_best_step": 0
+        },
+        "with_last_occurrence": {
+          "uncovered": 50
+        },
+        "with_sum_and_product": {
+          "uncovered": 50
+        }
+      }
+    }
+  }
+}
