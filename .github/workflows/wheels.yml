@@ -71,9 +71,15 @@ jobs:
       - name: Build and test for Apple silicon
         run: PYTHON="${{ steps.arm.outputs.python-path }}" bindings/wheel.sh dist
       - name: Build and test for Intel, under Rosetta
+        # The Python of the runner holds both processors and starts as arm64 by
+        # itself. Under arch it is Intel, and so is every process it starts.
         run: |
+          intel="$RUNNER_TEMP/intel-python"
+          printf '#!/bin/sh\nexec arch -x86_64 "%s" "$@"\n' "${{ steps.intel.outputs.python-path }}" >"$intel"
+          chmod +x "$intel"
+          "$intel" -c 'import platform; assert platform.machine() == "x86_64", platform.machine()'
           PYTHON="${{ steps.arm.outputs.python-path }}" CARGO_BUILD_TARGET=x86_64-apple-darwin \
-            CHECKED_WITH="${{ steps.intel.outputs.python-path }}" bindings/wheel.sh dist
+            CHECKED_WITH="$intel" bindings/wheel.sh dist
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with: {name: wheel-macos, path: dist/*.whl, if-no-files-found: error}
   # Not a platform that Knotrail supports. This shows how far it is from one.
