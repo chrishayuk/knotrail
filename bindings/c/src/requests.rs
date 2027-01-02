@@ -3,7 +3,7 @@ use crate::{
     boundary::Host,
     handles,
     refused::Refused,
-    sessions, stores,
+    sessions, stores, trials,
     wire::{count, only, text},
 };
 use serde_json::{json, Value};
@@ -40,10 +40,11 @@ fn perform(request: Option<&[u8]>, host: Option<Host>) -> Result<Value, Refused>
     };
     match name {
         "format" => with(&["caller"], &format),
+        "version" => with(&[], &|_| Ok(env!("CARGO_PKG_VERSION").into())),
         "open" => with(&["path"], &stores::open),
         "create" => with(&["path"], &stores::create),
         "heads" => with(&["store"], &stores::heads),
-        "branch" => with(&["store", "name", "from"], &stores::branch),
+        "branch" => with(&["store", "name", "from", "commit"], &stores::branch),
         "attach" => with(&["store", "segment", "pin"], &stores::attach),
         "commit" => with(
             &["store", "parents", "edits", "branch"],
@@ -70,10 +71,30 @@ fn perform(request: Option<&[u8]>, host: Option<Host>) -> Result<Value, Refused>
             sessions::intervene(r, host)
         }),
         "revise" => with(&["session", "commit"], &|r| sessions::revise(r, host)),
+        "replace" => with(&["session", "values"], &|r| sessions::replace(r, host)),
+        "demand" => with(&["session", "tick", "nodes"], &|r| {
+            sessions::demand(r, host)
+        }),
         "settle" => with(&["session"], &|r| sessions::settle(r, host)),
+        "probe" => with(&["session", "steps", "tick", "nodes", "blockers"], &|r| {
+            sessions::probe(r, host)
+        }),
+        "trial" => with(
+            &["session", "region", "edits", "cases", "watched", "needed"],
+            &|r| trials::compare(r, host),
+        ),
+        "configure" => with(
+            &["session", "on_demand", "logical", "physical"],
+            &sessions::configure,
+        ),
+        "spent" => with(&["session"], &sessions::spent),
+        "blockers" => with(&["session", "tick", "node"], &sessions::blockers),
+        "replaced" => with(&["session", "nodes"], &sessions::replaced),
         "describe_session" => with(&["session"], &sessions::describe),
         "results" => with(&["session", "tick", "nodes"], &sessions::results),
-        "save" => with(&["session", "name", "capacity"], &sessions::save),
+        "save" => with(&["session", "name", "capacity", "store"], &sessions::save),
+        "saved" => with(&["store", "name"], &sessions::saved),
+        "copy" => with(&["session"], &|r| sessions::copy(r, host)),
         "stop" => with(&["session"], &sessions::stop),
         "is_stopped" => with(&["session"], &sessions::is_stopped),
         "close" => with(&["handle"], &|request| {
