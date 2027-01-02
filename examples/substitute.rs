@@ -83,6 +83,7 @@ fn panel(ticks: &[(i64, i64)]) -> Panel<Sheet, impl Fn() -> Sheet> {
             ..Options::DEFAULT
         },
         observations: ticks.iter().map(observe).collect(),
+        from: 0,
         scope: Scope::Graph,
         watched: BTreeSet::new(),
         needed: ENOUGH,

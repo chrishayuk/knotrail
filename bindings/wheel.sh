@@ -13,24 +13,25 @@ new=$(mktemp -d)
 trap 'rm -r "$new"' EXIT
 "$python" -m pip wheel --no-deps --no-cache-dir -w "$new" .
 case "$(uname)" in
-  Darwin) library=libknotrail_c.dylib program=sequence ;;
+  Darwin) library=libknotrail_c.dylib ;;
   Linux)
-    library=libknotrail_c.so program=sequence
+    library=libknotrail_c.so
     # Say which systems it runs on, which only the finished library shows.
     if command -v auditwheel >/dev/null; then
       auditwheel repair -w "$new/repaired" "$new"/*.whl
       rm "$new"/*.whl
       mv "$new"/repaired/*.whl "$new"
     fi ;;
-  *) library=knotrail_c.dll program=sequence.exe ;;
+  *) library=knotrail_c.dll ;;
 esac
 built="$CARGO_TARGET_DIR/${CARGO_BUILD_TARGET:+$CARGO_BUILD_TARGET/}release"
 cargo build --release --locked -p knotrail-c --lib --features panic
 cp "$built/$library" "$built/panics-$library"
-cargo build --release --locked -p knotrail-c --example sequence
+cargo build --release --locked -p knotrail-c --example sequence --example arithmetic \
+    --example guide
 wheel=$(ls "$new"/*.whl)
 for checker in ${CHECKED_WITH:-$python}; do
-  "$checker" bindings/python/check_wheel.py "$wheel" "$built/examples/$program" "$built/panics-$library"
+  "$checker" bindings/python/check_wheel.py "$wheel" "$built/examples" "$built/panics-$library"
 done
 mkdir -p "$out"
 mv "$new"/*.whl "$out"

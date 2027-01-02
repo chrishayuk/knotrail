@@ -1,5 +1,5 @@
 //! What every kind of SQLite file needs when it is opened.
-use rusqlite::{Connection, ErrorCode, OpenFlags, TransactionBehavior};
+use rusqlite::{Connection, ErrorCode, OpenFlags};
 use std::{
     borrow::Cow,
     ffi::OsString,
@@ -11,11 +11,9 @@ use std::{
 /// How long to wait for others who open or create the same file.
 const PATIENCE: Duration = Duration::from_secs(5);
 /// The write-ahead log needs one flush per commit instead of several.
-#[cfg(feature = "ordered2")]
 const LOG: &str = "PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;";
 /// What SQLite puts behind the name of a database for its journal, for its
 /// write-ahead log and for the index of that.
-#[cfg(feature = "ordered2")]
 pub(crate) const JOURNAL: &str = "-journal";
 pub(crate) const LOG_FILE: &str = "-wal";
 pub(crate) const LOG_INDEX: &str = "-shm";
@@ -50,18 +48,6 @@ pub(crate) fn is_empty(db: &Connection) -> rusqlite::Result<bool> {
 pub(crate) fn has_table(db: &Connection, name: &str) -> rusqlite::Result<bool> {
     db.query_row(HAS_TABLE, [name], |r| r.get(0))
 }
-/// Give an empty file its tables, and leave any other as it is.
-pub(crate) fn create(db: &mut Connection, schema: &str) -> rusqlite::Result<()> {
-    if !patiently(|| is_empty(db))? {
-        return Ok(());
-    }
-    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    // Somebody else may have done it meanwhile.
-    if is_empty(&tx)? {
-        tx.execute_batch(schema)?;
-    }
-    tx.commit()
-}
 /// Do this, again and again while others are in the way. Some steps need the
 /// file for a moment without anybody else, and SQLite does not wait for that.
 pub(crate) fn patiently<T>(mut step: impl FnMut() -> rusqlite::Result<T>) -> rusqlite::Result<T> {
@@ -75,10 +61,9 @@ pub(crate) fn patiently<T>(mut step: impl FnMut() -> rusqlite::Result<T>) -> rus
         }
     }
 }
-fn is_busy(error: &rusqlite::Error) -> bool {
+pub(crate) fn is_busy(error: &rusqlite::Error) -> bool {
     error.sqlite_error_code() == Some(ErrorCode::DatabaseBusy)
 }
-#[cfg(feature = "ordered2")]
 pub(crate) fn log_ahead(db: &Connection) -> rusqlite::Result<()> {
     patiently(|| db.execute_batch(LOG))
 }

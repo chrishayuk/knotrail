@@ -6,7 +6,7 @@
 mod support;
 
 use knotrail::{
-    compute::{Archive, Call, Codec, Dependence, Evolution, Evolve, Input, Operations, Options},
+    compute::{Call, Codec, Dependence, Evolution, Evolve, Input, Operations, Options, Sessions},
     ordered2::{
         commit, Body, Durability, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Repository, Verify,
     },
@@ -139,6 +139,9 @@ struct Bits;
 const ENTRY: usize = 16;
 impl Codec for Bits {
     type Value = Words;
+    fn version(&self) -> Pin {
+        knotrail::pin(b"words, little endian")
+    }
     fn encode(&self, value: &Words) -> Vec<u8> {
         let entry = |(word, count): &(Id, f64)| [word.to_le_bytes(), count.to_le_bytes()];
         value.iter().flat_map(entry).flatten().collect()
@@ -226,23 +229,23 @@ fn run(dir: &Path) -> Outcome<()> {
     assert_eq!(guess(&evolution, last), Some("dog"));
     assert_ne!(evolution.session().revision(), tip);
 
-    let open = || Archive::open(&dir.join("results"), Bits, 1 << 20);
-    open()?.save_evolution(SAVED, &evolution)?;
+    let sessions = Arc::new(Sessions::of(&mut repo, Bits, 1 << 20)?);
+    sessions.save_evolution(&mut repo, SAVED, &mut evolution)?;
     let tip = evolution.session().revision();
     drop((evolution, store));
 
-    // Only the first commit was published. The rest follows from the evidence.
+    // What it learned was saved with it, so nothing is learned again.
     let mut store = repo.load(Verify::Now)?;
-    let resumed = Arc::new(open()?).resume_evolution(SAVED, Table, &mut store, LIMITS);
-    let (mut evolution, evolved) = resumed?.ok_or("nothing was saved")?;
+    let opened = sessions.open_evolution(&repo, SAVED, Table, &mut store, LIMITS)?;
+    let mut evolution = opened.ok_or("nothing was saved")?;
     let trace = evolution.demand(&store, last, [GUESS])?;
     println!(
         "after a restart it expects {:?} and ran {} operations",
         guess(&evolution, last),
-        evolved.trace.ran() + trace.ran()
+        trace.ran()
     );
     assert_eq!(evolution.session().revision(), tip);
-    assert_eq!(evolved.trace.ran() + trace.ran(), 0);
+    assert_eq!(trace.ran(), 0);
     Ok(())
 }
 fn main() {

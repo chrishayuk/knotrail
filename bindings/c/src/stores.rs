@@ -6,10 +6,8 @@ use crate::{
 };
 use knotrail::{
     ordered2::{
-        commit, import, merge, verify_history, Commit, Durability, Graph, Merged, Repository,
-        Store, Verify,
+        commit, merge, verify_history, Commit, Durability, Graph, Merged, Repository, Store, Verify,
     },
-    snapshot::Snapshot,
     Pin,
 };
 use serde_json::{json, Value};
@@ -26,6 +24,7 @@ pub(crate) struct Shelf {
     /// Changes of sessions that read the store while the host runs. Whoever
     /// starts one or wants to write holds this until it has the store. So a
     /// writer waits only if there are none, for calls that end by themselves.
+    /// [`TRYING`] while one call has the store for itself and runs the host.
     computing: Mutex<usize>,
     repository: Option<Mutex<Repository>>,
 }
@@ -35,6 +34,19 @@ pub(crate) struct Computing<'s> {
     _count: Count<'s>,
     pub store: Reading<'s>,
 }
+/// The store for one call that writes and runs the host.
+pub(crate) struct Trying<'s> {
+    // Counts down after the store is let go.
+    pub store: RwLockWriteGuard<'s, Store<'static>>,
+    _end: End<'s>,
+}
+struct End<'s>(&'s Mutex<usize>);
+impl Drop for End<'_> {
+    fn drop(&mut self) {
+        *counted(self.0) = 0;
+    }
+}
+const TRYING: usize = usize::MAX;
 type Reading<'s> = RwLockReadGuard<'s, Store<'static>>;
 struct Count<'s>(&'s Mutex<usize>);
 impl Drop for Count<'_> {
@@ -48,17 +60,37 @@ fn counted(count: &Mutex<usize>) -> MutexGuard<'_, usize> {
 }
 impl Shelf {
     /// For a call that asks nothing of the host. It waits for a commit.
+    /// While something is tried it refuses: this may be one of its operations.
     pub fn read(&self) -> Result<Reading<'_>> {
-        waited(self.store.read())
+        match *counted(&self.computing) {
+            TRYING => Err(Refused::busy()),
+            _ => waited(self.store.read()),
+        }
     }
     /// For a call that may ask the host.
     pub fn compute(&self) -> Result<Computing<'_>> {
         let mut computing = counted(&self.computing);
-        let store = self.read()?;
+        if *computing == TRYING {
+            return Err(Refused::busy());
+        }
+        let store = waited(self.store.read())?;
         *computing += 1;
         drop(computing);
         let _count = Count(&self.computing);
         Ok(Computing { _count, store })
+    }
+    /// For a call that writes and may ask the host. Until it ends, all others that
+    /// need the store are refused.
+    pub fn alone(&self) -> Result<Trying<'_>> {
+        let mut computing = counted(&self.computing);
+        if *computing != 0 {
+            return Err(Refused::busy());
+        }
+        let store = waited(self.store.write())?;
+        *computing = TRYING;
+        drop(computing);
+        let _end = End(&self.computing);
+        Ok(Trying { store, _end })
     }
     /// Wait for other calls, but refuse while a session computes: this may be
     /// one of its operations, or something that an operation waits for.
@@ -81,13 +113,15 @@ impl Shelf {
         })?;
         let commit = prepare(&store)?;
         if let Some(branch) = branch {
-            waited(self.repository()?.lock())?.publish(branch, &commit, &[])?;
+            self.repository()?.publish(branch, &commit, &[])?;
         }
         Ok(hex(&commit.admit(&mut store)?).into())
     }
-    fn repository(&self) -> Result<&Mutex<Repository>> {
+    /// Whoever needs the store too takes that first.
+    pub fn repository(&self) -> Result<MutexGuard<'_, Repository>> {
         let repository = self.repository.as_ref();
-        repository.ok_or_else(|| Refused::request("a store in memory has no branches"))
+        let what = "a store in memory has no branches and keeps no sessions";
+        waited(repository.ok_or_else(|| Refused::request(what))?.lock())
     }
 }
 pub(crate) fn find(request: &Value) -> Result<Arc<Shelf>> {
@@ -123,14 +157,21 @@ fn shelve(repository: Option<Repository>) -> Result<Value> {
 }
 pub(crate) fn heads(request: &Value) -> Result<Value> {
     let shelf = find(request)?;
-    let heads = waited(shelf.repository()?.lock())?.branches()?;
+    let heads = shelf.repository()?.branches()?;
     let head = |(name, tip): (String, Pin)| json!([name, hex(&tip)]);
     Ok(heads.into_iter().map(head).collect())
 }
 pub(crate) fn branch(request: &Value) -> Result<Value> {
     let shelf = find(request)?;
-    let mut repository = waited(shelf.repository()?.lock())?;
-    let tip = repository.branch(text(request, "name")?, text(request, "from")?)?;
+    let name = text(request, "name")?;
+    let tip = match (&request["from"], option(&request["commit"], pin)?) {
+        (Value::Null, Some(commit)) => {
+            let store = shelf.read()?;
+            shelf.repository()?.branch_at(name, commit, &store)?
+        }
+        (_, None) => shelf.repository()?.branch(name, text(request, "from")?)?,
+        _ => return Err(Refused::request("a branch starts in one place")),
+    };
     Ok(hex(&tip).into())
 }
 pub(crate) fn attach(request: &Value) -> Result<Value> {
@@ -138,11 +179,6 @@ pub(crate) fn attach(request: &Value) -> Result<Value> {
     let shelf = find(request)?;
     shelf.write()?.attach(bytes, expected, Verify::Now)?;
     Ok(Value::Null)
-}
-pub(crate) fn import_snapshot(request: &Value) -> Result<Value> {
-    let (bytes, expected) = (unhex(&request["snapshot"])?, pin(&request["pin"])?);
-    let snapshot = Snapshot::open(&bytes, expected, bytes.len())?;
-    find(request)?.add(&request["branch"], |store| Ok(import(store, snapshot)?))
 }
 pub(crate) fn commit_edits(request: &Value) -> Result<Value> {
     let parents = list(request, "parents")?.iter().map(pin);

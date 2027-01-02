@@ -12,7 +12,7 @@ from ._version import VERSION
 from .errors import BadRequest, WrongFormat, refused
 
 # The format of requests and replies that this package speaks.
-FORMAT = 1
+FORMAT = 2
 
 # Names another library file than the one beside this package, for development.
 VARIABLE = "KNOTRAIL_LIBRARY"

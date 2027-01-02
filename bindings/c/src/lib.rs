@@ -8,7 +8,7 @@
 //! | Layer | Modules |
 //! |---|---|
 //! | Raw pointers, and nothing else | `boundary` |
-//! | What a request does | `requests`, `stores`, `sessions` |
+//! | What a request does | `requests`, `stores`, `sessions`, `trials` |
 //! | The host's operations | `operations` |
 //! | What crosses, and how | `wire`, `refused`, `handles` |
 //! | What a session may use | `bounds` |
@@ -22,6 +22,7 @@ mod refused;
 mod requests;
 mod sessions;
 mod stores;
+mod trials;
 mod wire;
 
 pub use boundary::{knotrail_call, knotrail_free, Bytes, Callback};

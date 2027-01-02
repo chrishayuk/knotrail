@@ -1,7 +1,40 @@
 //! One directed MATCH with a single typed relationship. No general Cypher
 //! expressions, implicit endpoints, writes, or unbounded paths.
 
-use crate::{Error, Filter, Output, Query};
+use crate::{query::MOST_HOPS, Filter, Output, Query};
+use std::{error, fmt};
+
+/// Longest text that is read, in bytes.
+const LONGEST: usize = 4096;
+
+/// Why a text is no query.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Refused {
+    /// It is not in the subset.
+    Syntax,
+    /// The text is too long. Nothing of it was read.
+    Length,
+    /// The path may have more hops than any plan.
+    Hops,
+    /// A number is larger than any ID.
+    Number,
+}
+impl fmt::Display for Refused {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Syntax => f.write_str("the query is not in the supported subset of Cypher"),
+            Self::Length => write!(f, "the query is longer than {LONGEST} bytes"),
+            Self::Hops => write!(f, "the query asks for paths of more than {MOST_HOPS} hops"),
+            Self::Number => write!(
+                f,
+                "the query has a number over {}, the highest ID",
+                u64::MAX
+            ),
+        }
+    }
+}
+impl error::Error for Refused {}
 
 struct Input<'a>(&'a str);
 
@@ -15,12 +48,12 @@ impl<'a> Input<'a> {
         }
     }
 
-    fn require(&mut self, token: &str) -> Result<(), Error> {
-        self.eat(token).then_some(()).ok_or(Error::Syntax)
+    fn require(&mut self, token: &str) -> Result<(), Refused> {
+        self.eat(token).then_some(()).ok_or(Refused::Syntax)
     }
 
     // Consume the entire word even for numbers, so e.g. 7RETURN cannot split.
-    fn word(&mut self) -> Result<&'a str, Error> {
+    fn word(&mut self) -> Result<&'a str, Refused> {
         let rest = self.0.trim_start();
         let n = rest
             .bytes()
@@ -28,26 +61,26 @@ impl<'a> Input<'a> {
             .count();
         let (word, tail) = rest.split_at(n);
         self.0 = tail;
-        (!word.is_empty()).then_some(word).ok_or(Error::Syntax)
+        (!word.is_empty()).then_some(word).ok_or(Refused::Syntax)
     }
 
-    fn name(&mut self) -> Result<&'a str, Error> {
+    fn name(&mut self) -> Result<&'a str, Refused> {
         let word = self.word()?;
         if word.as_bytes()[0].is_ascii_digit() {
-            return Err(Error::Syntax);
+            return Err(Refused::Syntax);
         }
         Ok(word)
     }
 
-    fn number(&mut self) -> Result<u64, Error> {
+    fn number(&mut self) -> Result<u64, Refused> {
         let word = self.word()?;
         if !word.bytes().all(|b| b.is_ascii_digit()) || (word.len() > 1 && word.starts_with('0')) {
-            return Err(Error::Syntax);
+            return Err(Refused::Syntax);
         }
-        word.parse().map_err(|_| Error::Limit)
+        word.parse().map_err(|_| Refused::Number)
     }
 
-    fn node(&mut self) -> Result<(&'a str, Filter), Error> {
+    fn node(&mut self) -> Result<(&'a str, Filter), Refused> {
         self.require("(")?;
         let name = self.name()?;
         let label = if self.eat(":") {
@@ -57,7 +90,7 @@ impl<'a> Input<'a> {
         };
         let id = if self.eat("{") {
             if self.word()? != "id" {
-                return Err(Error::Syntax);
+                return Err(Refused::Syntax);
             }
             self.require(":")?;
             let value = self.number()?;
@@ -74,16 +107,16 @@ impl<'a> Input<'a> {
 /// Parse a read-only path of one hop or `*min..max` (1 through 16).
 /// Names are case-sensitive ASCII identifiers. Only keywords and the count
 /// function ignore case. WHERE and RETURN refer to the right-hand variable.
-pub fn parse(input: &str) -> Result<Query, Error> {
-    if input.len() > 4096 {
-        return Err(Error::Limit);
+pub fn parse(input: &str) -> Result<Query, Refused> {
+    if input.len() > LONGEST {
+        return Err(Refused::Length);
     }
     if !input.is_ascii() {
-        return Err(Error::Syntax);
+        return Err(Refused::Syntax);
     }
     let mut s = Input(input);
     if !s.word()?.eq_ignore_ascii_case("MATCH") {
-        return Err(Error::Syntax);
+        return Err(Refused::Syntax);
     }
     let (start, from) = s.node()?;
     let reverse = s.eat("<-");
@@ -98,10 +131,10 @@ pub fn parse(input: &str) -> Result<Query, Error> {
         s.require("..")?;
         let hi = s.number()?;
         if lo == 0 || lo > hi {
-            return Err(Error::Syntax);
+            return Err(Refused::Syntax);
         }
-        if hi > 16 {
-            return Err(Error::Limit);
+        if hi > MOST_HOPS.into() {
+            return Err(Refused::Hops);
         }
         (lo as u8, hi as u8)
     } else {
@@ -112,43 +145,43 @@ pub fn parse(input: &str) -> Result<Query, Error> {
     let (end, mut to) = s.node()?;
     // Reusing a variable would require a same-occurrence constraint.
     if start == end {
-        return Err(Error::Syntax);
+        return Err(Refused::Syntax);
     }
     let mut clause = s.word()?;
     if clause.eq_ignore_ascii_case("WHERE") {
         if to.id.is_some() || s.name()? != end {
-            return Err(Error::Syntax);
+            return Err(Refused::Syntax);
         }
         s.require(".")?;
         if s.word()? != "id" {
-            return Err(Error::Syntax);
+            return Err(Refused::Syntax);
         }
         s.require("=")?;
         to.id = Some(s.number()?);
         clause = s.word()?;
     }
     if !clause.eq_ignore_ascii_case("RETURN") {
-        return Err(Error::Syntax);
+        return Err(Refused::Syntax);
     }
     let item = s.name()?;
     let output = if item.eq_ignore_ascii_case("count") && s.eat("(") {
         if s.name()? != end {
-            return Err(Error::Syntax);
+            return Err(Refused::Syntax);
         }
         s.require(")")?;
         Output::Count
     } else if item != end {
-        return Err(Error::Syntax);
+        return Err(Refused::Syntax);
     } else if s.eat(".") {
         if s.word()? != "id" {
-            return Err(Error::Syntax);
+            return Err(Refused::Syntax);
         }
         Output::Id
     } else {
         Output::Node
     };
     if !s.0.trim().is_empty() {
-        return Err(Error::Syntax);
+        return Err(Refused::Syntax);
     }
     Ok(Query {
         from,
@@ -163,8 +196,8 @@ pub fn parse(input: &str) -> Result<Query, Error> {
 
 #[cfg(test)]
 mod tests {
-    use super::parse;
-    use crate::{Error, Filter, Output, Query};
+    use super::{parse, Refused};
+    use crate::{Filter, Output, Query};
 
     #[test]
     fn directed_match_preserves_names_and_restrictions() {
@@ -232,14 +265,14 @@ mod tests {
             "MATCH (a)-[:R]->() RETURN b",
             "MATCH (a)-[:R]->(b) RETURN b // x",
         ] {
-            assert_eq!(parse(query), Err(Error::Syntax), "{query}");
+            assert_eq!(parse(query), Err(Refused::Syntax), "{query}");
         }
         for role in [
             "", "3", "R|S", "R*", "R*2", "R*1..", "R*..2", "R*2..1", "R*0..3",
         ] {
             assert_eq!(
                 parse(&format!("MATCH (a)-[:{role}]->(b) RETURN b")),
-                Err(Error::Syntax),
+                Err(Refused::Syntax),
                 "{role}"
             );
         }
@@ -247,13 +280,16 @@ mod tests {
 
     #[test]
     fn refuse_excess_before_narrowing() {
-        for q in [
-            "MATCH (a)-[:R*1..17]->(b) RETURN b",
-            "MATCH (a)-[:R*1..257]->(b) RETURN b",
-            "MATCH (a {id:18446744073709551616})-[:R]->(b) RETURN b",
-            &"a".repeat(4097),
+        for (q, why) in [
+            ("MATCH (a)-[:R*1..17]->(b) RETURN b", Refused::Hops),
+            ("MATCH (a)-[:R*1..257]->(b) RETURN b", Refused::Hops),
+            (
+                "MATCH (a {id:18446744073709551616})-[:R]->(b) RETURN b",
+                Refused::Number,
+            ),
+            (&"a".repeat(4097), Refused::Length),
         ] {
-            assert_eq!(parse(q), Err(Error::Limit));
+            assert_eq!(parse(q), Err(why));
         }
     }
 }

@@ -8,7 +8,7 @@
 bindings/wheel.sh
 ```
 
-This builds a wheel for your machine into `target/wheels`. Then it installs the wheel as a user would: in a new environment, in an empty directory elsewhere, with no Rust on the `PATH` and no variable of Knotrail. There it runs a small program that continues in a second process, tries four wrong libraries, and runs all tests of the binding.
+This builds a wheel for your machine into `target/wheels`. Then it installs the wheel as a user would: in a new environment, in an empty directory elsewhere, with no Rust on the `PATH` and no variable of Knotrail. There it runs two small programs that each continue in a second process, tries four wrong libraries, and runs all tests of the binding.
 
 ## How it is built
 
@@ -53,7 +53,7 @@ What depends on the system, in v0.8.0:
 
 ## Size and contents
 
-The wheels have 1.7 to 2.2 MB, and take 5 to 7 MB when installed. More than 5 MB fails the check. A wheel holds:
+The wheel for macOS arm64 has 2.6 MB. Those for Linux had up to 2.2 MB at v0.8.0. More than 5 MB fails the check. A wheel holds:
 
 - the Python files and one library. On macOS it links to `libSystem` and, on arm64, to `libiconv`, both parts of the system. On Linux it needs only what every system with that tag has
 - `licenses/LICENSE` in its metadata, which is the Apache licence of Knotrail.
@@ -79,7 +79,7 @@ Each of these stops `import knotrail` or the installation:
 
 ## The workflow
 
-[`Wheels`](../.github/workflows/wheels.yml) runs by hand, once it is on `main`, and for pull requests that touch `bindings` or `pyproject.toml`. It builds and tests every row above that says so, and the source distribution with and without Rust. The wheels are kept as artifacts of the run. It can write nothing, has no secrets and uploads to no registry. It is apart from the main workflow, so a Mac that never comes delays only itself. Do not make it a required check. No run has got a Mac yet, so its job was never tried.
+[`Wheels`](../.github/workflows/wheels.yml) runs by hand, once it is on `main`, and for pull requests that touch `bindings` or `pyproject.toml`. It builds and tests every row above that says so, and the source distribution with and without Rust. The wheels are kept as artifacts of the run. It can write nothing, has no secrets and uploads to no registry. `Publish to PyPI` calls it and uploads its files. It is apart from the main workflow, so a Mac that never comes delays only itself. Do not make it a required check. No run has got a Mac yet, so its job was never tried.
 
 ## Before publishing
 
@@ -87,26 +87,24 @@ Publishing is permanent. A version can be yanked but never replaced, and a file 
 
 **To decide**
 
-- [ ] **Which version comes first.** The tag v0.8.0 has no `version` request in its C library, so this package cannot be built from it. A wheel named 0.8.0 would hold another boundary than the tag. A new version of the engine that has the package is cleaner, such as 0.8.1 or 0.9.0.
-- [ ] What a fix to the package alone is called. Its version is now that of the engine and nothing else, so it needs a release of the engine too.
-- [ ] Whether to offer musl and Windows, for the reasons above.
+- [ ] What a fix to the package alone is called. Its version is that of the engine and nothing else, so it needs a release of the engine too.
+- [ ] Whether to offer musl and Windows, for the reasons above. [`Publish to PyPI`](../.github/workflows/publish.yml) leaves both out.
 - [ ] Whether to sign the macOS libraries with a Developer ID. They have the signature that the linker makes, which is enough for pip.
+
+The tags up to v0.11.0 have no `version` request in their C library, so the package cannot be built from them. The first one it can be published from is the next release.
 
 **To do once**
 
-- [ ] Look again whether the name is free. On 2026-12-27 neither [PyPI](https://pypi.org/pypi/knotrail/json) nor [TestPyPI](https://test.pypi.org/pypi/knotrail/json) had a project `knotrail`. PyPI can still refuse a name that nobody uses, and only an upload shows that.
-- [ ] Have an account on both, with two-factor authentication and a second owner or saved recovery codes.
-- [ ] On each, add a pending trusted publisher: project `knotrail`, this repository, the file name of the publishing workflow, and an environment such as `pypi`. No token is needed then. **This does not reserve the name.** Only the first upload does.
-- [ ] In the settings of the repository, make that environment and ask for your approval in it.
-- [ ] Write the publishing workflow, which this repository does not have. It should start by hand from a tag, build with the steps of `Wheels`, and upload all files in one job of its own. Only that job gets `id-token: write`. Name its actions and images by digest.
+- [ ] On [PyPI](https://pypi.org/manage/account/publishing/) and on [TestPyPI](https://test.pypi.org/manage/account/publishing/), add a pending trusted publisher: project `knotrail`, owner `chrishayuk`, repository `knotrail`, workflow `publish.yml`, and the environment `pypi` or `testpypi`. No token is needed then. **This does not reserve the name.** Only the first upload does. On 2 January 2027 PyPI had no project `knotrail`. It can still refuse a name that nobody uses, and only an upload shows that.
+- [ ] In the settings of the repository, make the environments `pypi` and `testpypi`, and ask for your approval in `pypi`. Without the setting GitHub makes them by itself, and then nobody is asked.
 
 **For each release**
 
 - [ ] Set the version as [the crates do](releasing.md), and in `bindings/python/knotrail/_version.py`.
 - [ ] Run `Wheels` for the commit. All jobs of offered platforms pass, **the one on macOS too**.
 - [ ] Look at the files: one source distribution and one wheel for each offered platform, all of one version.
-- [ ] Upload to TestPyPI. In an empty directory on a machine without Rust, run `pip install --index-url https://test.pypi.org/simple/ --only-binary :all: knotrail` and the program on the project's page.
-- [ ] Upload the same files to PyPI, and install from there on macOS and Linux.
+- [ ] Upload to TestPyPI: `gh workflow run publish.yml --ref vX.Y.Z -f registry=testpypi`. In an empty directory on a machine without Rust, run `pip install --index-url https://test.pypi.org/simple/ --only-binary :all: knotrail` and the program on the project's page.
+- [ ] Upload to PyPI, with `registry=pypi`, and install from there on macOS and Linux.
 - [ ] Say in the changelog which platforms have wheels.
 
 ## What is missing
@@ -114,4 +112,5 @@ Publishing is permanent. A version can be yanked but never replaced, and a file 
 - A run on macOS older than 27, on an Intel Mac, and on a system with glibc 2.28 other than the image of the builds.
 - Builds that give the same bytes twice on two machines. This was not tried.
 - Python without a global lock, PyPy, and several interpreters in one process. None was tried.
-- The images and actions of the workflow are named by tag, not by digest.
+- The images and actions of `Wheels` are named by tag, not by digest. Those of the job that uploads are named by digest.
+- The upload to PyPI builds again and does not send the files that were on TestPyPI.

@@ -27,8 +27,16 @@ impl Header {
         w.raw(&self.changes);
         w.finish()
     }
+    /// One that another commit or a session names.
     pub fn load(store: &Store<'_>, commit: &Pin) -> Result<Self, Error> {
-        let mut r = Reader::object(store.get(commit)?, Kind::Commit)?;
+        Self::decode(store.get(commit)?)
+    }
+    /// One that the caller asks for by name.
+    pub fn asked(store: &Store<'_>, commit: &Pin) -> Result<Self, Error> {
+        Self::decode(store.find(commit)?.ok_or(Error::Missing)?)
+    }
+    pub fn decode(bytes: &[u8]) -> Result<Self, Error> {
+        let mut r = Reader::object(bytes, Kind::Commit)?;
         let len = r.size()?;
         if len > MAX_PARENTS {
             return Err(Error::Limit);

@@ -7,12 +7,18 @@ use crate::{
     },
     Error, Pin,
 };
-use std::cmp::Ordering;
+use std::{cmp::Ordering, ops::Range};
 
 /// Entries per chunk, bounded so that adversarial keys stay cheap.
-pub(super) const MAX_ENTRIES: usize = 128;
-/// Third detail byte. Any other column layout is refused.
-const ENCODING: u8 = 1;
+pub(crate) const MAX_ENTRIES: usize = 128;
+/// Third detail byte. Any other column layout is refused. The header has a
+/// width for every word that a key can have, so longer keys are another layout.
+const fn encoding<const W: usize>() -> u8 {
+    match W {
+        WORDS => 1,
+        _ => 2,
+    }
+}
 
 /// Unsigned numbers stored as fixed-width distances from a base. The width is
 /// the fewest whole bytes that hold every distance, so it follows from the
@@ -50,9 +56,9 @@ impl Column {
 }
 /// Borrowed chunk. Bounds are checked on access. Full order is an audit check.
 #[derive(Clone, Copy)]
-pub(super) struct Chunk<'a> {
+pub(crate) struct Chunk<'a, const W: usize = WORDS> {
     bytes: &'a [u8],
-    keys: [Column; WORDS],
+    keys: [Column; W],
     words: u8,
     /// End of each value. Zero width means every value has the same length.
     ends: Column,
@@ -60,18 +66,18 @@ pub(super) struct Chunk<'a> {
     pub level: u8,
     pub len: usize,
     /// Every key here must follow this one, which ends the chunk before.
-    after: Option<Key>,
+    after: Option<Key<W>>,
 }
-impl<'a> Chunk<'a> {
-    pub fn open(bytes: &'a [u8], shape: Shape) -> Result<Self, Error> {
+impl<'a, const W: usize> Chunk<'a, W> {
+    pub fn open(bytes: &'a [u8], shape: Shape<W>) -> Result<Self, Error> {
         let ([tag, level, encoding], mut r) = Reader::detailed(bytes, Kind::Chunk)?;
-        if encoding != ENCODING {
+        if encoding != self::encoding::<W>() {
             return Err(Error::Unsupported);
         }
         let len = r.u32()? as usize;
         let mut c = Self {
             bytes,
-            keys: Default::default(),
+            keys: [Column::default(); W],
             words: shape.width as u8,
             ends: Column::default(),
             values: 0,
@@ -116,8 +122,8 @@ impl<'a> Chunk<'a> {
     /// the key its parent gives, so a key that led here is not after its end.
     pub fn child(
         store: &'a impl Objects,
-        link: &Link,
-        shape: Shape,
+        link: &Link<W>,
+        shape: Shape<W>,
         level: u8,
     ) -> Result<Self, Error> {
         let c = Self::open(store.get(&link.pin)?, shape)?;
@@ -128,7 +134,7 @@ impl<'a> Chunk<'a> {
     /// Open a child on the way through a map. Its keys must lie between the
     /// chunk before it and the end its parent gives. A walk in key order can
     /// then never meet a chunk twice, however a map was forged.
-    pub fn below(&self, store: &'a impl Objects, shape: Shape, i: usize) -> Result<Self, Error> {
+    pub fn below(&self, store: &'a impl Objects, shape: Shape<W>, i: usize) -> Result<Self, Error> {
         let level = self.level.checked_sub(1).ok_or(Error::Invalid)?;
         let link = self.link(i)?;
         let after = match i.checked_sub(1) {
@@ -141,19 +147,24 @@ impl<'a> Chunk<'a> {
             .then_some(Self { after, ..child })
             .ok_or(Error::Invalid)
     }
-    pub fn key(&self, i: usize) -> Result<Key, Error> {
-        let mut key = [0; WORDS];
+    pub fn key(&self, i: usize) -> Result<Key<W>, Error> {
+        let mut key = [0; W];
         for (word, column) in key.iter_mut().zip(&self.keys[..self.words.into()]) {
             *word = column.get(self.bytes, i)?;
         }
         Ok(key)
     }
     pub fn value(&self, i: usize) -> Result<&'a [u8], Error> {
-        let values = &self.bytes[self.values as usize..];
+        Ok(&self.bytes[self.span(i)?])
+    }
+    /// Where a value lies in the bytes of this chunk.
+    pub fn span(&self, i: usize) -> Result<Range<usize>, Error> {
+        let first = self.values as usize;
+        let size = self.bytes.len() - first;
         let (start, end) = match (self.ends.width, i) {
             (0, _) => {
-                let size = values.len() / self.len.max(1);
-                (i * size, (i + 1) * size)
+                let each = size / self.len.max(1);
+                (i * each, (i + 1) * each)
             }
             (_, 0) => (0, self.ends.get(self.bytes, 0)? as usize),
             _ => (
@@ -161,10 +172,12 @@ impl<'a> Chunk<'a> {
                 self.ends.get(self.bytes, i)? as usize,
             ),
         };
-        values.get(start..end).ok_or(Error::Invalid)
+        (start <= end && end <= size)
+            .then_some(first + start..first + end)
+            .ok_or(Error::Invalid)
     }
     /// Order of a stored key against another, reading no more words than needed.
-    fn compare(&self, i: usize, key: &Key) -> Result<Ordering, Error> {
+    fn compare(&self, i: usize, key: &Key<W>) -> Result<Ordering, Error> {
         for (column, word) in self.keys[..self.words.into()].iter().zip(key) {
             let order = column.get(self.bytes, i)?.cmp(word);
             if order.is_ne() {
@@ -174,7 +187,7 @@ impl<'a> Chunk<'a> {
         Ok(Ordering::Equal)
     }
     /// First entry whose key is at least the requested one.
-    pub fn lower(&self, key: &Key) -> Result<usize, Error> {
+    pub fn lower(&self, key: &Key<W>) -> Result<usize, Error> {
         let (mut lo, mut hi) = (0, self.len);
         while lo < hi {
             let mid = lo + (hi - lo) / 2;
@@ -186,7 +199,7 @@ impl<'a> Chunk<'a> {
         }
         Ok(lo)
     }
-    pub fn link(&self, i: usize) -> Result<Link, Error> {
+    pub fn link(&self, i: usize) -> Result<Link<W>, Error> {
         Link::decode(self.key(i)?, self.value(i)?)
     }
     /// Leaf entries below this chunk.
@@ -201,19 +214,19 @@ impl<'a> Chunk<'a> {
 }
 /// A parent's reference to a child, keyed by the child's last key.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(super) struct Link {
-    pub last: Key,
+pub(crate) struct Link<const W: usize = WORDS> {
+    pub last: Key<W>,
     pub pin: Pin,
     pub count: u64,
 }
-impl Link {
+impl<const W: usize> Link<W> {
     pub fn encode(&self) -> [u8; PIN + WORD] {
         let mut b = [0; PIN + WORD];
         b[..PIN].copy_from_slice(&self.pin);
         b[PIN..].copy_from_slice(&self.count.to_le_bytes());
         b
     }
-    pub fn decode(last: Key, value: &[u8]) -> Result<Self, Error> {
+    pub fn decode(last: Key<W>, value: &[u8]) -> Result<Self, Error> {
         let mut r = Reader::new(value);
         let (pin, count) = (r.pin()?, r.u64()?);
         r.finish()?;
@@ -222,19 +235,19 @@ impl Link {
 }
 /// Owned entries of a chunk under construction.
 #[derive(Default)]
-pub(super) struct Entries {
-    keys: Vec<Key>,
+pub(crate) struct Entries<const W: usize = WORDS> {
+    keys: Vec<Key<W>>,
     ends: Vec<u32>,
     values: Vec<u8>,
 }
-impl Entries {
+impl<const W: usize> Entries<W> {
     pub fn len(&self) -> usize {
         self.keys.len()
     }
-    pub fn last(&self) -> Option<Key> {
+    pub fn last(&self) -> Option<Key<W>> {
         self.keys.last().copied()
     }
-    pub fn push(&mut self, key: Key, value: &[u8]) -> Result<(), Error> {
+    pub fn push(&mut self, key: Key<W>, value: &[u8]) -> Result<(), Error> {
         self.values.extend(value);
         let end = u32::try_from(self.values.len()).map_err(|_| Error::Limit)?;
         self.keys.push(key);
@@ -250,9 +263,9 @@ impl Entries {
         let size = self.ends.first().copied().unwrap_or(0);
         self.ends.windows(2).all(|w| w[1] - w[0] == size)
     }
-    pub fn encode(&self, shape: Shape, level: u8) -> Vec<u8> {
-        let mut bases = [0; WORDS];
-        let mut widths = [0; WORDS];
+    pub fn encode(&self, shape: Shape<W>, level: u8) -> Vec<u8> {
+        let mut bases = [0; W];
+        let mut widths = [0; W];
         for i in 0..shape.width {
             let column = || self.keys.iter().map(|k| k[i]);
             bases[i] = column().min().unwrap_or(0);
@@ -262,7 +275,7 @@ impl Entries {
             true => 0,
             false => Column::width_of(self.values.len() as u64),
         };
-        let mut w = Writer::detailed(Kind::Chunk, [shape.tag, level, ENCODING]);
+        let mut w = Writer::detailed(Kind::Chunk, [shape.tag, level, encoding::<W>()]);
         w.u32(self.keys.len() as u32);
         widths.iter().chain([&end]).for_each(|n| w.byte(*n as u8));
         bases[..shape.width].iter().for_each(|base| w.u64(*base));

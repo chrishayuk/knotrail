@@ -13,6 +13,28 @@ use std::{
     },
 };
 
+/// How single operations are carried out, where that can differ between them: a
+/// kernel, a memory layout, a precision or a batch size. See [`Operations::methods`].
+///
+/// Two methods that agree on paper can differ in the last bits. A result is only
+/// ever used again under the method that made it, so after a change here only the
+/// operations concerned run again, and what follows from them. A new
+/// [`version`](Operations::version) makes all of them run.
+pub trait Methods {
+    /// Names all of them together. **It has to change whenever [`Methods::of`] gives
+    /// another answer for any occurrence,** also for one that is no longer there.
+    ///
+    /// Knotrail trusts it as it does the version. It is what a saved session is
+    /// compared by, because opening one does not ask about every occurrence. If it
+    /// stays the same by mistake, old results go on under the new methods.
+    fn name(&self) -> Pin;
+    /// Names the one of this occurrence, or None if it needs no name.
+    fn of(&self, node: &Occurrence<'_>) -> Option<Pin>;
+}
+/// The name of all methods of these operations.
+pub(super) fn named<O: Operations>(ops: &O) -> Option<Pin> {
+    ops.methods().map(|methods| methods.name())
+}
 /// Domain operations. Knotrail never interprets a value or a label.
 ///
 /// Every method must be a deterministic function of its arguments. Anything
@@ -25,17 +47,35 @@ pub trait Operations: Sync {
     type Error: Send;
 
     /// Names the implementation and every outside resource it reads.
+    ///
+    /// **It covers every answer that is given here, except what
+    /// [`Operations::methods`] and [`Operations::numerics`] name.** That is `run`,
+    /// `delay`, `dependence`, `is_candidate`, `select`, `waits`, `accepts_pending`,
+    /// `topics`, `watches`, `identity`, `cost` and `size`, and for an evolution
+    /// [`is_editor`](super::Evolve::is_editor) and [`edits`](super::Evolve::edits). If
+    /// one of them changes under the same version, the engine cannot notice it:
+    /// saved results that were made with the old answer are used as they are.
+    ///
+    /// A [`super::DeclaredIndex`] keeps what they said
+    /// under this version, and a session that opens with one asks again only
+    /// when an operation runs.
     fn version(&self) -> Pin;
-    /// Names how this one operation is carried out, if that can differ between
-    /// operations: a kernel, a memory layout, a precision or a batch size.
+    /// Names the numerical rules that every result is made under, such as the
+    /// rounding, the order of a sum or what becomes of very small numbers.
     ///
-    /// Two methods that agree on paper can differ in the last bits. A result is
-    /// only ever used again under the method that made it, so after a change
-    /// here only the operations concerned run again, and what follows from
-    /// them. A new [`version`](Operations::version) makes all of them run.
+    /// They are part of every cause, so a result is never used again under
+    /// other rules. None means that nothing is declared. Then
+    /// [`version`](Operations::version) has to cover them.
     ///
-    /// Like the version it must not change while a session is open.
-    fn method(&self, _node: &Occurrence<'_>) -> Option<Pin> {
+    /// Like the version they must not change while a session is open.
+    fn numerics(&self) -> Option<Pin> {
+        None
+    }
+    /// How single operations are carried out, if that can differ between them.
+    /// See [`Methods`].
+    ///
+    /// Like the version they must not change while a session is open.
+    fn methods(&self) -> Option<&dyn Methods> {
         None
     }
     /// Compute one result. Everything in [`Operations::waits`] has arrived.
@@ -65,7 +105,7 @@ pub trait Operations: Sync {
     /// The engine asks again whenever anything the operation could read has
     /// changed, whatever is named here. The answer only explains the wait, so
     /// a wrong one cannot lose a wake-up. Keep this cheap. It does not count
-    /// as a run and is never archived.
+    /// as a run and is never saved.
     fn waits(&self, _call: &Call<'_, Self::Value>) -> Result<Vec<Wait>, Self::Error> {
         Ok(vec![])
     }
@@ -133,6 +173,14 @@ impl Topic {
     pub fn new(kind: &str, key: &[u8]) -> Self {
         let length = (kind.len() as u64).to_le_bytes();
         Self(pin(&[&length[..], kind.as_bytes(), key].concat()))
+    }
+    pub(super) fn from_bytes(bytes: Pin) -> Self {
+        Self(bytes)
+    }
+    /// One that was written as its bytes.
+    #[cfg(feature = "sqlite")]
+    pub(super) fn saved(bytes: Pin) -> Self {
+        Self(bytes)
     }
     pub(super) fn as_bytes(&self) -> &[u8] {
         &self.0

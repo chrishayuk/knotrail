@@ -28,7 +28,10 @@ impl Home {
         let out = self.output(args);
         let reason = String::from_utf8_lossy(&out.stderr);
         assert!(out.status.success(), "{args}: {reason}");
-        serde_json::from_slice(&out.stdout).unwrap()
+        let mut said: Value = serde_json::from_slice(&out.stdout).unwrap();
+        let format = said.as_object_mut().unwrap().remove("format");
+        assert_eq!(format, Some(json!(knotrail_cli::FORMAT)));
+        said
     }
     fn refuses(&self, args: &str, reason: &str) {
         let out = self.output(args);
@@ -127,13 +130,13 @@ fn a_correction_removes_what_was_learned() {
     let undone = home.ok("correct shop 1 delivery original");
     assert_eq!(home.ok("status shop 3")["operations"], again["operations"]);
     assert_eq!(undone["tick"], 4);
-    assert_eq!(home.ok("status shop 0")["root"], short["root"]);
+    assert_eq!(home.ok("status shop 0")["commit"], short["commit"]);
 }
 #[test]
 fn refusals_change_nothing() {
     let home = Home::new("refusals");
     home.ok("demo shop");
-    home.refuses("demo shop", "AlreadyExists");
+    home.refuses("demo shop", "shop cannot be made");
     let before = home.ok("observe shop price=2");
     for (args, reason) in [
         ("observe shop price=x", "expected a number"),
@@ -222,15 +225,15 @@ fn swapping_operands_runs_the_audit_and_keeps_the_bill() {
         (json!(7.0), json!(70.0))
     );
     assert_ne!(value(&after, "audit"), value(&before, "audit"));
-    assert_ne!(after["root"], before["root"]);
+    assert_ne!(after["commit"], before["commit"]);
     assert_eq!(ids(&after, "ran"), ["3", "5"]);
     assert_eq!(ids(&after, "kept_with_new_provenance"), ["4"]);
     assert_eq!(after["spent"]["invalidated"], 3);
 
     let back = home.ok(&format!("revise sales {first}"));
     assert_eq!(
-        (&back["operations"], &back["root"]),
-        (&before["operations"], &before["root"])
+        (&back["operations"], &back["commit"]),
+        (&before["operations"], &before["commit"])
     );
     assert_eq!(ids(&back, "ran"), [""; 0]);
 
@@ -303,6 +306,8 @@ fn a_plan_can_replace_a_graph_that_changed_itself() {
     assert_eq!(status["operations"], learned["operations"]);
     let checked = home.ok("check shop");
     assert_eq!(checked["mismatches"], json!([]));
+    assert_eq!(checked["not_compared"], json!(0));
+    assert!(checked["compared"].as_u64() > Some(0));
     assert!(checked["spent"]["physical"]["operations"].as_u64() > Some(0));
     assert_eq!(home.ok("status shop"), status);
 }

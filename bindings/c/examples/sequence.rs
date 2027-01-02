@@ -28,6 +28,9 @@ const OPTIONS: Options = Options {
 };
 /// Steps before the restart.
 const FIRST: usize = 8;
+/// The most bytes of results that are kept.
+const ROOM: u64 = 1 << 30;
+const NOWHERE: &str = "a cold run keeps nothing";
 const NODES: std::ops::RangeInclusive<Id> = 1..=9;
 const STOPS: f64 = 1e6;
 
@@ -48,14 +51,23 @@ fn weighted(call: &Call<'_, f64>) -> f64 {
     let inputs = inputs.filter_map(|i| i.value().map(|value| value * i.edge.weight));
     inputs.fold(0.0, |sum, value| sum + value)
 }
+const METHOD: &[u8] = b"left to right, binary64";
+impl Methods for Supply {
+    fn name(&self) -> Pin {
+        pin(METHOD)
+    }
+    fn of(&self, node: &Occurrence<'_>) -> Option<Pin> {
+        (node.record.label == "Sum").then(|| pin(METHOD))
+    }
+}
 impl Operations for Supply {
     type Value = f64;
     type Error = &'static str;
     fn version(&self) -> Pin {
         pin(b"water supply 1")
     }
-    fn method(&self, node: &Occurrence<'_>) -> Option<Pin> {
-        (node.record.label == "Sum").then(|| pin(b"left to right, binary64"))
+    fn methods(&self) -> Option<&dyn Methods> {
+        Some(self)
     }
     fn identity(&self, value: &f64) -> Pin {
         pin(&value.to_le_bytes())
@@ -112,6 +124,11 @@ impl Operations for Supply {
 struct Bits;
 impl Codec for Bits {
     type Value = f64;
+    /// The name that the C library gives its own codec, which writes the same
+    /// bytes. Under another one neither would find the results of the other.
+    fn version(&self) -> Pin {
+        pin(b"the bytes themselves")
+    }
     fn encode(&self, value: &f64) -> Vec<u8> {
         value.to_le_bytes().to_vec()
     }
@@ -320,6 +337,7 @@ fn show(session: &Session<Supply>) {
                     })
                     .collect::<Vec<_>>()
                     .join(" "),
+                Some(Status::Lost) => "lost".into(),
                 None => "unknown".into(),
             };
             let cause = session.cause(tick, node).unwrap_or_default();
@@ -335,7 +353,6 @@ fn show(session: &Session<Supply>) {
 fn main() -> Outcome<()> {
     let arguments: Vec<String> = env::args().skip(1).collect();
     let directory = Path::new(&arguments[1]);
-    let saved = directory.join("saved");
     let mut steps = steps()?.into_iter().enumerate();
     let mode = arguments[0].as_str();
     match mode {
@@ -345,14 +362,18 @@ fn main() -> Outcome<()> {
             for (number, step) in steps.take(FIRST) {
                 program.take(&mut session, number, step)?;
             }
-            Archive::open(&saved, Bits, 1 << 30)?.save("supply", &session)?;
+            let repository = program.repository.as_mut().ok_or(NOWHERE)?;
+            let sessions = Sessions::of(repository, Bits, ROOM)?;
+            sessions.save(repository, "supply", &mut session)?;
         }
         "resume" => {
             let mut program = Program::new(directory, mode)?;
-            let archive = Arc::new(Archive::open(&saved, Bits, 1 << 30)?);
             let operations = Supply::default();
             let options = options(&operations);
-            let session = archive.resume("supply", operations, &program.store, options)?;
+            let repository = program.repository.as_mut().ok_or(NOWHERE)?;
+            let sessions = Arc::new(Sessions::of(repository, Bits, ROOM)?);
+            let session =
+                sessions.open(repository, "supply", operations, &program.store, options)?;
             let mut session = session.ok_or("nothing was saved")?;
             let graph = Graph::open(&program.store, session.revision())?;
             events(&session.settle(&graph)?);

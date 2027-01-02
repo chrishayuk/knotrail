@@ -53,8 +53,11 @@ for name in ["README.md", "cli/README.md", guide]:
 program, traversal = blocks(guide, "rust")
 if program not in (root / "examples/bill.rs").read_text():
     raise ValueError(f"the first program in {guide} is not examples/bill.rs")
-subprocess.run(["cargo", "build", "--locked", "-p", "knotrail-cli"], cwd=root, check=True)
 target = root / os.environ.get("CARGO_TARGET_DIR", "target")
+subprocess.run(["cargo", "build", "--locked", "-p", "knotrail-cli"], cwd=root, check=True)
+# The converter is not in the workspace, and is built into the same directory.
+subprocess.run(["cargo", "build", "--locked", "--manifest-path", "convert/Cargo.toml", "--target-dir", target],
+               cwd=root, check=True)
 with tempfile.TemporaryDirectory() as tmp:
     work = Path(tmp)
     env = dict(os.environ, TMPDIR=tmp, PATH=str(target / "debug") + os.pathsep + os.environ["PATH"])
@@ -66,7 +69,12 @@ with tempfile.TemporaryDirectory() as tmp:
     rows = run_shell(blocks(guide, "sh")[1])
     assert [(r["result"], r["visits"]) for r in rows if "result" in r] == [
         (["4", "4", "5"], 4), (["1", "1", "3"], 4), (["6", "7", "6", "7", "7", "8"], 10)]
-    assert (work / "grid.ktr").read_bytes() == (root / "workbench/Fixtures/grid.ktr").read_bytes()
+    # The demo is the graph that earlier versions wrote to a file of its own.
+    fixture = root / "workbench/Fixtures/grid.ktr"
+    subprocess.run([target / "debug/knotrail-convert", fixture, "fixture.db"], cwd=work, check=True,
+                   stdout=subprocess.DEVNULL)
+    demo, old = run_shell("for file in grid.db fixture.db; do knotrail inspect $file main; done")
+    assert demo["state"] == old["state"]
     assert (work / "grid.html").stat().st_size > 0
     (work / "target").symlink_to(target, target_is_directory=True)
     history = run_shell(blocks("docs/cli.md", "sh")[0])
@@ -74,8 +82,9 @@ with tempfile.TemporaryDirectory() as tmp:
     named = [{o["name"]: o.get("value") for o in r["operations"]} for r in live]
     assert [r["payment"] for r in named] == [None, None, None, 30, None, 30, 30, 30, 30]
     assert [r["stock"] for r in named] == [None, 10, 10, 10, 10, 10, 3, 7, 12]
-    assert [r["revisions"] for r in history if "revisions" in r] == [2]
-    assert [r["result"] for r in history if "result" in r] == [["4", "4", "5"], ["4", "5", "5"]]
+    assert [r["revisions"] for r in history if "revisions" in r] == [3]
+    assert [r["result"] for r in history if "result" in r] == [
+        ["4", "4", "5"], ["4", "5", "5"], ["4", "4", "5"]]
     (work / "src").mkdir()
     (work / "Cargo.toml").write_text(
         '[package]\nname="guide"\nversion="0.0.0"\nedition="2021"\n[dependencies]\n'

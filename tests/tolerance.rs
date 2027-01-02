@@ -106,6 +106,7 @@ fn exact(ticks: &[f64], needed: u64) -> Panel<Sheet, impl Fn() -> Sheet> {
             ..Options::DEFAULT
         },
         observations: ticks.iter().map(|n| vec![(1, *n)]).collect(),
+        from: 0,
         scope: Scope::Graph,
         watched: BTreeSet::new(),
         needed,
@@ -325,7 +326,7 @@ fn sealed(content: &[u8]) -> Vec<u8> {
     [content, &pin(content)].concat()
 }
 #[test]
-fn a_receipt_within_terms_has_a_format_of_its_own() {
+fn a_receipt_within_terms_never_passes_for_an_exact_one() {
     let (_, root) = stored();
     let done = tried(root, &[2], &[node(2, cell::ABOUT)], &close(TICKS)).unwrap();
     let with = |verdict| Receipt {
@@ -334,11 +335,11 @@ fn a_receipt_within_terms_has_a_format_of_its_own() {
     };
     let magic = |format| format!("knotrail.substitution.receipt.{format}");
     let starts = |bytes: &[u8], format| bytes[8..].starts_with(magic(format).as_bytes());
-    assert!(starts(&with(Verdict::Accepted).encode().unwrap(), 2));
+    assert!(starts(&with(Verdict::Accepted).encode().unwrap(), 4));
     for furthest in [None, Some(0.), Some(FURTHEST), Some(f64::INFINITY)] {
         let receipt = with(within(furthest));
         let bytes = receipt.encode().unwrap();
-        assert!(starts(&bytes, 3));
+        assert!(starts(&bytes, 4));
         assert_eq!(Receipt::decode(&bytes), Ok(receipt));
         assert!((0..bytes.len()).all(|len| Receipt::decode(&bytes[..len]).is_err()));
         let mut damaged = bytes.clone();
@@ -350,14 +351,20 @@ fn a_receipt_within_terms_has_a_format_of_its_own() {
     }
     let not_a_number = with(within(Some(f64::NAN)));
     assert_eq!(not_a_number.encode(), Err(Error::Invalid));
-    // Whole, but in the other format.
+    // Up to v0.8 it had a format of its own. Whole, but in the other one:
     for (verdict, own, other) in [
         (within(None), 3, 2),
         (Verdict::Accepted, 2, 3),
         (Verdict::Rejected, 2, 3),
         (Verdict::Insufficient("too little".into()), 2, 3),
     ] {
-        let bytes = with(verdict).encode().unwrap();
+        let receipt = Receipt {
+            causes: 1,
+            span: None,
+            ..with(verdict)
+        };
+        let bytes = receipt.encode().unwrap();
+        assert_eq!(Receipt::decode(&bytes), Ok(receipt));
         let mut content = bytes[..bytes.len() - pin(&[]).len()].to_vec();
         assert_eq!(sealed(&content), bytes);
         assert!(starts(&content, own));

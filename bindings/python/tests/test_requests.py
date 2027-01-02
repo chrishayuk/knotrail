@@ -205,6 +205,9 @@ class Requests(unittest.TestCase):
                 for name in re.findall(r"`(\w+)`", row.split("|")[1])}
         self.assertGreater(len(there), 20)
         self.assertEqual((set(kt.errors.KINDS), told), (there, there))
+        for kind in kt.errors.KINDS.values():
+            self.assertIn(kind.__name__, kt.__all__)
+            self.assertIs(getattr(kt, kind.__name__), kind)
 
 
 class Threads(unittest.TestCase):

@@ -188,3 +188,115 @@ fn a_correction_reaches_editors_that_only_later_graphs_have() {
     assert_eq!(e.session().value(3, LEARNED), None);
     assert_eq!(e.session().value(4, LEARNED), Some(&0.0));
 }
+/// The same where an editor of the corrected tick proposes something first, which
+/// changes no graph.
+#[test]
+fn a_correction_reaches_later_editors_past_one_that_changes_nothing() {
+    let mut store = Store::new();
+    let mut edits = base(0.0);
+    edits.push(Edit::SetRow(READER, vec![wire(8, 1, 0.5, 0)]));
+    let first = build(&mut store, &[], &edits);
+    let g = Graph::open(&store, first).unwrap();
+    let mut e = Evolution::new(Editor, &g, LIMITS).unwrap();
+    for value in [0.0, 5.0, 0.0, 0.0, 0.0, 0.0] {
+        e.observe(&mut store, [(1, value)]).unwrap();
+    }
+    for released in [0, 6] {
+        e.release(&store, released).unwrap();
+        // Occurrence 1 has no edit for this. Occurrence 8 is an editor from tick 2 on
+        // and sees half of it at tick 3.
+        e.intervene(&mut store, 0, 1, Some(18.0)).unwrap();
+        assert_eq!(e.session().value(3, 8), Some(&9.0));
+        assert_eq!(e.session().value(3, LEARNED), None);
+        assert_eq!(e.session().value(4, LEARNED), Some(&0.0));
+        e.intervene(&mut store, 0, 1, None).unwrap();
+        assert_eq!(e.session().value(4, LEARNED), None);
+    }
+}
+/// An editor that a correction reaches is asked again, however many ticks lie between.
+#[test]
+fn a_correction_reaches_an_editor_many_ticks_later() {
+    const DELAY: u64 = 10;
+    let mut store = Store::new();
+    let mut e = late(&mut store, DELAY);
+    for _ in 0..DELAY + 4 {
+        e.observe(&mut store, []).unwrap();
+    }
+    assert_eq!(e.session().value(DELAY + 1, LEARNED), None);
+    e.intervene(&mut store, 0, READER, Some(9.0)).unwrap();
+    assert_eq!(e.session().value(DELAY, 8), Some(&9.0));
+    assert_eq!(e.session().value(DELAY, LEARNED), None);
+    assert_eq!(e.session().value(DELAY + 1, LEARNED), Some(&0.0));
+}
+/// What an editor proposes once a correction has reached it is work of that correction,
+/// also between ticks that teach the same as before.
+#[test]
+fn an_edit_that_a_correction_causes_later_is_its_own_work() {
+    const DELAY: u64 = 10;
+    let mut store = Store::new();
+    let mut e = late(&mut store, DELAY);
+    for _ in 0..DELAY + 4 {
+        e.observe(&mut store, []).unwrap();
+    }
+    let edits = |e: &Evolution<Editor>| e.session().spent().logical.edits;
+    // Nobody proposes anything for this one.
+    e.intervene(&mut store, 0, READER, Some(7.0)).unwrap();
+    assert_eq!(edits(&e), 0);
+    e.change_options(|options| options.budget.logical.edits = 0);
+    let refused = e.intervene(&mut store, 0, READER, Some(9.0));
+    let is_edits = |refused: &Refusal<_>| {
+        matches!(refused, Refusal::Budget(Measure::Logical, Resource::Edits))
+    };
+    assert!(refused.is_err_and(|why| is_edits(&why)));
+    e.change_options(|options| options.budget.logical.edits = 1);
+    e.intervene(&mut store, 0, READER, Some(9.0)).unwrap();
+    assert_eq!(edits(&e), 1);
+}
+/// The base graph, in which occurrence 8 is an editor that reads so many ticks back.
+fn late(store: &mut Store<'_>, delay: u64) -> Evolution<Editor> {
+    let mut edits = base(0.0);
+    edits.extend([
+        Edit::PutNode(8, body(LATE, 0.0)),
+        Edit::SetRow(8, vec![wire(7, READER, 1.0, delay)]),
+    ]);
+    let first = build(store, &[], &edits);
+    let graph = Graph::open(store, first).unwrap();
+    Evolution::new(Editor, &graph, LIMITS).unwrap()
+}
+/// More commits than a session knows the differences of. Each tick reads another row than
+/// the one before, and a correction asks for the rows of old ones.
+#[test]
+fn corrections_are_right_past_the_commits_that_are_known() {
+    const TICKS: u64 = 100;
+    // Occurrence 8 reads five ticks back after a 3, and two after a 4.
+    let script = |tick: u64| (1, [3.0, 3.0, 4.0, 3.0, 4.0, 4.0, 4.0][tick as usize % 7]);
+    let mut store = Store::new();
+    let first = build(&mut store, &[], &base(0.0));
+    let start = |store: &Store<'_>| {
+        let graph = Graph::open(store, first).unwrap();
+        Evolution::new(Editor, &graph, LIMITS).unwrap()
+    };
+    let mut e = start(&store);
+    for tick in 0..TICKS {
+        e.observe(&mut store, [script(tick)]).unwrap();
+    }
+    let given = |tick| 100.0 + tick as f64;
+    for tick in 0..TICKS {
+        e.intervene(&mut store, tick, READER, Some(given(tick)))
+            .unwrap();
+    }
+    let mut cold = start(&store);
+    for tick in 0..TICKS {
+        cold.observe(&mut store, [script(tick)]).unwrap();
+        cold.intervene(&mut store, tick, READER, Some(given(tick)))
+            .unwrap();
+    }
+    for tick in 0..TICKS {
+        let [is, right] = [&e, &cold].map(Evolution::session);
+        assert_eq!(is.revision_at(tick), right.revision_at(tick), "{tick}");
+        for node in [5, 7, 8] {
+            let at = format!("{node} at {tick}");
+            assert_eq!(is.value(tick, node), right.value(tick, node), "{at}");
+        }
+    }
+}

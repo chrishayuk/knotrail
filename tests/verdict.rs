@@ -1,7 +1,7 @@
 #![cfg(all(feature = "compute", feature = "sqlite"))]
 //! Accepted, rejected, or not enough to tell.
 use knotrail::{
-    compute::{Call, Operations, Options, Refusal as Stopped, Wait},
+    compute::{Call, Operations, Options, Refusal as Stopped, Wait, CAUSE_VERSION},
     ordered2::*,
     pin,
     substitution::*,
@@ -104,6 +104,7 @@ fn panel(ticks: &[Tick], needed: u64) -> Panel<Sheet, impl Fn() -> Sheet> {
             ..Options::DEFAULT
         },
         observations: ticks.iter().map(|tick| observe(tick).collect()).collect(),
+        from: 0,
         scope: Scope::Graph,
         watched: BTreeSet::new(),
         needed,
@@ -383,8 +384,11 @@ impl Contract for Earlier<'_> {
         }
         pin(&bytes)
     }
-    fn observe(&self, graph: &Graph<'_>, part: &Part) -> Result<Behaviour, Stopped<()>> {
-        panel(self.0, 0).observe(graph, part)
+    fn span(&self) -> Span {
+        panel(self.0, 0).span()
+    }
+    fn observe(&self, version: &mut Version<'_>) -> Result<Behaviour, Stopped<()>> {
+        panel(self.0, 0).observe(version)
     }
     fn judge(&self, original: &Behaviour, candidate: &Behaviour) -> Verdict {
         match original == candidate {
@@ -431,6 +435,17 @@ fn receipts_of_the_first_format_keep_their_exact_meaning() {
         // The same bytes of evidence, under the same contract.
         let again = requalify(&mut store, receipt, &Earlier(ticks)).unwrap();
         assert_eq!(again.is_reproduced, Some(true));
+        // Other evidence can come from other causes, unless these are the same.
+        for (causes, expected) in [(receipt.causes, None), (CAUSE_VERSION, Some(false))] {
+            let other = Receipt {
+                causes,
+                before: vec![],
+                ..receipt.clone()
+            };
+            let again = requalify(&mut store, &other, &Earlier(ticks)).unwrap();
+            assert_eq!(again.is_reproduced, expected);
+            assert_eq!(again.trial.receipt.causes, CAUSE_VERSION);
+        }
         // The panel of today is another contract.
         let today = requalify(&mut store, receipt, &panel(ticks, 1)).unwrap();
         assert_eq!(today.is_reproduced, None);
@@ -535,6 +550,27 @@ fn receipts_of_the_second_format_are_read_and_written_the_same() {
         assert_eq!(*today.trial.verdict(), verdict);
         let kept = &today.trial.receipt;
         assert!(kept.before.len() < receipt.before.len());
+    }
+}
+/// These were written before the results of a graph were kept between calls.
+#[test]
+fn receipts_that_were_written_before_are_reproduced() {
+    let (_, root) = stored();
+    let mut store = Store::new();
+    let first = commit(&store, &[], &sheet()).unwrap();
+    assert_eq!(first.admit(&mut store).unwrap(), root);
+    for (bytes, needed) in [
+        (&include_bytes!("data/receipt-4-accepted.bin")[..], 2),
+        (include_bytes!("data/receipt-4-rejected.bin"), 2),
+        (include_bytes!("data/receipt-4-insufficient.bin"), 3),
+    ] {
+        let receipt = Receipt::decode(bytes).unwrap();
+        assert_eq!(receipt.causes, CAUSE_VERSION);
+        assert_eq!(receipt.encode().unwrap(), bytes);
+        let contract = panel(FULL, needed);
+        let again = requalify(&mut store, &receipt, &contract).unwrap();
+        assert_eq!(again.is_reproduced, Some(true));
+        assert_eq!(again.trial.receipt.verdict, receipt.verdict);
     }
 }
 /// The bytes with the digest that belongs to them.

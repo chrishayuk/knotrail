@@ -1,10 +1,12 @@
 # How a cause is built
 
+**This is version 2 of the rules,** used since v0.9.
+
 [Draft specification](specification.md) · [Computation](compute.md) · [Byte specification of ordered2](ordered2-format.md)
 
 The **cause** of a result is a SHA-256 digest of everything that the result depends on. Two results with the same cause are the same result, so the engine runs an operation again only when its cause is new. A saved session finds its results by their cause. This page gives every byte, so that the promise that causes stay the same can be checked.
 
-A small graph that meets every rule here is in [the fixture](../tests/data/causes.json). [One test](../tests/causes.rs) compares it with the engine. A [reader in Python](../scripts/check-causes.py) computes it from this page alone, without the Rust code.
+A small graph that meets every rule here is in [the fixture](../tests/data/causes.json), and [once more](../tests/data/causes-undeclared.json) without numerical rules. [One test](../tests/causes.rs) compares it with the engine. A [reader in Python](../scripts/check-causes.py) computes it from this page alone, without the Rust code.
 
 ## Fields
 
@@ -24,20 +26,24 @@ The digest is taken over a sequence of fields. Each field is one byte for its ta
 | 9 | Watched | The pin of a topic, 32 bytes |
 | 10 | Found | Used twice for each occurrence found, see below |
 | 11 | | Never part of a cause |
-| 12 | Method | The pin that `method` returns, 32 bytes |
+| 12 | Method | The pin that `Methods::of` returns, 32 bytes |
+| 13 | Version | The text `knotrail.cause.2`, 16 bytes |
+| 14 | Numerics | The pin that `numerics` returns, 32 bytes |
 
 An **identity** is the pin that the consumer's `Operations::identity` returns for a value. The engine does not say how it is made.
 
 ## Order
 
-1. Tag 0 with the 32 bytes of `Operations::version`.
-2. Tag 0 with the id of the occurrence, 8 bytes.
-3. Tag 0 with the declaration of the occurrence, in the bytes of [ordered2](ordered2-format.md#declarations): origin, label, and the properties in ascending order of their names.
-4. Tag 12, only if the operation names a method.
-5. If the result is replaced, tag 6. **Then the digest ends here.**
-6. For each use, in the order of its slots, two fields: tag 1 with the stored use, and then one field for [what it reads](#what-a-use-reads).
-7. Tag 5, only if a value was observed for this occurrence at this tick and was not withdrawn.
-8. For each topic that the operation watches, in ascending order of the 32 bytes of its pin: tag 9 with that pin. Then, for each occurrence found there in ascending order of ids: tag 10 with its id, 8 bytes, and tag 10 with its declaration.
+1. Tag 13. Every cause and every provenance begins with it.
+2. Tag 0 with the 32 bytes of `Operations::version`.
+3. Tag 14, only if the consumer declares numerical rules.
+4. Tag 0 with the id of the occurrence, 8 bytes.
+5. Tag 0 with the declaration of the occurrence, in the bytes of [ordered2](ordered2-format.md#declarations): origin, label, and the properties in ascending order of their names.
+6. Tag 12, only if the operation names a method.
+7. If the result is replaced, tag 6. **Then the digest ends here.**
+8. For each use, in the order of its slots, two fields: tag 1 with the stored use, and then one field for [what it reads](#what-a-use-reads).
+9. Tag 5, only if a value was observed for this occurrence at this tick and was not withdrawn.
+10. For each topic that the operation watches, in ascending order of the 32 bytes of its pin: tag 9 with that pin. Then, for each occurrence found there in ascending order of ids: tag 10 with its id, 8 bytes, and tag 10 with its declaration.
 
 The content of tag 1 is what ordered2 stores for a use:
 
@@ -77,4 +83,5 @@ A pending result has a cause and a provenance by the same rules.
 - The slot of a use is not written, but the order of the uses is. Moving a use changes the cause.
 - The delay, the dependence, and whether a use is a candidate are not written. They come from the consumer's code, so `version` has to cover them. The same holds for what an operation waits for.
 - The tick is not written. A result can be the same one as at an earlier tick.
-- **A cause does not say by which version of these rules it was made.** A change to the rules would make every saved result unknown, and nothing would say why. Whether to add a version before v1.0 is an [open point](specification.md#versions-and-format-numbers).
+- **The first field says by which version of these rules a cause was made.** Up to v0.8 there was no such field, and none for numerical rules. So no cause of v0.8 is one of today, and results saved by v0.8 are not found. They are computed again. The fixture of v0.8 is in [its release](https://github.com/chrishayuk/knotrail/blob/v0.8.0/tests/data/causes.json).
+- Numerical rules are written although `version` could cover them. A consumer can then name them apart, and a result is still never used again under other rules, also in a file that several sessions share. Declaring rules for the first time changes every cause once.

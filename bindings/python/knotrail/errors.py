@@ -17,12 +17,29 @@ class Stale(Refused):
     """The content or a branch is not what the caller expected."""
 
 
+class Damaged(Refused):
+    """The content does not have the digest that names it."""
+
+
+class Unread(Refused):
+    """The storage could not be read. This says nothing about what is in it."""
+
+
 class Invalid(Refused):
     """A record, value or use is malformed."""
 
 
 class Missing(Refused):
-    """Something required is not there."""
+    """What was asked for is not there."""
+
+
+class Incomplete(Refused):
+    """The store lacks something that a graph or a session names. This says nothing
+    about whether what was asked for exists."""
+
+
+class Lost(Refused):
+    """A result was let go or lost. It existed, and `Session.settle` brings it back."""
 
 
 class Absent(Missing):
@@ -40,16 +57,23 @@ class LimitExceeded(Refused):
     """A declared bound of the graph is exceeded."""
 
 
-class WrongSyntax(Refused):
-    """The query syntax is not supported."""
-
-
 class Conflict(Refused):
     """Two histories changed the same `places`."""
 
     def __init__(self, details):
         super().__init__(details)
         self.places = [tuple(place) for place in details["places"]]
+
+
+class Misfit(Refused):
+    """The edits do not replace a region of the graph and nothing else. `what` is
+    occurrence, use, input or unchanged, and `id` that of the first two or of the
+    use that reads something new."""
+
+    def __init__(self, details):
+        super().__init__(details)
+        self.what = details["what"]
+        self.id = details["id"]
 
 
 class FileFailed(Refused):
@@ -66,6 +90,24 @@ class FileExists(FileFailed):
 
 class DatabaseFailed(Refused):
     """SQLite failed. Open the repository again before retrying."""
+
+
+class Committed(Refused):
+    """It was written, and something failed after that: the file was moved or replaced
+    meanwhile. Do not write it again. Open the repository where it is now."""
+
+
+class Unpublished(Refused):
+    """The session follows or followed `commit`, which is not in the repository.
+    Nothing was saved, and the session goes on. Publish it and save again."""
+
+    def __init__(self, details):
+        super().__init__(details)
+        self.commit = bytes.fromhex(details["commit"])
+
+
+class OtherContract(Refused):
+    """The session was saved with operations of another version."""
 
 
 class OtherGraph(Refused):
@@ -99,6 +141,16 @@ class TooManyOperations(Refused):
 
 class OutOfBudget(Refused):
     """The change would need more than its budget."""
+
+
+class NoProgress(Refused):
+    """A limit is too small for the next step alone, so the same call without a larger
+    limit would do the same work for nothing. The message says how much the step needs.
+    `tick` is where it stands, or None."""
+
+    def __init__(self, details):
+        super().__init__(details)
+        self.tick = details.get("tick")
 
 
 class Stopped(Refused):
@@ -148,12 +200,14 @@ class Panicked(Refused):
 
 KINDS = {
     "absent": Absent, "budget": OutOfBudget, "busy": Busy, "closed": Closed,
-    "conflict": Conflict, "cycle": Cycle, "database": DatabaseFailed, "file": FileFailed,
-    "file_exists": FileExists, "foreign": Foreign, "format": WrongFormat, "invalid": Invalid,
-    "limit": LimitExceeded, "missing": Missing, "no_file": NoFile, "operation": OperationRefused,
-    "operations": TooManyOperations, "other": Refused, "other_graph": OtherGraph,
+    "committed": Committed, "conflict": Conflict, "contract": OtherContract, "cycle": Cycle,
+    "damaged": Damaged, "database": DatabaseFailed, "file": FileFailed,
+    "file_exists": FileExists, "foreign": Foreign, "format": WrongFormat,
+    "incomplete": Incomplete, "invalid": Invalid, "limit": LimitExceeded, "lost": Lost,
+    "misfit": Misfit, "missing": Missing, "no_file": NoFile, "no_progress": NoProgress,
+    "operation": OperationRefused, "operations": TooManyOperations, "other": Refused, "other_graph": OtherGraph,
     "panicked": Panicked, "request": BadRequest, "stale": Stale, "stopped": Stopped,
-    "stranded": Stranded, "syntax": WrongSyntax, "unsupported": Unsupported}
+    "stranded": Stranded, "unpublished": Unpublished, "unread": Unread, "unsupported": Unsupported}
 
 
 def refused(details):

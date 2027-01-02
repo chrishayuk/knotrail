@@ -1,10 +1,10 @@
 //! Results of every operation at every tick, stored once per cause.
 use super::{runs::Runs, unread::Seen, Place, Wait};
-use crate::{Id, Pin};
+use crate::{ordered2::Prefix, Id, Pin};
 use std::{
     borrow::Borrow,
     collections::{BTreeMap, BTreeSet, HashSet},
-    hash::{Hash, Hasher},
+    hash::{BuildHasherDefault, Hash, Hasher},
     sync::{
         atomic::{AtomicUsize, Ordering::Relaxed},
         Arc,
@@ -86,13 +86,18 @@ pub(super) struct Timeline<V> {
     live: Live<V>,
     /// Every occurrence with a pending result at some tick, and perhaps others.
     waited: BTreeSet<Id>,
+    /// Where runs start, by tick, and perhaps some that are gone. A run that starts
+    /// ends the one before it, so this finds what has ended without looking at
+    /// anything else. Kept only for whoever asks with [`Timeline::follow_starts`].
+    starts: Option<BTreeSet<Place>>,
 }
 impl<V> Default for Timeline<V> {
     fn default() -> Self {
         Self {
             runs: BTreeMap::new(),
-            live: Live(HashSet::new()),
+            live: Live(HashSet::default()),
             waited: BTreeSet::new(),
+            starts: None,
         }
     }
 }
@@ -123,18 +128,22 @@ impl<V> PartialEq for ByCause<V> {
 impl<V> Eq for ByCause<V> {}
 
 /// Every result that some run holds.
-struct Live<V>(HashSet<ByCause<V>>);
+struct Live<V>(HashSet<ByCause<V>, BuildHasherDefault<Prefix>>);
 impl<V> Live<V> {
-    fn hold(&mut self, kept: Option<&Kept<V>>) {
+    fn hold(&mut self, kept: Option<Kept<V>>) {
         let Some(kept) = kept else { return };
-        if let Some(ByCause(shared)) = self.0.get(&kept.cause) {
-            shared.holders.fetch_add(1, Relaxed);
-            return;
+        if !self.hold_again(&kept.cause) {
+            self.0.insert(ByCause(Box::new(Shared {
+                kept,
+                holders: AtomicUsize::new(1),
+            })));
         }
-        self.0.insert(ByCause(Box::new(Shared {
-            kept: kept.clone(),
-            holders: AtomicUsize::new(1),
-        })));
+    }
+    /// Returns false if nothing holds it yet.
+    fn hold_again(&self, cause: &Pin) -> bool {
+        let held = self.0.get(cause);
+        held.map(|ByCause(shared)| shared.holders.fetch_add(1, Relaxed))
+            .is_some()
     }
     /// Returns the result once nothing holds it.
     fn drop(&mut self, cause: Option<Pin>) -> Option<Kept<V>> {
@@ -213,36 +222,47 @@ impl<V> Timeline<V> {
         if before == origin {
             return None;
         }
-        let old = self.at((tick, node)).cloned();
         if new.as_ref().is_some_and(|new| new.kept.waits().is_some()) {
             self.waited.insert(node);
         }
-        let new = new.map(|new| new.kept);
-        let cause = origin.map(|origin| origin.cause);
         let stored = origin.map(Stored::from);
-        // Hold it throughout, so that joining runs cannot drop it.
-        self.live.hold(new.as_ref());
         let runs = self.runs.entry(node).or_default();
         let next = tick + 1;
-        let removed = runs.remove(tick).flatten();
-        if next < ticks && runs.starting(next).is_none() {
+        let removed = runs.remove(tick).flatten().map(|removed| removed.cause);
+        let is_split = next < ticks && runs.starting(next).is_none();
+        if is_split {
             runs.insert(next, before.map(Stored::from));
-            self.live.hold(old.as_ref());
+            self.starts
+                .as_mut()
+                .map(|starts| starts.insert((next, node)));
         }
-        if runs.starting(next) == Some(&stored) {
+        let is_joined = runs.starting(next) == Some(&stored);
+        if is_joined {
             runs.remove(next);
-            self.live.drop(cause);
         }
         let last = tick.checked_sub(1);
-        if last.and_then(|last| latest(runs, last)) != origin {
+        let is_start = last.and_then(|last| latest(runs, last)) != origin;
+        if is_start {
             runs.insert(tick, stored);
-            self.live.hold(new.as_ref());
+            self.starts
+                .as_mut()
+                .map(|starts| starts.insert((tick, node)));
         }
         if runs.is_empty() {
             self.runs.remove(&node);
         }
-        self.live.drop(cause);
-        self.live.drop(removed.map(|removed| removed.cause))
+        // A run that takes the place of another one holds what that one held.
+        // What is held more often comes first, so that nothing is lost between.
+        if is_start && !is_joined {
+            self.live.hold(new.map(|new| new.kept));
+        }
+        if is_split && removed.is_none() {
+            before.map(|before| self.live.hold_again(&before.cause));
+        }
+        if is_joined && !is_start {
+            self.live.drop(origin.map(|origin| origin.cause));
+        }
+        self.live.drop(removed.filter(|_| !is_split))
     }
     /// Drop results that only ticks before the given one use. Returns every
     /// range of ticks that lost its result.
@@ -274,6 +294,56 @@ impl<V> Timeline<V> {
         self.waited = waited;
         lost
     }
+    /// Know from now on where runs start, or no longer. The first time this looks at
+    /// every run.
+    pub fn follow_starts(&mut self, is_wanted: bool) {
+        if is_wanted == self.starts.is_some() {
+            return;
+        }
+        self.starts = is_wanted.then(|| {
+            let runs = self.runs.iter();
+            runs.flat_map(|(id, runs)| runs.starts().map(|start| (start, *id)))
+                .collect()
+        });
+    }
+    /// Whether somebody asked for that.
+    pub fn follows_starts(&self) -> bool {
+        self.starts.is_some()
+    }
+    /// Drop every run that ended at a tick or before it, and say which had a value. One that still goes on stays
+    /// whole, since what it holds is needed anyway. This costs time for what has
+    /// started since the last call, and needs [`Timeline::follow_starts`].
+    pub fn drop_ended(&mut self, before: u64) -> Vec<((Id, u64, u64), bool)> {
+        let mut dropped = vec![];
+        let mut nodes = BTreeSet::new();
+        while let Some(starts) = &mut self.starts {
+            match starts.first() {
+                Some((tick, _)) if *tick <= before => {
+                    nodes.extend(starts.pop_first().map(|(_, id)| id))
+                }
+                _ => break,
+            }
+        }
+        for node in nodes {
+            let Some(runs) = self.runs.get_mut(&node) else {
+                continue;
+            };
+            while let Some((start, end)) = runs.first_ends().filter(|(_, end)| *end <= before) {
+                if let Some(ended) = runs.remove(start).flatten() {
+                    let has_value = self
+                        .live
+                        .get(&ended.cause)
+                        .is_some_and(|k| k.value().is_some());
+                    dropped.push(((node, start, end), has_value));
+                    self.live.drop(Some(ended.cause));
+                }
+            }
+            if self.waited.contains(&node) && !self.has_waited(node) {
+                self.waited.remove(&node);
+            }
+        }
+        dropped
+    }
     fn has_waited(&self, node: Id) -> bool {
         let runs = self.runs.get(&node).into_iter().flat_map(Runs::iter);
         let mut held = runs.flatten().filter_map(|run| self.find(&run.cause));
@@ -290,6 +360,66 @@ impl<V> Timeline<V> {
         let runs = self.runs.iter();
         runs.filter_map(move |(id, runs)| Some((*id, self.find(&latest(runs, tick)?.cause)?)))
     }
+    /// Every occurrence with a run, by ID.
+    #[cfg(feature = "sqlite")]
+    pub fn nodes(&self) -> impl Iterator<Item = Id> + '_ {
+        self.runs.keys().copied()
+    }
+    #[cfg(feature = "sqlite")]
+    pub fn has_runs(&self, node: Id) -> bool {
+        self.runs.contains_key(&node)
+    }
+    /// What holds from which tick up to which, within a range. The last run ends
+    /// with the highest number there is.
+    #[cfg(feature = "sqlite")]
+    pub fn spans(&self, node: Id, start: u64, end: u64) -> Vec<(u64, u64, Origin)> {
+        let Some(runs) = self.runs.get(&node) else {
+            return vec![];
+        };
+        let mut spans: Vec<(u64, u64, Option<Origin>)> = vec![];
+        for (first, held) in runs.from(start).take_while(|(first, _)| *first < end) {
+            if let Some((_, until, _)) = spans.last_mut() {
+                *until = first;
+            }
+            let origin = held.as_ref().map(Stored::origin);
+            spans.push((first.max(start), end, origin));
+        }
+        let held = spans.into_iter();
+        held.filter_map(|(first, until, origin)| Some((first, until, origin?)))
+            .collect()
+    }
+    /// Take back what a save says of an occurrence that has no run here: ranges of
+    /// ticks in ascending order, none of which overlap.
+    #[cfg(feature = "sqlite")]
+    pub fn restore(&mut self, node: Id, spans: Vec<(u64, u64, Placed<V>)>) {
+        let mut runs = Runs::default();
+        let mut end = 0;
+        let mut last: Option<Origin> = None;
+        for (first, until, placed) in spans {
+            if end < first && last.is_some() {
+                runs.insert(end, None);
+                last = None;
+            }
+            let origin = placed.origin();
+            if last != Some(origin) {
+                if placed.kept.waits().is_some() {
+                    self.waited.insert(node);
+                }
+                self.live.hold(Some(placed.kept));
+                runs.insert(first, Some(origin.into()));
+            }
+            (end, last) = (until, Some(origin));
+        }
+        if last.is_some() && end < u64::MAX {
+            runs.insert(end, None);
+        }
+        if !runs.is_empty() {
+            if let Some(starts) = &mut self.starts {
+                starts.extend(runs.starts().map(|start| (start, node)));
+            }
+            self.runs.insert(node, runs);
+        }
+    }
     pub fn forget(&mut self, node: Id) {
         self.waited.remove(&node);
         for origin in self
@@ -303,7 +433,7 @@ impl<V> Timeline<V> {
         }
     }
     /// Every distinct result that holds at some tick, by cause.
-    #[cfg(any(test, feature = "sqlite"))]
+    #[cfg(test)]
     pub fn iter(&self) -> impl Iterator<Item = &Kept<V>> {
         let mut all: Vec<_> = self.live.iter().collect();
         all.sort_unstable_by_key(|kept| kept.cause);
@@ -330,6 +460,59 @@ mod tests {
         Placed {
             kept: kept(cause),
             provenance: [provenance; 32],
+        }
+    }
+    /// Against a plain list per occurrence: what ended is gone, with every result that
+    /// nothing else holds, and all else stays. Following starts late finds the same.
+    #[test]
+    fn dropping_what_ended_leaves_everything_else() {
+        const NODES: u64 = 5;
+        const EMPTY: Option<u8> = None;
+        for late in [false, true] {
+            let mut line = Timeline::default();
+            line.follow_starts(!late);
+            let mut plain = [[EMPTY; TICKS as usize]; NODES as usize];
+            let (mut x, mut before) = (3u64, 0);
+            for step in 0..20_000 {
+                x = x
+                    .wrapping_mul(6364136223846793005)
+                    .wrapping_add(1442695040888963407);
+                if step == 500 {
+                    line.follow_starts(true);
+                }
+                let (tick, id) = ((x >> 40) % TICKS, (x >> 50) % NODES);
+                let cause = (x >> 55) as u8 % 5;
+                // A new history now and then, or everything would have ended soon.
+                if step % 700 == 699 {
+                    (0..NODES).for_each(|id| line.forget(id));
+                    plain = [[EMPTY; TICKS as usize]; NODES as usize];
+                    before = 0;
+                }
+                let new = (cause > 0).then_some(cause);
+                plain[id as usize][tick as usize] = new;
+                line.set((tick, id), TICKS, new.map(|cause| placed((cause, cause))));
+                if step < 500 || (x >> 60) % 8 > 0 {
+                    continue;
+                }
+                before = (before + (x >> 45) % 3).min(TICKS - 1);
+                line.drop_ended(before);
+                for row in &mut plain {
+                    // Where the run begins that the given tick belongs to.
+                    let here = row[before as usize];
+                    let earlier = row[..before as usize].iter().rev();
+                    let kept = before as usize - earlier.take_while(|held| **held == here).count();
+                    row[..kept].fill(None);
+                }
+                let mut held = BTreeSet::new();
+                for (id, row) in (0..).zip(&plain) {
+                    for (tick, cause) in (0..).zip(row) {
+                        let is = line.origin((tick, id)).map(|origin| origin.cause[0]);
+                        assert_eq!(is, *cause, "step {step} tick {tick} node {id}");
+                        held.extend(*cause);
+                    }
+                }
+                assert_eq!(line.live.iter().count(), held.len(), "step {step}");
+            }
         }
     }
     #[test]

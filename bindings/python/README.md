@@ -9,27 +9,18 @@ pip install knotrail
 The package brings the engine, which is written in Rust, as one native library. It needs no other package, no Rust and no settings. It is young, and its interface will still change.
 
 ```python
-import knotrail as kt
+from knotrail import Graph
 
-def run(call):
-    if call.observed is not None:
-        return call.observed
-    return sum(given.value * given.use.weight for given in call.inputs)
+graph = Graph()
+x = graph.input("x")
+y = 3 * x + 7                               # builds the graph, computes nothing
 
-operations = kt.Operations(
-    version=kt.pin(b"bill 1"), run=run,
-    encode=lambda number: number.hex().encode(),
-    decode=lambda raw: float.fromhex(raw.decode()))
-with kt.Store() as store:
-    commit = store.commit([
-        kt.PutNode(1, kt.Declaration("Meter")), kt.PutNode(2, kt.Declaration("Bill")),
-        kt.SetRow(2, [kt.Use(id=1, target=1, weight=0.3)])])
-    session = kt.Session(store, commit, operations)
-    session.observe({1: 100.0})
-    session.intervene(0, 1, 50.0)
-    print(session.result(0, 2).value)
+print(graph.run(y, x=10), graph.work.ran)   # 37.0 5
+print(graph.run(y, x=20), graph.work.ran)   # 67.0 2: only what reads x
 ```
+
+You can go back and change what came earlier, ask what if, fork a history, save it and go on in another process. [The guide](https://github.com/chrishayuk/knotrail/blob/main/docs/python.md) shows each of these. `Graph` does arithmetic on single numbers. For operations of your own, [`Store` and `Session`](https://github.com/chrishayuk/knotrail/blob/main/docs/bindings.md) call your Python function for every node that has to run.
 
 Where no wheel fits, pip builds the library from source, which needs [Rust](https://rustup.rs), a C compiler and a connection to crates.io.
 
-[Guide](https://github.com/chrishayuk/knotrail/blob/main/docs/bindings.md) · [Source](https://github.com/chrishayuk/knotrail) · Apache-2.0. The licences of what is compiled in are in `knotrail/licenses`.
+[Guide](https://github.com/chrishayuk/knotrail/blob/main/docs/python.md) · [Source](https://github.com/chrishayuk/knotrail) · Apache-2.0. The licences of what is compiled in are in `knotrail/licenses`.

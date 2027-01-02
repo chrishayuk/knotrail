@@ -5,11 +5,19 @@
 #[allow(dead_code)]
 #[path = "stored/calls.rs"]
 mod calls;
+#[path = "saved/desk.rs"]
+mod desk;
 #[allow(dead_code)]
 mod saved;
+#[path = "saved/scratch.rs"]
+mod scratch;
 mod stored;
 
-use knotrail::ordered2::*;
+use desk::{stored, Desk};
+use knotrail::{
+    compute::{tables::Failed, Unopened},
+    ordered2::*,
+};
 use std::{
     env, fs, io,
     os::unix::fs::{symlink, PermissionsExt},
@@ -46,7 +54,7 @@ fn a_process_that_changes_its_directory() {
     env::set_current_dir(&told[1]).unwrap();
     repo.publish_packed(MAIN, &sample.next, &[]).unwrap();
     let store = repo.load(Verify::Now).unwrap();
-    repo.compact(&store, LIMIT).unwrap();
+    repo.compact(&store, &[], LIMIT).unwrap();
     assert_eq!(check_all(&repo).unwrap(), sample.after());
     let left = repo.unreferenced().unwrap();
     assert_eq!(left.len(), 2, "{left:?}");
@@ -87,7 +95,7 @@ fn a_link_and_its_database_are_one_repository() {
         assert_eq!(direct.packs().unwrap()[0].pin, named[0].pin);
         assert_eq!(check_all(&direct).unwrap(), heads(&repo));
         let store = repo.load(Verify::Now).unwrap();
-        repo.compact(&store, LIMIT).unwrap();
+        repo.compact(&store, &[], LIMIT).unwrap();
         assert_eq!(check_all(&direct).unwrap(), heads(&repo));
         let looked = Repository::look(link, |repo| Ok(check_all(repo).unwrap()));
         assert_eq!(looked.unwrap(), heads(&repo));
@@ -108,60 +116,6 @@ fn a_backup_through_a_link_goes_where_the_link_leads() {
     assert_eq!(complete(&link), sample.before());
     assert_eq!(kind(repo.backup(&link)), io::ErrorKind::AlreadyExists);
 }
-/// Versions before 0.8 named the packs after the link.
-#[test]
-fn packs_named_after_a_link_are_read_through_it() {
-    let sample = Sample::new();
-    let (scratch, elsewhere) = (Scratch::new("old-link"), Scratch::new("old-links"));
-    let link = &links(&scratch, &elsewhere)[1];
-    drop(sample.publish(&scratch.file()));
-    let old = |pack: PathBuf| {
-        let name = pack.file_name().unwrap().to_str().unwrap();
-        let old = elsewhere.0.join(name.replace("graph", "away"));
-        fs::rename(&pack, &old).unwrap();
-        old
-    };
-    let old: Vec<_> = packs_in(&scratch.0).into_iter().map(old).collect();
-    assert_eq!(old.len(), 1);
-    let mut repo = quick(link).unwrap();
-    assert_eq!(repo.packs().unwrap()[0].path, old[0]);
-    assert_eq!(check_all(&repo).unwrap(), sample.before());
-    let looked = Repository::look(link, |repo| Ok(check_all(repo).unwrap()));
-    assert_eq!(looked.unwrap(), sample.before());
-    let copy = repo.backup(&scratch.0.join("copy")).unwrap();
-    assert_eq!(check_all(&copy).unwrap(), sample.before());
-    // The link could have led to another repository before, so this one does
-    // not claim files of that name.
-    fs::write(
-        elsewhere.0.join(format!("away.{}.pack", "ab".repeat(32))),
-        "",
-    )
-    .unwrap();
-    assert!(repo.unreferenced().unwrap().is_empty());
-    // If the database is lost too, its packs still count.
-    let aside = scratch.0.join("aside");
-    drop(repo);
-    fs::rename(scratch.file(), &aside).unwrap();
-    let refused = quick(link).unwrap_err().to_string();
-    assert!(refused.contains("the database is lost"), "{refused}");
-    let refused = Repository::create(link, Durability::System);
-    assert_eq!(kind(refused), io::ErrorKind::AlreadyExists);
-    fs::rename(aside, scratch.file()).unwrap();
-    // Compacting once gives a pack that both paths find.
-    repo = quick(link).unwrap();
-    let store = repo.load(Verify::Now).unwrap();
-    repo.compact(&store, LIMIT).unwrap();
-    fs::remove_file(&old[0]).unwrap();
-    assert_eq!(complete(&scratch.file()), sample.before());
-    assert_eq!(complete(link), sample.before());
-    for pack in packs_in(&elsewhere.0) {
-        fs::remove_file(pack).unwrap();
-    }
-    fs::remove_file(scratch.file()).unwrap();
-    let refused = quick(link).unwrap_err().to_string();
-    assert!(refused.contains("the database is lost"), "{refused}");
-}
-
 // ---- Lost logs ----
 
 /// Take the files of the log away from everybody who has them open.
@@ -178,7 +132,7 @@ const WRITES: [(&str, Write); 6] = [
     ("publish_packed", |s, r| {
         r.publish_packed(MAIN, &s.next, &[]).map(drop)
     }),
-    ("compact", |s, r| r.compact(&s.store, LIMIT).map(drop)),
+    ("compact", |s, r| r.compact(&s.store, &[], LIMIT).map(drop)),
     ("branch", |_, r| r.branch("new", MAIN).map(drop)),
     ("branch_at", |s, r| {
         let store = r.load(Verify::Now)?;
@@ -209,19 +163,36 @@ fn a_write_into_a_lost_log_is_no_success() {
 }
 #[test]
 fn a_save_into_a_lost_log_is_no_success() {
-    let mut store = Store::new();
-    let tip = saved::graph(&mut store);
-    let g = Graph::open(&store, tip).unwrap();
-    let [session, more] = [2, 3].map(|ticks| saved::observed(&g, 1..=ticks));
-    for name in ["archive-wal", "archive-shm"] {
+    for name in WHERE {
         for is_replaced in [false, true] {
-            let file = saved::File::new();
-            let archive = file.open(saved::ROOMY);
-            archive.save(saved::NAME, &session).unwrap();
-            lose(&file.0.join(name), is_replaced);
-            let refused = archive.save(saved::NAME, &more);
-            assert_eq!(kind(refused), io::ErrorKind::NotFound, "{name}");
-            assert_eq!(saved::resume(&archive, &store).ticks(), 2);
+            let mut desk = Desk::new();
+            let sessions = desk.sessions(desk::ROOMY);
+            let mut session = saved::observed(&desk.graph(), 1..=2);
+            sessions
+                .save(&mut desk.repo, desk::NAME, &mut session)
+                .unwrap();
+            session.observe(&desk.graph(), [(1, 3)]).unwrap();
+            lose(&desk.scratch.0.join(name), is_replaced);
+            let refused = sessions.save(&mut desk.repo, desk::NAME, &mut session);
+            assert_eq!(kind(stored(refused)), io::ErrorKind::NotFound, "{name}");
+            // Nor does this one go on reading what nobody else can find.
+            let opened = sessions.open(
+                &desk.repo,
+                desk::NAME,
+                saved::Sums,
+                &desk.store,
+                saved::LIMITS,
+            );
+            let Err(Unopened::Saved(Failed::Store(failure))) = opened else {
+                panic!("{name} is lost and was read");
+            };
+            assert_eq!(kind::<()>(Err(failure)), io::ErrorKind::NotFound, "{name}");
+            // Whoever opens the repository anew finds what was acknowledged.
+            if is_replaced {
+                desk.repo = quick(&desk.scratch.0.join("graph")).unwrap();
+                let sessions = desk.sessions(desk::ROOMY);
+                assert_eq!(desk.open(&sessions, saved::LIMITS).ticks(), 2, "{name}");
+            }
         }
     }
 }
@@ -255,20 +226,19 @@ fn a_file_lost_during_a_write_is_noticed() {
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 #[test]
 fn a_file_lost_during_a_save_is_noticed() {
-    let mut store = Store::new();
-    let tip = saved::graph(&mut store);
-    let g = Graph::open(&store, tip).unwrap();
-    for name in ["archive", "archive-wal", "archive-shm"] {
+    for name in ["graph", "graph-wal", "graph-shm"] {
         let run = |is_lost, at| {
-            let file = saved::File::new();
-            let archive = file.open(saved::ROOMY);
-            let session = saved::observed(&g, 1..=2);
-            let path = file.0.join(name).to_str().unwrap().to_string();
+            let mut desk = Desk::new();
+            let sessions = desk.sessions(desk::ROOMY);
+            let mut session = saved::observed(&desk.graph(), 1..=2);
+            let path = desk.scratch.0.join(name).to_str().unwrap().to_string();
             let fault = match is_lost {
                 true => calls::Fault::Lose(path.leak()),
                 false => calls::Fault::None,
             };
-            calls::with(fault, at, || archive.save(saved::NAME, &session))
+            calls::with(fault, at, || {
+                sessions.save(&mut desk.repo, desk::NAME, &mut session)
+            })
         };
         let (out, calls) = run(false, 0);
         out.unwrap();
@@ -322,7 +292,7 @@ fn checkpoints_and_other_users_are_no_loss() {
             2 => _ = Repository::look(&scratch.file(), |repo| repo.head(MAIN)).unwrap(),
             3 => {
                 let store = repo.load(Verify::Now).unwrap();
-                other.compact(&store, LIMIT).unwrap();
+                other.compact(&store, &[], LIMIT).unwrap();
             }
             4 => {
                 // The last one to leave removes the log. The next makes another.

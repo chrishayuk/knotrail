@@ -23,7 +23,7 @@ classifiers = [
 
 [project.urls]
 Source = "https://github.com/chrishayuk/knotrail"
-Documentation = "https://github.com/chrishayuk/knotrail/blob/main/docs/bindings.md"
+Documentation = "https://github.com/chrishayuk/knotrail/blob/main/docs/python.md"
 Changelog = "https://github.com/chrishayuk/knotrail/blob/main/CHANGELOG.md"
 
 [tool.hatch.version]

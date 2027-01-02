@@ -22,15 +22,19 @@
 //! runs on. The counts are exact.
 use knotrail::{
     compute::{
-        Archive, Call, Codec, Dependence, Evaluation, Operations, Options, Refusal, Session, Spent,
+        Call, Codec, Dependence, Evaluation, Operations, Options, Refusal, Session, Sessions, Spent,
     },
-    ordered2::{commit, Body, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Store},
+    ordered2::{
+        commit, Body, Commit, Durability, EdgeDecl, Edit, Graph, Occurrence, Outgoing, Repository,
+        Store,
+    },
     pin, Id, Pin,
 };
 use knotrail_qualify::{Meter, Outcome};
 use std::{
     env,
     fmt::Debug,
+    fs,
     sync::{
         atomic::{AtomicU64, Ordering::Relaxed},
         Arc,
@@ -46,6 +50,7 @@ const PARITY: &str = "Parity";
 const READS: &str = "READS";
 const YESTERDAY: &str = "YESTERDAY";
 const SAVED: &str = "shapes";
+const BRANCH: &str = "main";
 const FILE: &str = "knotrail-shapes";
 /// The occurrence that every step touches.
 const SUBJECT: Id = 1;
@@ -53,7 +58,7 @@ const ROUNDS: usize = 21;
 /// Above everything that is observed while a shape is built.
 const FIRST: u64 = 1_000;
 const TICKS: u64 = 4;
-/// Bytes of results that the archive may keep.
+/// Bytes of results that the repository may keep.
 const ROOM: u64 = 1 << 30;
 const BURSTS: [u64; 4] = [1, 10, 100, 1_000];
 const OPTIONS: Options = Options::DEFAULT;
@@ -95,6 +100,9 @@ impl Operations for Sums {
 struct Bytes;
 impl Codec for Bytes {
     type Value = u64;
+    fn version(&self) -> Pin {
+        pin(b"u64, little endian")
+    }
     fn encode(&self, value: &u64) -> Vec<u8> {
         value.to_le_bytes().to_vec()
     }
@@ -254,13 +262,21 @@ fn asked(session: &mut Session<Sums>, graph: &Graph<'_>) -> Outcome<()> {
         s.observe(graph, [(SUBJECT, fresh())]).map(drop)
     })
 }
-fn resumed(mut session: Session<Sums>, store: &Store<'_>, graph: &Graph<'_>) -> Outcome<()> {
-    let file = env::temp_dir().join(format!("{FILE}-{}", std::process::id()));
+fn resumed(
+    mut session: Session<Sums>,
+    first: &Commit,
+    store: &Store<'_>,
+    graph: &Graph<'_>,
+) -> Outcome<()> {
+    let directory = env::temp_dir().join(format!("{FILE}-{}", std::process::id()));
+    fs::create_dir(&directory)?;
     let outcome = (|| {
-        let archive = Arc::new(Archive::open(&file, Bytes, ROOM)?);
+        let mut repository = Repository::create(&directory.join(BRANCH), Durability::System)?;
+        repository.publish_packed(BRANCH, first, &[])?;
+        let sessions = Arc::new(Sessions::of(&mut repository, Bytes, ROOM)?);
         let start = Instant::now();
-        archive.save(SAVED, &session)?;
-        let written = archive.written();
+        sessions.save(&mut repository, SAVED, &mut session)?;
+        let written = sessions.written();
         println!(
             "first save: {:.1} ms results={} bytes={}",
             start.elapsed().as_secs_f64() * 1e3,
@@ -271,8 +287,8 @@ fn resumed(mut session: Session<Sums>, store: &Store<'_>, graph: &Graph<'_>) -> 
             .observe(graph, [(SUBJECT, 1)])
             .map_err(|e| format!("{e:?}"))?;
         let start = Instant::now();
-        archive.save(SAVED, &session)?;
-        let written = archive.written();
+        sessions.save(&mut repository, SAVED, &mut session)?;
+        let written = sessions.written();
         println!(
             "save after one tick: {:.1} ms results={} bytes={}",
             start.elapsed().as_secs_f64() * 1e3,
@@ -281,18 +297,14 @@ fn resumed(mut session: Session<Sums>, store: &Store<'_>, graph: &Graph<'_>) -> 
         );
         drop(session);
         let start = Instant::now();
-        let found = archive
-            .resume(SAVED, Sums, store, ASKED)
+        let found = sessions
+            .open(&repository, SAVED, Sums, store, ASKED)
             .map_err(|e| format!("{e:?}"))?;
         let mut session = found.ok_or("nothing was saved")?;
         println!("resume: {:.1} ms", start.elapsed().as_secs_f64() * 1e3);
         asked(&mut session, graph)
     })();
-    for end in ["", "-wal", "-shm"] {
-        let mut name = file.clone().into_os_string();
-        name.push(end);
-        let _ = std::fs::remove_file(name);
-    }
+    fs::remove_dir_all(&directory)?;
     outcome
 }
 /// Many changes at the last tick, one occurrence each, and then one reading.
@@ -326,7 +338,8 @@ fn run(shape: &str, size: u64, ticks: u64) -> Outcome<()> {
         other => return Err(format!("no shape called {other}").into()),
     };
     let mut store = Store::new();
-    let tip = commit(&store, &[], &built.edits)?.admit(&mut store)?;
+    let first = commit(&store, &[], &built.edits)?;
+    let tip = first.clone().admit(&mut store)?;
     let graph = Graph::open(&store, tip)?;
     let (before, start) = (Meter::live(), Instant::now());
     let mut session = said("new", Session::new(Sums, &graph, OPTIONS))?;
@@ -344,7 +357,7 @@ fn run(shape: &str, size: u64, ticks: u64) -> Outcome<()> {
     );
     match shape {
         "on-demand" => asked(&mut session, &graph),
-        "resumed" => resumed(session, &store, &graph),
+        "resumed" => resumed(session, &first, &store, &graph),
         "burst" => {
             println!("-- computing with each change");
             burst(&mut session, &graph, size)?;

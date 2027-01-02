@@ -1,11 +1,13 @@
 # Measuring the grid
 
+**The first two sections are a record of ordered1,** which the engine had up to v0.8.0. Their figures were measured between v0.1.0 and v0.2.0 with the example `grid`. That example is no longer in this tree, so the commands need a checkout of v0.8.0 or before.
+
 ```sh
 cargo build --release --locked -p knotrail --all-features --example grid
 python3 scripts/benchmark.py --repeat 15
 ```
 
-The [grid](../examples/grid.rs) has two outgoing slots per node, a shared destination and two complete publications. A fresh process per size builds an original, edits a target, commits, closes, reopens, audits, checks an unaffected route and repeats a two-hop read from the same start 10,000 times. Every read emits six ordered contributions including their weight bits. The test checks the query projection too.
+The [grid](https://github.com/chrishayuk/knotrail/blob/v0.8.0/examples/grid.rs) has two outgoing slots per node, a shared destination and two complete publications. A fresh process per size builds an original, edits a target, commits, closes, reopens, audits, checks an unaffected route and repeats a two-hop read from the same start 10,000 times. Every read emits six ordered contributions including their weight bits. The test checks the query projection too.
 
 These figures are medians of 15 fresh processes per size, or 7 at one million nodes, on shared macOS arm64 hardware with Rust 1.98, release mode and bundled SQLite. Times are wall milliseconds. Size columns are bytes. Peak RSS is the largest observed.
 
@@ -52,7 +54,7 @@ Construction and walks did not change beyond noise. The format did not change: o
 
 ## One small change in a graph of any size
 
-Experimental. The [isolated example](../examples/isolated.rs) builds blocks of ten operations that do not touch each other. A change can reach the ten in its block, and an observation also the ten that were observed a tick earlier.
+The [isolated example](../examples/isolated.rs) builds blocks of ten operations that do not touch each other. A change can reach the ten in its block, and an observation also the ten that were observed a tick earlier.
 
 ```sh
 cargo run --release --locked -p knotrail --example isolated --features compute -- 420000
@@ -133,7 +135,7 @@ Freeing what the call had finished takes most of the time to return. Up to versi
 
 ## Trying a change and taking it back
 
-Experimental. The [trials example](../examples/trials.rs) replaces the first of ten operations that read each other, looks at every value that differs, and takes all of it back. It does so at 200 places.
+The [trials example](../examples/trials.rs) replaces the first of ten operations that read each other, looks at every value that differs, and takes all of it back. It does so at 200 places.
 
 ```sh
 cargo run --release --locked -p knotrail --example trials --features compute -- 1000000
@@ -147,9 +149,60 @@ cargo run --release --locked -p knotrail --example trials --features compute -- 
 
 Each time is the median of three processes, on an M3 Max that was busy with other work. Single processes ranged from 0.057 to 0.109 ms, without an order by size. The counts are exact. So a trial costs what the change reaches, whatever the size of the graph. The first tick, which computes everything, took 0.04, 0.43 and 5.1 s.
 
+### Trying one change after another
+
+A search tries many changes on one small graph, and each reaches much of what the last one did. The [tries example](../examples/tries.rs) does that on two graphs. The board has 1,723 operations: cells, matches that read a few cells each, terms that add matches, and a sum of all terms. Only values count there, and provenance is not traced. The chain has 200 operations that each read up to three before them, with all history. A trial replaces one result, or observes a new tick.
+
+```sh
+cargo run --release --locked -p knotrail --example tries --features compute -- 1000
+```
+
+| Trial | Examined | Ran again | Thousand instructions, before | After | Fewer | Allocations, before | After |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Board, replace | 109 | 42 | 7,720 | 3,425 | 56% | 2,511 | 1,609 |
+| Board, observe | 150 | 43 | 8,170 | 3,923 | 52% | 2,702 | 1,811 |
+| Chain, replace | 102 | 101 | 5,776 | 3,565 | 38% | 3,369 | 2,974 |
+| Chain, observe | 200 | 102 | 10,121 | 6,342 | 37% | 5,394 | 4,671 |
+
+Each figure is the mean of 1,000 trials in one process on an M3 Max with macOS, the only system on which the example counts instructions. Two runs of the same program differed by less than half a percent. The machine was too busy for times to say much, so none are given. "Before" already hashes uses as they are stored.
+
+Most of the saving on the board comes from two things:
+
+- **What a trial read is kept for the next one:** occurrences, rows, who reads them, and what the consumer said of each use. Reading them again took about two fifths of the instructions of a trial on the board.
+- **Results are found by the first word of their cause.** A cause is a digest, so hashing all of it again gained nothing.
+
+The chain gains less, because nearly all that it examines runs again.
+
+## A pattern query on both formats
+
+**A record.** Measured on 27 December 2026 at commit `e97d8bb`, after v0.8.0, when the engine still ran queries on ordered1.
+
+Instructions of one query on ordered1 and on ordered2, for the same graph. Every node has three uses of scattered targets. One more node has a row of 10,000 uses, and one is read by 10,000 others. Queries for the first four rows are the mean over 1,000 starts by ID, and the last two go over the whole graph and count. The segment of ordered2 was checked when it was attached:
+
+| Query | Visits | ordered1, 100,000 nodes | ordered2 | ordered1, 1,000,000 nodes | ordered2 |
+|---|---:|---:|---:|---:|---:|
+| Forward, 1 hop | 4 | 6,200 | 120,000 | 6,400 | 165,000 |
+| Forward, 1 to 3 hops | 41, 40 | 66,000 | 766,000 | 67,000 | 1,186,000 |
+| Backward, 1 hop | 3 | 6,300 | 218,000 | 6,600 | 281,000 |
+| Backward, 1 to 3 hops | 41, 40 | 67,000 | 5,298,000 | 68,000 | 2,712,000 |
+| The long row | 10,001 | 14.0 million | 17.5 million | 14.7 million | 19.1 million |
+| Readers of the busy node | 10,001 | 14.1 million | 60.3 million | 14.5 million | 60.5 million |
+| Readers of a target of the long row | 5 | 14,700 | 5.0 million | 15,000 | 5.0 million |
+| The long row, refused after 10 visits | 10 | 17,000 | 64,000 | 17,000 | 66,000 |
+| All nodes, forward | 420,002 and 4,020,002 | 0.53 billion | 0.80 billion | 5.2 billion | 8.1 billion |
+| All nodes, backward | the same | 0.53 billion | 2.0 billion | 5.3 billion | 19.7 billion |
+
+**A small query costs 12 to 43 times as much on ordered2,** and up to 80 times where it meets the long row. It finds its way through several levels of chunks for every node, and each query begins without any of them. Over many visits the chunks are there already, and it is 1.2 to 1.6 times forwards and about 4 times backwards. Ten times the nodes cost a small query on ordered2 up to 1.6 times as much, and on ordered1 next to nothing.
+
+**A long row costs whoever asks for its targets.** The slots are only in the row, so five visits read all 10,000 uses. A query does so once. **In the worst case measured, two visits read a row of 1,000,000 uses.** That took 518 million instructions, against 10,000 on ordered1. The visits do not prevent this, and `Limits::reads` does. `Answer::reads` shows how many there were. Where three hops backwards meet that row, they pay for it too, which is more often in the smaller graph.
+
+**Opening is the other way round.** `Snapshot::open` of ordered1 checked the whole graph, with 0.31 and 2.9 billion instructions. Attaching the segment and checking it takes 0.07 and 0.69 billion. Mounted, it took 8,000 to 21,000, and then each chunk is checked when a query reads it, which adds up to 18 percent to the small queries here.
+
+Printed on one M3 Max, on macOS only, by `cargo test --release --features query --test query_costs -- --ignored --nocapture`. That test now measures ordered2 alone. Counts of instructions vary by a few percent between runs. Times were not taken, because the machine was shared.
+
 ## Waiting and learning
 
-Experimental. The [rates example](../examples/rates.rs) takes a number of occurrences and ticks. Occurrences form chains of ten. In the first half every chain waits for an observation. In the second half one operation changes a weight at every tick.
+The [rates example](../examples/rates.rs) takes a number of occurrences and ticks. Occurrences form chains of ten. In the first half every chain waits for an observation. In the second half one operation changes a weight at every tick.
 
 ```sh
 cargo run --release --locked -p knotrail --example rates --features compute -- 1000000 10000
@@ -170,9 +223,33 @@ One million occurrences and 10,000 ticks, on an M3 Max with 128 GB shared with o
 
 Peak memory was 4.0 GB. These chains are synthetic and short, so a change reaches at most nine other operations. Cost follows what a change can reach, which on a densely connected graph can be everything. [Larger runs](compute.md#operations-that-edit-the-graph) used an earlier version of this program.
 
+## Publishing small commits
+
+**Every sixteenth publication joins segments, and first reads the page of every part in the database.** So its cost grows with what is in the database and not yet in packs, whatever the number of commits. Larger commits get there sooner. [What it is for](ordered2-format.md#segments-in-the-database) is on the format page: damage in these pages would otherwise be made worse. A publication writes no more bytes than before.
+
+One occurrence is changed for each commit, about 1 KB. Before is the same without this check and the smaller ones that came with it. Instructions are the mean of 256 publications, in millions. A publication that joins is the median, in milliseconds, without the wait for the disk (`Durability::System`).
+
+| Commits | Parts not packed | Instructions before | Now | One that joins before | Now |
+|---:|---:|---:|---:|---:|---:|
+| 500 | 160, 0.6 MB | 1.2 | 1.5 | 0.46 | 0.37 |
+| 2,000 | 620, 2.5 MB | 1.2 | 1.8 | | |
+| 8,000 | 2,500, 10 MB | 1.1 | 2.6 | 0.40 | 5.3 |
+| 20,000 | 6,100, 25 MB | 1.3 | 4.6 | 0.43 | 10.1 |
+| 60,000 | 18,000, 74 MB | 2.0 | 10.3 | 0.34 | 17.8 |
+
+Spread over all publications that is about 1 ms for each at 60,000. **The first join after opening took 98 to 150 ms there,** in three runs, since nothing is in the cache of the connection yet.
+
+**It ends when the parts become a pack.** A segment that would be longer than 16 MiB is a file of its own, which with these commits happens at 65,536 by calculation. A compaction ends it earlier.
+
+Measured on an M3 Max, on macOS only, with other work on it (a load of 6 to 21). Times for 2,000 commits were not taken.
+
 ## Saving a session
 
-Experimental. The [saving example](../examples/saving.rs) takes a number of occurrences and ticks. Each tick changes one occurrence. After a first save, the session is saved again after each of 50 more ticks.
+**Measured with v0.8,** which saved a session in a file beside the repository and published each graph in a transaction of its own. The table has not been taken again since a session is saved with its graphs.
+
+**Saving this example is much slower now,** because the history of every total grows at every tick and a save writes a row for each occurrence and tick. A limit on the bytes of saved results bounds that.
+
+The [saving example](../examples/saving.rs) takes a number of occurrences and ticks. Each tick changes one occurrence. After a first save, the session is saved again after each of 50 more ticks.
 
 ```sh
 cargo run --release --locked -p knotrail --example saving --features compute,sqlite -- 1000 10000
@@ -191,9 +268,349 @@ A third number limits the bytes of results in the file. With 1,000 occurrences, 
 
 Version 0.4.0 took 833 and 977 ms per later save in two runs of the first row, and 9,197 ms in one of the second. Most of what is left is the time until the drive confirms the write.
 
+## A hundred thousand ticks with limits on memory
+
+A synthetic session of 74 occurrences that learns: 64 cells of 8 bytes, 8 terms that read eight cells each, a total that reads the terms and its own value of the tick before, and one operation that learns a commit at every tick. Each tick observes four cells. Every tenth is followed by a correction ten ticks back, and every hundredth by a save. `held_ticks` was 50, `held_evidence` and `Store::hold_at_most` 4 MB each. v0.9.0 has none of these. Saved results were limited to 64 MB in both. All values, graphs and causes that the program compares were the same in both versions.
+
+**Memory,** as the most physical memory of the process until then, in MB. A correction comes after an opening in a new process, so it includes that:
+
+| | v0.9.0 | With limits |
+|---|---:|---:|
+| Training, with its saves | 643 | 105 |
+| Opening | 466 | 68 |
+| Correction 1,000 ticks back | 477 | 70 |
+| Correction of the first tick | 3,920 | 65 |
+
+The 105 MB are short peaks when segments are joined, which no limit bounds.
+
+**What it costs,** in thousand million instructions of the process:
+
+| | v0.9.0 | With limits |
+|---|---:|---:|
+| Training, with its saves | 910 | 809 |
+| Opening | 80 | 306 |
+| Correction 1,000 ticks back | 0.3 | **642** |
+| Correction of the first tick | 295 | 747 |
+
+**Seconds,** on a quiet Mac, one run of each. The dense plan does not learn, and is described below:
+
+| | Learning, v0.9.0 | Learning, with limits | Dense, v0.9.0 | Dense, with limits |
+|---|---:|---:|---:|---:|
+| Training, with its saves | 91.8 | 77.7 | 346.3 | 202.0 |
+| A save at the end | 0.100 | 0.070 | 0.424 | 0.197 |
+| Opening | 6.5 | **25.8** | 4.3 | 3.6 |
+| The first save after opening | 0.034 | 0.056 | 0.181 | 0.274 |
+| Correction 1,000 ticks back | 0.044 | **46.5** | 0.010 | **31.9** |
+
+- **A correction behind `held_ticks` is the price of the limit.** Here the total goes on from its own value, so everything from the first tick on is computed again, however few results change. Without a limit that correction took about two thousand times less. [What helps against that](compute.md#limits-on-memory).
+- **A tick by itself costs more with limits, and here the saves make up for it.** Without its save it took 1.9 million instructions in v0.9.0 and 2.5 with limits in the first 10,000 ticks, and 2.4 and 4.4 in the last.
+- **Opening takes more with so tight a limit.** It read 30.6 GB from files, much of it the same bytes again, against 1.0 in v0.9.0. The 4 MB for the graph leave too little room for the directories that say where 384,000 objects lie. Without that limit it is 1.1 GB, and a larger one is in between.
+
+**Two plans that do not learn,** with the same limits, the same graph for the rest and no corrections on the way. In the dense one all 64 cells are observed at each tick. The other observes four, as above, and makes a checkpoint every 100 ticks:
+
+| | Dense, v0.9.0 | Dense, with limits | Checkpoints, v0.9.0 | Checkpoints, with limits |
+|---|---:|---:|---:|---:|
+| Most memory in training, MB | 2,283 | 32 | 253 | 84 |
+| Most memory in opening, MB | 739 | 47 | 276 | 46 |
+| Most memory in a correction 1,000 ticks back and its save, MB | 740 | 58 | 370 | 53 |
+| Most memory in a correction of the first tick and its save, MB | 7,865 | 69 | 605 | 77 |
+| Training, thousand million instructions | 3,698 | 2,184 | 13,116 | 12,703 |
+| Opening | 17.9 | 14.3 | 43.0 | 5.4 |
+| Correction 1,000 ticks back | 0.12 | **433** | 0.12 | **40** |
+| Correction of the first tick | 409 | 439 | 26 | 41 |
+
+**Regular checkpoints get dearer the longer the history is, in both versions.** Training to 50,000 ticks took 1,889 thousand million instructions in v0.9.0 and 1,779 with limits, and to 100,000 ticks 13,116 and 12,703, about seven times as much. **The same run with limits and without checkpoints took 150,** so nearly all of it is for the checkpoints. The cause is not known yet. So with a history that long, make checkpoints seldom.
+
+**Where v0.10 is dearer than v0.9.0, in million instructions.** Everything is observed at each tick, with a save after every ten:
+
+| | 2,000 ticks, v0.9.0 | 2,000, with limits | 10,000 ticks, v0.9.0 | 10,000, with limits |
+|---|---:|---:|---:|---:|
+| A tick at the end, with its part of a save | 31.7 | **37.4** | 59.8 | 57.4 |
+| A save at the end | 292 | **344** | 574 | 544 |
+| The first save after opening | 59 | **103** | 177 | **366** |
+
+- **In a short run a tick and a save take more,** and a save also reads more: it looks at what it wrote and at what stood there before. In a long one it no longer reads the whole log each time, and at 10,000 ticks that has made up for it.
+- **The first save after opening takes about twice as much,** 1.7 to 2.5 times in all plans of 2,000 and of 10,000 ticks, with and without limits.
+
+The figures with limits are those of v0.10.0 as it was before the last changes of documents, commit `caa28c22`. Each was run once, and all but the seconds on a shared Mac under load. The most memory of a process varies from run to run: training that learns gave 100 to 105 MB with limits in three runs, and 643 and 704 in v0.9.0.
+
+## How large the limit on saved results should be
+
+`Sessions::of` takes the most bytes that saved results may have, for all sessions in the repository together. **The limit changes time and memory, and never an answer.** Two facts decide it:
+
+- **Below what the last tick needs, every restart pays at its first tick,** and that can be the whole history.
+- **Above that, a small limit is cheap until a change goes deep.** Then one call can compute the whole history again, once, and not more. In the first table below a change of 555 operations took 499,445 more, and about 2 s in place of 4 ms.
+
+So the smallest sensible limit is what the next tick needs, with a margin. That is the last tick, and earlier ones too if a use reaches back several ticks. If you often change the past, or if your operations are expensive, take a larger one or none.
+
+### Choosing one
+
+A saved result takes the bytes of its value and about 210 more. The [example](../examples/limits.rs) works out a limit like this:
+
+```rust,ignore
+/// Room for everything that holds now, and for all that changed in the last ticks.
+fn limit(value: u64, occurrences: u64, changed_each_tick: u64, ticks_back: u64) -> u64 {
+    (value + 250) * (occurrences + changed_each_tick * ticks_back)
+}
+```
+
+Count every occurrence once, also those that hardly ever change: the last tick needs them all. Take `ticks_back` from how far back your corrections usually go. For `changed_each_tick`, save after one more tick and read `Sessions::written()`: take the larger of `rows` and `results`. `Sessions::held` says how many bytes there are now.
+
+**With several sessions in one repository, the sum of their limits is not enough.** Room is taken from whatever ended at the lowest tick number, in any session. What holds at the last tick of each session goes last. So a long session drives the past of a short one out, and it does not matter which was saved last.
+
+Measured with 200 totals in each session, one of 100 ticks and one of 1,000. All of them change at every tick, and a correction goes 5 ticks back in the short one:
+
+| | Limit | Computed again by a tick | By the correction |
+|---|---:|---:|---:|
+| The short one alone | 0.51 MB | 0 | 0 |
+| Both, the two limits added | 1.03 MB | 0 | 95 |
+| Both, half of what the rule below gives | 21.5 MB | 0 | 95 |
+| Both, by the rule | 43.0 MB | 0 | 0 |
+
+The rule: find the earliest tick that you want to keep in any session. The limit has to hold everything that all sessions have from that tick on, and one result of every occurrence of each. Here that is nearly the whole long session. So give sessions of very different length a repository each. Adding the limits was enough for two sessions of the same length.
+
+| Workload | Limit |
+|---|---|
+| Changes are recent, the history is long, processes start often | Small: the last tick and the ticks that you usually correct |
+| Large values and cheap operations | Small, since every result kept costs its value in the file, at opening and in memory |
+| Many occurrences and few ticks | Room for a result of every occurrence, which is most of the file anyway |
+| Everything reads its own value of the tick before | Small, about ten ticks: see [below](#when-everything-rests-on-its-own-value-of-the-tick-before) |
+| Changes far back are common, or operations are expensive | Large or none, if opening and memory allow it |
+
+**There is no size that suits everyone.** 1.5 MB was good for one of the cases below, with 2,000 occurrences, small values and nothing that reads an earlier tick. In the wide case below it is too little for a single tick.
+
+**Between the last ticks and everything there is often little to gain.** If occurrences read what they were a tick before, a result that is gone needs all those before it. So the cost does not rise slowly with the depth of a change. It jumps once the change is further back than what was kept. If nothing reads an earlier tick, a deep change stays cheap: 75 operations in place of 54 in the middle of the last case below, with 1.5 MB.
+
+### Seeing that it is too small, and bounding it
+
+`Session::spent().restoring` says what the last call computed again because it was lost. If it is large after ordinary calls, and not only after a rare deep change, the limit is too small.
+
+`Options::restoring` bounds it. A call that needs more is refused as `Measure::Restoring` and changes nothing. Then `settle` does the work in steps. Each call to it keeps what it did, if the bound is enough for one tick:
+
+```rust,ignore
+session.change_options(|options| options.restoring.operations = most);
+// Refused as Refusal::Budget(Measure::Restoring, _) if it needs more.
+session.intervene(&graph, tick, node, Some(value))?;
+// Then call this until it is no longer refused, and make the change again.
+session.settle(&graph)?;
+```
+
+After each refusal `Session::settling` says up to which tick it came. If the bound is too small for even one step, the refusal is `Refusal::NoProgress` and says what the step needs. Calling it again would not help then.
+
+The example does this in `change_in_steps`. In the long case without any saved result it took 50 calls of up to 10,000 operations, 25% more instructions than one call, and half its peak memory. `settle` brings back everything that is lost, also what the change does not need. In the wide case that is 400,000 operations, and the change alone needs 2,845.
+
+**The memory of a running session does not follow the limit.** It is about the results in the file. What a call computed again stays in the session, so another change there computes nothing again. In the long case with 0.8 MB, a session held 3.0 MB after opening and 106 MB after one deep change. `release` gives results before a tick up, and brought it to 7.7 MB. They are lost to later calls then. Opening again after a save does the same.
+
+### What it costs
+
+```sh
+cargo run --release --locked -p knotrail --example limits --features compute,sqlite
+```
+
+Occurrences stand in layers of which each reads two of the layer below. Those at the top also read themselves one tick before, so a change goes on to the last tick. That is the worst case for a small limit. Two inputs are observed at each tick, and the session is saved every 50 ticks. Every step begins with a session that was just opened. Peak heap is what is beyond the graph. One change is a hundredth of the ticks before the end, one in the middle and one a hundredth after the start.
+
+Each cell gives the operations that the call needs by itself, + those computed again, and millions of instructions in brackets. Other work on the machine hardly changes these figures, and it does change times. Instructions are counted on macOS only.
+
+**Long and narrow:** 100 occurrences, 5,000 ticks, values of 8 bytes.
+
+| Limit | File, MB | Opening | Peak heap at opening, MB | Change near the end | In the middle | Near the start |
+|---|---:|---:|---:|---:|---:|---:|
+| None, 80.7 MB held | 106.5 | 13,873 | 181 | 555 + 0 (44) | 25,045 + 0 (1,846) | 49,535 + 0 (3,662) |
+| 8.1 MB | 13.5 | 880 | 16.1 | 555 + 0 (43) | 25,045 + 429,948 (31,431) | 49,535 + 405,458 (36,851) |
+| 0.8 MB | 3.6 | 159 | 5.5 | 555 + 494,938 (26,486) | 25,045 + 470,448 (27,671) | 49,535 + 445,958 (29,134) |
+| 52 KB, the last tick | 1.6 | 89 | 4.5 | 555 + 499,167 (26,838) | 25,045 + 474,677 (27,865) | 49,535 + 450,187 (29,069) |
+| 0 | 1.5 | 83 | 4.4 | 555 + 499,445 (28,256) | 25,045 + 474,955 (28,157) | 49,535 + 450,465 (28,444) |
+
+**Wide and short:** 20,000 occurrences, 20 ticks, values of 8 bytes.
+
+| Limit | File, MB | Opening | Peak heap at opening, MB | Change near the end | In the middle | Near the start |
+|---|---:|---:|---:|---:|---:|---:|
+| None, 12.0 MB held | 21.5 | 1,209 | 30.3 | 55 + 0 (8) | 145 + 0 (12) | 235 + 0 (25) |
+| 10.3 MB, the last tick | 19.3 | 1,103 | 23.7 | 55 + 0 (8) | 145 + 0 (13) | 235 + 276 (45) |
+| 1.2 MB | 7.6 | 172 | 5.1 | 55 + 2,566 (135) | 145 + 1,595 (80) | 235 + 348 (37) |
+| 0.12 MB | 6.2 | 67 | 3.0 | 55 + 2,766 (151) | 145 + 2,755 (144) | 235 + 2,665 (118) |
+| 0 | 6.0 | 55 | 2.7 | 55 + 2,845 (157) | 145 + 2,755 (136) | 235 + 2,665 (112) |
+
+**Large values:** 200 occurrences, 300 ticks, values of 4,096 bytes.
+
+| Limit | File, MB | Opening | Peak heap at opening, MB | Change near the end | In the middle | Near the start |
+|---|---:|---:|---:|---:|---:|---:|
+| None, 139 MB held | 156.6 | 1,839 | 147 | 85 + 0 (9) | 1,545 + 0 (129) | 3,005 + 0 (283) |
+| 13.9 MB | 33.6 | 204 | 19.3 | 85 + 0 (9) | 1,545 + 37,929 (2,041) | 3,005 + 36,483 (2,115) |
+| 1.7 MB, the last tick | 6.7 | 47 | 7.0 | 85 + 42,892 (2,300) | 1,545 + 41,449 (2,301) | 3,005 + 39,980 (2,283) |
+| 1.4 MB | 5.9 | 43 | 6.6 | 85 + 42,998 (2,287) | 1,545 + 41,573 (2,333) | 3,005 + 40,079 (2,289) |
+| 0 | 2.8 | 24 | 5.2 | 85 + 43,415 (2,882) | 1,545 + 41,955 (2,570) | 3,005 + 40,495 (2,285) |
+
+A second change at the same place computed nothing again in any of them.
+
+**These operations are very cheap ones.** They add up a few numbers, so most of what is counted is the engine. Yours decide the time: 499,445 operations of 1 ms each are more than eight minutes. With expensive operations, look at the count of operations and not at the instructions.
+
+The first tick after opening and the first save, in the same form. A save computes nothing.
+
+| | Limit | First tick | First save |
+|---|---|---:|---:|
+| Long | None | 88 + 0 (5) | 76 |
+| | 8.1 MB | 88 + 0 (8) | 57 |
+| | 0.8 MB | 88 + 0 (5) | 47 |
+| | 52 KB | 88 + 0 (5) | 34 |
+| | 0 | 88 + 500,012 (28,376) | 378 |
+| Wide | None | 2,114 + 0 (219) | 479 |
+| | 10.3 MB | 2,114 + 0 (227) | 636 |
+| | 1.2 MB | 2,114 + 13,998 (1,201) | 1,293 |
+| | 0.12 MB | 2,114 + 321,963 (20,383) | 461 |
+| | 0 | 2,114 + 417,886 (25,362) | 299 |
+| Large values | None | 134 + 0 (12) | 70 |
+| | 13.9 MB | 134 + 0 (10) | 71 |
+| | 1.7 MB | 134 + 0 (10) | 67 |
+| | 1.4 MB | 134 + 0 (11) | 63 |
+| | 0 | 134 + 60,066 (4,098) | 49 |
+
+The limit does not change what the tick needs by itself. In the wide case 0.12 MB is less than one tick needs, so the tick computes 321,963 results again.
+
+Elapsed times are from one run on a shared M3 Max with a load of 7 to 10, before the last changes to v0.9, so take them as rough. In the long case the change near the end took 4 ms without a limit, 5 ms with 8.1 MB and 2.1 s with 0.8 MB. Opening took 1.2 s, 71 ms and 11 ms.
+
+### When everything rests on its own value of the tick before
+
+A running total, a counter or a memory that carries over reads itself one tick before. So its provenance is new at every tick, also when nothing arrives and the value stays the same. **A save then writes a row for each occurrence and tick,** and not only for what changed: 1,000,000 rows for 1,000 occurrences and 1,000 ticks. Unlimited results are not suited to this work.
+
+In the [example](../examples/totals.rs) a save after one more tick writes 1,000 rows and 2 results, as `Sessions::written()` says. **That `rows` is far larger than `results` is a sign of it only with `Dependence::Value`,** as here. With `Dependence::History`, which is the default, a new provenance is a new result too. Then both numbers are high, and the file grows faster still. So look at whether `rows` stays near the number of occurrences when little arrives.
+
+```sh
+cargo run --release --locked -p knotrail --example totals --features compute,sqlite -- 1000 1000 1500000
+```
+
+1,000 totals of 8 bytes, and one observation at each tick. The whole history is saved once, and then again after each of 50 more ticks. Each figure is the median of three runs, with the lowest and highest in brackets. A later save is itself the median of 50. The M3 Max was shared, with a load of 5 to 40, and the drive was busy too. So the times are rough, and the instructions are the better measure.
+
+| Ticks | Limit | First save | Instructions of it, millions | Later save, ms | File, MB |
+|---:|---|---:|---:|---:|---:|
+| 100 | v0.8.0, none | 0.04 s (0.03 to 0.39) | | 23 (7 to 34) | |
+| | 1.5 MB | 0.58 s (0.23 to 0.62) | 718 | 38 (36 to 51) | 2.1 |
+| | 8 MB | 5.6 s (3.9 to 5.7) | 5,274 | 96 (84 to 115) | 9.3 |
+| | 32 MB, never reached | 7.7 s (5.3 to 12) | 7,546 | 174 (118 to 244) | 17.6 |
+| | None | 7.5 s (5.2 to 12) | 7,500 | 141 (96 to 155) | 17.6 |
+| 1,000 | v0.8.0, none | 0.11 s (0.08 to 0.41) | | 10 (9 to 33) | |
+| | 1.5 MB | 0.37 s (0.26 to 0.44) | 1,594 | 37 (30 to 44) | 2.4 |
+| | 8 MB | 6.9 s (5.4 to 8.5) | 6,275 | 96 (89 to 109) | 9.7 |
+| | 32 MB | 43 s (38 to 67) | 33,295 | 99 (98 to 118) | 46.3 |
+| | None | 184 s (43 to 341) | 126,358 | 158 (134 to 227) | 177.6 |
+
+**Saving this work is slower than in v0.8.0, also with a limit.** That is a regression.
+
+What a limit costs afterwards, with 1,000 ticks. Every step but the first tick begins with a session that was just opened. A correction withdraws one observation. The operations are those that the call needs by itself, + those computed again.
+
+| Limit | Opening, millions of instructions | Peak heap at opening, MB | First tick | Correction near the end | In the middle | Near the start |
+|---|---:|---:|---:|---:|---:|---:|
+| None | 7,811 | 280 | 1,000 + 0 | 11 + 0 | 525 + 0 | 1,039 + 0 |
+| 32 MB | 2,876 | 70.6 | 1,000 + 0 | 11 + 0 | 525 + 525 | 1,039 + 11 |
+| 8 MB | 735 | 18.4 | 1,000 + 0 | 11 + 0 | 525 + 525 | 1,039 + 11 |
+| 1.5 MB | 152 | 3.1 | 1,000 + 0 | 11 + 0 | 525 + 525 | 1,039 + 11 |
+| 0.1 MB, less than one tick | 29 | 1.1 | 1,000 + 599,550 | 11 + 1,039 | 525 + 525 | 1,039 + 11 |
+
+A total reads only itself, so a correction computes again at most the ticks before it, for that one total. That took 5 to 10 ms in most runs. If your occurrences read each other, a deep correction costs much more, as in the long case above.
+
+**Begin with room for about ten ticks.** Here one more tick of 1,000 totals takes about 0.11 MB, and 1.5 MB holds the last 13 ticks. To find your own setting, for this work or any other:
+
+1. **What holds at the last tick:** the number of all occurrences, times the bytes of a value and 225. Count those too that never change.
+2. **What each further tick adds:** save after one more tick and read `Sessions::written()`. It is `rows` times 104 bytes, and `results` times the bytes of a value and 121. Take ten of these ticks, or a few more than you usually correct. If a use reaches back several ticks, add as many as the longest one does. Begin with the sum of both steps. If the same inputs come again and again, a save finds results that are there already, and `results` is too low. Step 3 shows that.
+3. **Try it.** Save the session if it runs, and **open the saved one with the new limit.** Call `settle`, save, and open it again. Run a tick and look at `Session::spent().restoring`. Open it again for a usual correction, and look again. Do not save these trials. If something large was computed again, double the limit and do all of this step again. **A larger limit alone brings nothing back,** and neither does saving on from the running session: it does not write again what was dropped after an earlier save. A session that was opened computes it in `settle`, and then saves it.
+4. **Time a save.** If it is too slow, take a smaller limit, but never less than the next tick needs: step 1, and step 2 for as many ticks as the longest use reaches back. With 0.1 MB the first tick computed 599,550 results again.
+
+Mixed work shows why step 1 counts everything. With 1,000 occurrences of which 50 change at each tick, ten ticks add only 0.12 MB, and what holds at the last tick takes 0.23 MB. With 0.17 MB in all, a tick computed 10,131 operations again. With the 0.35 MB that the steps give, neither a tick nor a correction 8 ticks back computed any.
+
+**Saving more often does not remove the cost of a save.** Each one writes the rows of all ticks since the last, as far as the limit has room. Saved in small steps, every row is written once and most are soon removed again. All saves of the same 1,000 ticks together, medians of three runs with the lowest and highest:
+
+| Limit | Saved | Rows written | Time of all saves | Instructions, millions |
+|---|---|---:|---:|---:|
+| 1.5 MB | once | 13,151 | 0.37 s (0.26 to 0.44) | 1,594 (1,593 to 1,595) |
+| 1.5 MB | every 100 ticks | 141,668 | 5.7 s (4.7 to 14) | 20,735 (20,714 to 20,856) |
+| 1.5 MB | every 10 ticks | 1,000,000 | 19 s (19 to 48) | 149,389 (149,065 to 150,056) |
+| None | once | 1,000,000 | 184 s (43 to 341) | 126,358 (120,704 to 133,700) |
+| None | every 100 ticks | 1,000,000 | 46 s (33 to 75) | 123,589 (123,148 to 124,444) |
+
+Without a limit the work is nearly the same for one save and for ten. The times of these two overlap, so they do not show that ten saves are faster.
+
+So save as often as you need to be safe against a stop, and not to make saving cheaper.
+
+A larger page cache for SQLite is not offered as a setting. Since v0.10.0 a save that goes on from one before [no longer reads the whole log](compute.md#saving-in-the-repository).
+
+### Opening without a limit is slower than in v0.8.0
+
+**This is a regression.** Opening reads every saved result, its values too. An `Archive` of v0.8.0 read a value only when something asked for it. What the limit left there takes memory as well. The same history of 2,000 occurrences and 2,000 ticks on both, with values of 8 bytes and nothing that reads an earlier tick, measured with another program that is not in this repository:
+
+| | Opening and first tick, millions of instructions | Elapsed | Peak heap, MB |
+|---|---:|---:|---:|
+| v0.8.0, no limit | 434 to 438 | about 0.5 s | 2.8 |
+| v0.9, no limit | 27,538 to 27,564 | 7 to 14 s, by load | 446 |
+| v0.9, 11.6 MB | 1,443 to 1,447 | about 0.45 s | 25 |
+| v0.8.0, 1.5 MB | 366 to 367 | about 0.3 s | 2.8 |
+| v0.9, 1.5 MB | 308 to 310 | about 0.07 s | 5.1 |
+| v0.9, 0.5 MB | 200 to 201 | about 0.04 s | 3.1 |
+
+So with a long history, set a limit. Since v0.10.0 opening with [`Options::held_ticks`](compute.md#limits-on-memory) does not read results outside of it. Opening that reads only what a call needs is not done yet.
+
+### Files and first saves without a limit are larger than in v0.8.0
+
+**This is a regression too.** Measured at `cd1b471` with a program that is not in this repository, values of 8 bytes and no limit:
+
+| | After 200 ticks | After 2,000 ticks |
+|---|---:|---:|
+| Size of all files, against v0.8.0 | 4.3 times | 5.5 times, 828 MB against 150 |
+| Read by the first save after a restart, with 585 new results | 47 MB | 318 MB |
+| Written by the save after a change at the middle of the history | 122 MB, against 9.0 | 4.23 GB, against 87.9 MB |
+
+With one tick the files took 1.22 times as much. **The rows that say where a result holds make the difference.** A result takes 136 bytes: 8 for its value, 32 each for the cause, the identity and the digest, and 32 for numbers. Each row that says where it holds takes 72, and 32 more if its provenance differs from the cause. On disk with the indexes, a result with one row takes 306 bytes, against 178 in v0.8.0. After 2,000 ticks there were 4.75 rows for each result, which made about 980 bytes against 177.
+
+That save took 124 billion instructions, against 3.9 in v0.8.0. With a limit of 3 MB it wrote 23 MB and took 3.6 billion. So set a limit before a long history is corrected far back.
+
+With a limit of 3 MB all files took 8.4 MB after 2,000 ticks. That drops old results, which are computed again when something needs them.
+
+## Indexes beside a graph
+
+[Two indexes](compute.md#opening-without-asking-the-consumer) let a session open without asking about every occurrence.
+
+```sh
+cargo test --release --locked -p knotrail --all-features --lib measure_indexes -- --ignored --nocapture
+```
+
+Each occurrence has one use of an earlier one, chosen at random. Bytes are those of the segments, with 48 for each object in the directory.
+
+| Occurrences | Who reads an earlier tick | Graph, bytes | Declared index, bytes | Objects | Order index, bytes | Objects |
+|---:|---|---:|---:|---:|---:|---:|
+| 10,000 | Nobody | 1,802,128 | 528 | 4 | 58,176 | 326 |
+| | One in ten | 1,829,752 | 19,448 | 64 | 58,176 | 326 |
+| | Everybody | 1,882,176 | 176,968 | 635 | 58,176 | 326 |
+| 100,000 | Nobody | 18,165,272 | 528 | 4 | 582,464 | 3,269 |
+| | One in ten | 18,441,696 | 194,160 | 644 | 582,464 | 3,269 |
+| | Everybody | 18,964,904 | 1,791,016 | 6,523 | 582,464 | 3,269 |
+| 1,000,000 | Nobody | 182,511,440 | 528 | 4 | 5,887,304 | 33,240 |
+| | One in ten | 185,276,864 | 1,952,992 | 6,551 | 5,887,304 | 33,240 |
+| | Everybody | 190,507,960 | 17,999,352 | 65,981 | 5,887,304 | 33,240 |
+
+So the first takes about 18 bytes for each occurrence that reads an earlier tick, and the second about 6 for every occurrence. A topic for one occurrence in ten adds about 94 bytes for each that has one.
+
+**One edit** exchanges the row of one occurrence, so that it reads another one, and an earlier tick if it did not before. These are the new objects of each index.
+
+| Occurrences | Declared: nobody | One in ten | Everybody | Order: nobody and one in ten | Everybody |
+|---:|---:|---:|---:|---:|---:|
+| 10,000 | 416 | 4,296 | 6,912 | 192 | 5,416 |
+| 100,000 | 416 | 7,152 | 11,520 | 192 | 4,856 |
+| 1,000,000 | 416 | 12,072 | 14,824 | 192 | 6,360 |
+
+192 bytes are the root alone: no height had to change. An edit at the start of a long chain changes the heights of all that rests on it, which is not measured here.
+
+**Finding ten readers** reads this many bytes, from the root of the index on:
+
+| Occurrences | Ten of all read an earlier tick | The first ten, if one in ten does | The first ten, if everybody does | Ten under one topic |
+|---:|---:|---:|---:|---:|
+| 10,000 | 228 | 762 | 4,821 | 2,792 |
+| 100,000 | 238 | 936 | 5,570 | 7,992 |
+| 1,000,000 | 388 | 2,473 | 6,333 | 12,171 |
+
+This was one run at commit `f05acec` on an M3 Max that others were using heavily, so no times are given. The bytes do not depend on that.
+
 ## A learner that is stopped and goes on
 
-Experimental. The [learner](../qualify/src/bin/learner/main.rs) predicts a number from eight named sensors. Every error moves its weights, and where errors stay large it adds an input to the graph. It has no storage of its own. The same learner on ordinary vectors, which uses nothing of the engine, says what every tick and every graph must be, bit for bit.
+The [learner](../qualify/src/bin/learner/main.rs) predicts a number from eight named sensors. Every error moves its weights, and where errors stay large it adds an input to the graph. It has no storage of its own. The same learner on ordinary vectors, which uses nothing of the engine, says what every tick and every graph must be, bit for bit.
 
 This goes through the ten steps of a consumer that learns, one by one, and prints what it found:
 
@@ -206,15 +623,17 @@ cargo run --release --locked -p knotrail-qualify --bin learner -- demonstrate NE
 | 1. Create | One process writes the graph, another one opens it. |
 | 2. Execute | 80 ticks. Each prediction and error is that of the reference. |
 | 3. Learn | Weights move at every tick, and six inputs are added. Both are edits that results proposed. |
-| 4. Persist only the changes | Each of 80 saves holds one tick, one graph and at most 24 results. In a graph ten times as large the evidence and results take the same bytes. |
-| 5. Stop | Some processes end by themselves. Seven send themselves `SIGKILL` inside a save, at a chosen value or graph: three before the evidence is there, among its ticks and among its results, four between two graphs, and one of these while it publishes what another one had left. |
-| 6. Reopen in another process | The next process to open finds the last complete save, runs nothing again and publishes the graphs that a killed one left. |
+| 4. Persist only the changes | Each of 80 saves holds one tick, one graph and at most 24 results, in one transaction. In a graph ten times as large they take the same bytes. |
+| 5. Stop | Some processes end by themselves. Three send themselves `SIGKILL` inside a save, at a chosen value: two among its ticks and one among its results. |
+| 6. Reopen in another process | The next process to open finds the last complete save with its graphs, and runs nothing again. |
 | 7. Continue | Later ticks are those of the reference. |
-| 8. Reconstruct earlier revisions | Every graph is read through its parents and every result from the archive, and nothing runs. |
+| 8. Reconstruct earlier revisions | Every graph is read through its parents and every result from the saved session, and nothing runs. |
 | 9. Branch, intervene, compare, roll back | Three changes to the past are compared and taken back. Each is kept on a branch from the graph where it was made, and learns on. One more branch starts at the last graph. |
 | 10. Match an independent reference | Eight courses, of which three are what a trial saw before it was dropped. |
 
-A [test](../qualify/tests/learner.rs) runs this. **Step 5 is shown for processes only**, not for a machine that loses power. Random moments are a run by hand, `learner kills NEW_DIRECTORY 2000 200`. In one such run 180 of 200 processes were killed in time, 72 of them before they had opened. 32 saves were cut off before the evidence was there and 50 between two graphs. All 1,923 ticks were those of the reference.
+A [test](../qualify/tests/learner.rs) runs this. **Step 5 is shown for processes only**, not for a machine that loses power. Random moments are a run by hand, `learner kills NEW_DIRECTORY 2000 200`. It has not been made since a session is saved with its graphs.
+
+**Measured with v0.8,** which saved a session in a file beside the repository and published each graph in a transaction of its own. The figures have not been taken again since a session is saved with its graphs.
 
 **What it costs over the size of the graph.** The second process, which starts where the first one ended. Each tick is saved, so 20 ticks are 20 saves, or 3 with ten million occurrences. Before is `main` without the v0.8 changes, and after is with them. Medians of one run each on a busy Mac:
 
@@ -288,15 +707,13 @@ learner learn DIRECTORY main 3 1
 **Measured again** at commit `c2f9782`, in three runs of the last command for each column, each run three ticks later than the one before. The first save wrote 41, 95, 78 and 70 KB in the first run, as in the table, and 54 to 103 KB in the later ones. Opening took 6 to 16 ms, 31 to 38 ms, 0.35 s and 3.4 to 4.0 s, less than the table has. The first save took 24 to 47, 32 to 43, 64 to 108 and 192 to 233 ms, **which after 20,000 ticks is three times what the table has.** The next saves took 14 to 24 ms there. The whole process took 0.11, 0.46, 4.2 and 38.6 billion instructions, with 32 and 316 MB at the two larger sizes. After 20,000 ticks 56 MB of evidence and results and 83 MB of learned graphs were on disk. The rows before were not measured again: the commit they were taken at is not recorded.
 
 - **A save costs what is new, the first one of a process too.** Before, that one wrote most of the file again.
-- **Many ticks in one save do not save much time**, because each graph is published in a transaction of its own. A thousand ticks at once took 8 to 11 s by hand. At commit `c2f9782` three such saves took 5.5 to 9.2 s, and twenty of them in one process 197 s.
-- **Opening grows with the number of ticks.** It derives every learned graph again from the first one and the evidence. That took about 1 ms for each tick in the table, and 0.2 ms when it was measured again. Nothing shortens it yet.
-- **Another name writes all evidence once more.** Starting a course under a new name after 20,000 ticks added 7.6 MB to the file and took 65 s in one run by hand, most of it for opening twice. At commit `c2f9782`, `learner fork DIRECTORY truth 1.0 NAME` three times added 7.6, 7.3 and 7.3 MB and took 9.7 to 11.6 s, of which opening twice took 6.8 to 7.7 s. Published graphs are shared.
+- **Opening grows with the number of ticks.** It derived every learned graph again from the first one and the evidence. That took about 1 ms for each tick in the table, and 0.2 ms when it was measured again. Learned graphs are now read from the repository.
 
 **Not shown:** power loss, more than 20,000 ticks, a learner that touches much of the graph, two learners in one file, a process killed while it starts a branch or tries a change, merging two courses, and a learned graph that was compacted. The rest of the graph is there to be large: the reference does not compare its values. The learner does the same whatever the size, so the large runs say nothing new about correctness.
 
 ## A trained model that learns while it reads
 
-Experimental. [`trained_learner`](../qualify/larql/examples/trained_learner/main.rs) runs TinyStories as a graph that reads one more token at each tick, and learns from every token that comes. Attention reads the keys and values of earlier ticks through delayed uses, so nothing of an earlier position runs again. LARQL computes the model's operations.
+[`trained_learner`](../qualify/larql/examples/trained_learner/main.rs) runs TinyStories as a graph that reads one more token at each tick, and learns from every token that comes. Attention reads the keys and values of earlier ticks through delayed uses, so nothing of an earlier position runs again. LARQL computes the model's operations.
 
 **What it learns.** The trained weights stay in the checkpoint. The graph has weights of its own on uses:
 
@@ -311,6 +728,8 @@ cargo run --release --locked --manifest-path qualify/larql/Cargo.toml \
 ```
 
 `random` in place of `CHECKPOINT` makes a small model of random weights, which [a test](../qualify/larql/tests/trained_learner.rs) uses. [Another one](../qualify/larql/tests/slope.rs) compares the slope with differences of the loss, since a formula that is wrong in both the learner and its reference would agree with itself. The crate is not in the workspace, so CI does not run it.
+
+The figures below, and what was checked on the two models, are from v0.8, which saved a session in a file beside the repository. Since then only the test with random weights ran.
 
 | Step | Checked on the 1M and 8M models, each with 75 operations and 180 tokens |
 |---|---|

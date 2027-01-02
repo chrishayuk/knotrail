@@ -1,6 +1,6 @@
 # Replacing part of a graph
 
-**Experimental**, with the `compute` feature. Publishing also needs `sqlite`. The API and the stored bytes will change.
+**Available, and can change with a minor release**, with the `compute` feature. Publishing also needs `sqlite`. The API and the stored bytes will change.
 
 A smaller formula, a cheaper model or a program can take the place of part of a graph if whatever reads that part cannot tell the difference. Knotrail checks the shape of a replacement, shows both versions to a contract that you supply and keeps what the contract saw. **You decide what counts as the same.**
 
@@ -36,7 +36,7 @@ Anything else is a `Misfit` that names the occurrence or use. The trial also lis
 
 ## Contracts
 
-A `Contract` observes one version at a time and compares what it saw. Its version must identify everything that decides, because a receipt is only comparable with evidence from the same contract.
+A `Contract` observes one version at a time and compares what it saw. `observe` gets a `Version`: the graph to look at, its part of the region, and the graph of the original, on which both versions run before the first tick of the candidate. Its span says from which tick the candidate runs and which ticks are judged. Its version must identify everything that decides, because a receipt is only comparable with evidence from the same contract.
 
 It reaches one of these verdicts:
 
@@ -44,12 +44,13 @@ It reaches one of these verdicts:
 |---|---|---|
 | `Accepted` | The candidate may replace the original | Publishes the commit and the receipt |
 | `Within { terms, furthest }` | The same, within [a tolerance](#a-tolerance) that you name | Publishes the commit and the receipt |
+| `Preferred { objective, original, candidate }` | **Not the same.** Your own [objective](#a-preference) prefers the candidate | Publishes the commit and the receipt |
 | `Rejected` | The evidence speaks against it | Writes nothing |
 | `Insufficient(text)` | The evidence decides neither way | Writes nothing |
 
 The text says what is missing, in your words. It is text so that a stored receipt explains itself without your code. Knotrail keeps it and never reads it. A program that has to act on the reason can work it out from the evidence, as `Panel::gap` does. There is no yes-or-no shortcut, because either answer would be wrong for insufficient evidence.
 
-`Panel` is a ready-made contract. It runs both versions on the same observations with your operations and compares results after every tick. An operation that refuses ends the trial without a verdict. Name further occurrences in `watched`, for example results in the region that nothing reads.
+`Panel` is a ready-made contract. It runs both versions on the same observations with your operations and compares results after every tick. If the replacement will be [taken up later](#taken-up-at-a-later-tick), set `from` to that tick. An operation that refuses ends the trial without a verdict. Name further occurrences in `watched`, for example results in the region that nothing reads.
 
 | `Scope` | Runs | Compares | Use it when |
 |---|---|---|---|
@@ -91,13 +92,67 @@ Tolerant {
 
 It holds a copy of every compared value of both versions for every tick while it runs. The receipt holds only their identities.
 
+## A preference
+
+A replacement can change behaviour on purpose, because an objective of yours prefers what comes out. Your contract then returns `Preferred`, with the name and version of the objective and the two scores that you gave. Knotrail keeps them as text and never compares or reads them.
+
+- **It is no equivalence and never becomes one.** `requalify` and `requalify_at` report the verdict that your contract gives then, and a stored preference is not read as any other verdict.
+- **`Panel` and `Tolerant` never return it.** They compare behaviour and know no objective.
+- **You answer for the scores.** The receipt shows which scores were given, not that they were measured well.
+
+## Taken up at a later tick
+
+**What a trial accepts from one first tick can serve other values if it is taken up at another. `Panel::from` says at which tick to judge it. With zero, the replacement is there from the start.**
+
+From then on the replacement reads its own past. At ticks before it was taken up it was not in the graph, so a delayed read of an occurrence that only the replacement has gives "before the start". Take a running sum that is moved to another ID, with 1 given at every tick:
+
+| Tick | 0 | 1 | 2 | 3 | 4 | 5 |
+|---|---:|---:|---:|---:|---:|---:|
+| The original | 1 | 2 | 3 | 4 | 5 | 6 |
+| The replacement, from the start | 1 | 2 | 3 | 4 | 5 | 6 |
+| The replacement, taken up at tick 3 | 1 | 2 | 3 | **1** | **2** | **3** |
+
+It stays wrong for as long as the sum runs. A panel with `from: 0` accepts, `requalify` reproduces the receipt, and `Evolution::check` finds no fault, because this is what the graphs give. [A test](../tests/late_start.rs) shows all of that. A panel with `from: 3` rejects.
+
+**With `from`, both versions run on the original up to that tick.** There the candidate is taken up as an `Evolution` or `Session::revise_from` would do it: earlier ticks keep their results and it has none of its own there. Ticks from there on are compared, and only they count towards `needed`. If the history ends before, the verdict is `Insufficient`. [Tests](../tests/trial_from_tick.rs) compare what the panel sees with what an evolution serves, for every first tick of a short history.
+
+**The direct readers of the region are compared too,** also with `Scope::Readers`. What the region gives can be the same at every compared tick, and a reader still be wrong. Take a part without any state that passes on what is given. It is moved to another ID at tick 3, and its reader gives what the part had a tick before:
+
+| Tick | 2 | 3 | 4 |
+|---|---:|---:|---:|
+| Given, and so what the part gives in both versions | 12 | 13 | 14 |
+| The reader, with the original | 11 | 12 | 13 |
+| The reader, with the replacement taken up at tick 3 | 11 | **nothing** | 13 |
+
+At tick 3 the reader asks for tick 2, when the new part was not there. That tick is not among those compared, so only the reader shows it. So a replacement that changes a reader on purpose in a way that you allow needs a contract of your own. With `from: 0` this scope compares only the uses, since every tick that a use can read is compared.
+
+**A receipt says which history was judged.** `Receipt::span` holds the tick from which the replacement ran and the ticks that were compared. For `Panel` that is `from` and the rest of the history. The engine keeps what a contract says there and does not check it, so for a contract of your own it is your word. `requalify` and `requalify_at` refuse a contract for another first tick as `Refusal::OtherStart`, before anything runs. **An evolution does not look at receipts,** so nothing stops it from taking up a replacement at a tick that no receipt is about.
+
+**What to do:** judge a replacement on the history that it will really have.
+
+- **Publish and run anew.** A new session or evolution on the new commit computes every tick with it, which is what the panel judged. So does `Session::revise`, because a session has one graph for all ticks.
+- **If an evolution is to take it up later,** set `from` to the first tick that will run on it, and give the panel the real history up to there. The verdict is about that tick and that history. Another first tick needs another trial.
+- **Keep the IDs of what has a past.** An occurrence that stays in the graph under its ID keeps its earlier results. That is no proof: what it reads can still be new.
+
+**What it took.** `Trial::original.effort` and `Trial::candidate.effort` count the operations that were examined, that ran, and whose result was found instead, over the compared ticks. An operation that nothing touched is not examined. The numbers depend on what was remembered. They are not in the receipt, and no verdict of `Panel` or `Tolerant` uses them. A contract of your own counts by adding each trace to `Version::effort`.
+
+**Judge enough ticks after the first one.** What a delayed use lacks shows only once something reads it. Judged at one tick, a wrong replacement with a delay of two is accepted, and differs soon after. Judge at least as many ticks as the longest delay plus one. Where delayed uses follow one another, down to the reader, add their delays first. **Nothing checks this:** the verdict rests on the evidence, and that does not hold the delays. **For a running total no number of ticks is enough.** It can agree for as long as you look and differ at the next tick.
+
+An accepted trial never says that two computations are the same. It says that they agreed on what was judged.
+
 ## Publishing
 
 `substitute` publishes the commit and its receipt in one transaction. Anything that is not accepted writes nothing, and `Receipt::keep` stores the receipt of such a trial if you want it. One with insufficient evidence can be asked again with `requalify` when there is more. No lock is held while the contract observes. If the branch moves meanwhile, the proposal is refused.
 
 A receipt holds the edits, so the candidate of any trial can be built again and gets the same identity. Backups and compaction keep receipts.
 
-Receipts are written in format 2, which ends with a digest that shows damage. The digest does not show who wrote it. A receipt within a tolerance has format 3, so a version that knows no tolerance refuses it and cannot take it for an exact one. Receipts in format 1, from v0.6.1 and before, are still read and keep the verdict that they recorded.
+New receipts are written in format 4, which ends with a digest that shows damage. The digest does not show who wrote it. A version before v0.9 refuses them, and then lists none of the receipts in that repository.
+
+Receipts in formats 1, 2 and 3 are still read. Commits, region, edits, contract and verdict mean what they meant, and one in format 2 or 3 is written again byte for byte, so its checks are still found. **One thing can no longer be told.** [Causes](causes.md) are built by other rules since v0.9. The engine puts none into a receipt, but a value can hold one if an operation reads the history of its input, and so can the evidence of your own contract. So `Receipt::causes` says under which rules the evidence was made. If `requalify` finds other evidence than an older receipt has, `is_reproduced` is `None` and not `false`.
+
+They name no first tick, and count as from the start.
+
+A check is written in format 2, which also names the span. Format 1 is still read.
 
 What counts is in the evidence in full: each use of the region and each watched occurrence, for every tick. Of the other results that `Scope::Graph` compares there is one digest for each tick. It shows that one of them differs and not which. To see which, run the trial again. Up to v0.7.7 all of them were listed. `Panel` has another version since, so requalifying an old receipt with it is a new judgement and not a reproduction.
 
@@ -120,6 +175,8 @@ The answer holds a `Check`: which receipt it is about, by digest, the commit it 
 | Takes the replacement back | `Displaced::Gone` |
 
 As in a merge, a row is one part. If the replacement pointed a reader at another occurrence, any later change to the row of that reader counts as a change of the replacement. A commit that does not come after the replacement gives `Displaced::Never`. None of these is a verdict.
+
+If the store cannot find an object, the question is refused as `Error::Incomplete`, which says nothing about the replacement. Load the repository again and ask again. In v0.9.0 the answer could be `Displaced::Changed` or `Displaced::Never` then, for the same reason as [a conflict that is none](ordered2.md#a-conflict-that-is-none).
 
 A second replacement elsewhere is one more later edit. Each can then be asked in the presence of the other.
 
@@ -163,6 +220,7 @@ Knotrail deletes nothing by itself.
   The 16-bit block was published under its terms, checked again after an edit that also read the block in a new place, and taken back to exactly the commit it had been compared with. Layers 0 and 7 gave the same verdicts.
 - There the evidence of a receipt for 4 ticks takes 6,272 bytes, where it took 394,928.
 - Receipts written by v0.7.7 are read and written again byte for byte.
+- A preference is published, reproduced and found again in a later commit as a preference. With any single bit of its stored form changed and the digest made to fit, no other verdict is read.
 - An independent review attacked the first version with 25 tests. Its findings are fixed or described above, and the tests for them are part of the suite.
 
 ## Not shown

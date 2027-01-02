@@ -1,11 +1,12 @@
 """Install a wheel as a user would, and try it, also with a wrong library.
 
-python3 bindings/python/check_wheel.py WHEEL [SEQUENCE PANICS]
+python3 bindings/python/check_wheel.py WHEEL [EXAMPLES PANICS]
 
 It makes a virtual environment in a new directory elsewhere, with nothing of
-Rust on the PATH and no variable of Knotrail. The two programs are for the tests
-of the binding, which bindings/wheel.sh builds. Without them only the small
-program and the wrong libraries are tried.
+Rust on the PATH and no variable of Knotrail. The directory of the Rust examples
+and the library that panics are for the tests of the binding. bindings/wheel.sh
+builds them. Without them only the small programs and the wrong libraries are
+tried.
 """
 
 import os
@@ -35,12 +36,27 @@ if sys.argv[1] == "write":
             kt.SetRow(2, [kt.Use(id=1, target=1, weight=0.3)])], branch="main")
         session = kt.Session(store, commit, operations)
         session.observe({1: 100.0})
-        session.save("saved", "bill")
+        session.save("bill")
 else:
     with kt.Store("graphs") as store:
-        session = kt.Session.resume(store, "saved", "bill", operations)
+        session = kt.Session.resume(store, "bill", operations)
         session.intervene(0, 1, 50.0)
         print(session.result(0, 2).value)
+"""
+
+# The same with the layer that most people begin with.
+GRAPH = """
+import sys
+from knotrail import Graph
+if sys.argv[1] == "write":
+    graph = Graph()
+    x = graph.input("x")
+    y = (3 * x + 7).named("y")
+    graph.run(y, x=10)
+    graph.save("line")
+else:
+    graph = Graph.open("line")
+    print(graph.run(graph["y"], x=20), graph.work.ran)
 """
 
 
@@ -130,15 +146,15 @@ def wrong(python, installed, place, names):
     broken("a damaged library", shortened, "ImportError", "damaged", "pip install")
     broken("a library of another version", replaced("_version.py", version, "9.9.9"),
            "ImportError", "9.9.9", version, "pip install")
-    broken("a library of another format", replaced("_library.py", "\nFORMAT = 1\n",
+    broken("a library of another format", replaced("_library.py", "\nFORMAT = 2\n",
                                                    "\nFORMAT = 999\n"),
-           "WrongFormat", "format 1,", "format 999")
+           "WrongFormat", "format 2,", "format 999")
 
 
 def main():
     if len(sys.argv) not in (2, 4):
         fail(__doc__)
-    wheel, *programs = (Path(name).resolve() for name in sys.argv[1:])
+    wheel, *tested = (Path(name).resolve() for name in sys.argv[1:])
     inspect(wheel)
     names = bare()
     with tempfile.TemporaryDirectory() as directory:
@@ -153,14 +169,21 @@ def main():
         shown = run(python, "-c", PROGRAM, "read", cwd=empty, names=names)
         if shown != "15.0\n":
             fail(f"the small program shows {shown!r}")
-        print("a small program: right, also after a restart")
+        run(python, "-c", GRAPH, "write", cwd=empty, names=names)
+        shown = run(python, "-c", GRAPH, "read", cwd=empty, names=names)
+        if shown != "67.0 2\n":
+            fail(f"the small graph shows {shown!r}")
+        print("two small programs: right, also after a restart")
         installed = Path(run(python, "-c", "import knotrail; print(knotrail.__path__[0])",
                              cwd=empty, names=names).strip())
         wrong(python, installed, place, names)
-        if programs:
-            # Both are for the tests alone. The package itself is told nothing.
-            told = dict(names, KNOTRAIL_SEQUENCE=str(programs[0]), KNOTRAIL_PANICS=str(programs[1]),
-                        PYTHONDONTWRITEBYTECODE="1")
+        if tested:
+            # These are for the tests alone. The package itself is told nothing.
+            examples, panics = tested
+            suffix = ".exe" if os.name == "nt" else ""
+            told = dict(names, KNOTRAIL_PANICS=str(panics), PYTHONDONTWRITEBYTECODE="1")
+            for name in ("sequence", "arithmetic", "guide"):
+                told[f"KNOTRAIL_{name.upper()}"] = str(examples / (name + suffix))
             print(run(python, HERE / "tests" / "all.py", cwd=empty, names=told))
     print("check_wheel: all is well")
 

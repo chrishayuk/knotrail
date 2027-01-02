@@ -1,9 +1,6 @@
 //! What a file is, so that a command can say what it was given.
-use knotrail::{
-    journal::Journal,
-    ordered2::{Failure, Repository},
-};
-use knotrail_cli::{Result, CAP};
+use crate::Result;
+use knotrail::ordered2::{Recognised, Repository};
 use std::{
     fmt,
     fs::{self, File},
@@ -14,10 +11,15 @@ use std::{
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Snapshot,
-    Journal,
     Repository,
+    /// A repository that a version before 0.9 wrote.
+    Older,
+    /// Sessions that a version before 0.9 saved in a file of their own.
+    Sessions,
     /// Part of a repository, in a file of its own.
     Pack,
+    /// A database of something else, or a journal of ordered1, which only the
+    /// converter can tell apart.
     Database,
     Directory,
     Unknown,
@@ -33,9 +35,10 @@ impl fmt::Display for Kind {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::Snapshot => "an ordered1 snapshot",
-            Self::Journal => "an ordered1 journal",
-            Self::Repository => "an ordered2 repository",
-            Self::Pack => "a pack of an ordered2 repository",
+            Self::Repository => "a repository",
+            Self::Older => "a repository of an older format, written by v0.4 to v0.8",
+            Self::Sessions => "a file of sessions saved by v0.4 to v0.8",
+            Self::Pack => "a pack of a repository",
             Self::Database => "a SQLite database of something else",
             Self::Directory => "a directory",
             Self::Unknown => "nothing that knotrail knows",
@@ -69,47 +72,42 @@ impl Kind {
         })
     }
     fn of_database(file: &str) -> Result<Self> {
-        let is_empty = Repository::look(Path::new(file), |repository| {
-            Ok(repository.branches()?.is_empty())
-        });
-        match is_empty {
-            Ok(false) => Ok(Self::Repository),
-            // Before 0.8 the library could add its tables to a journal.
-            Ok(true) if is_journal(file) => Ok(Self::Journal),
-            Ok(true) => Ok(Self::Repository),
-            Err(Failure::Io(e)) if e.kind() == ErrorKind::Unsupported => match is_journal(file) {
-                true => Ok(Self::Journal),
-                false => Ok(Self::Database),
+        let what = Repository::recognise(Path::new(file));
+        Ok(
+            match what.map_err(|e| format!("{file} cannot be read: {e}"))? {
+                Recognised::Repository => Self::Repository,
+                Recognised::Older => Self::Older,
+                Recognised::Sessions => Self::Sessions,
+                Recognised::Other => Self::Database,
             },
-            Err(e) => Err(format!("{file} cannot be read: {e}")),
-        }
+        )
     }
     /// What can be done with it instead.
     const fn hint(self) -> &'static str {
         match self {
-            Self::Snapshot => "Use inspect, verify, query or view",
-            Self::Journal => "Use audit, restore or migrate",
-            Self::Repository => "Use inspect, log, show, diff, audit, reach or why",
+            Self::Snapshot => "Turn it into one with knotrail-convert",
+            Self::Older => "knotrail-convert converts it",
+            Self::Sessions => "This version does not read it. knotrail v0.7.7 does, and v0.8 too if v0.4.2 or later \
+                 wrote it",
             Self::Pack => {
                 "Name the repository, which is the file beside it that its name begins with"
             }
             Self::Directory => "The repository of a live graph is graph.db in its directory",
-            Self::Database | Self::Unknown => "See knotrail --help",
+            Self::Database => {
+                "If it is an ordered1 journal, turn it into a repository with knotrail-convert"
+            }
+            Self::Repository | Self::Unknown => "See knotrail --help",
         }
     }
-    /// Refuse a file of another kind than a command reads.
-    pub fn expect(self, file: &str, command: &str) -> Result<()> {
-        let found = Self::of(file)?;
-        if found == self || self == Self::Journal && is_journal(file) {
-            return Ok(());
+    /// Refuse whatever is no repository.
+    pub fn expect_repository(file: &str) -> Result<()> {
+        match Self::of(file)? {
+            Self::Repository => Ok(()),
+            older @ Self::Older => Err(format!("{file} is {older}. {}", older.hint())),
+            found => Err(format!(
+                "{file} is {found} and not a repository. {}",
+                found.hint()
+            )),
         }
-        Err(format!(
-            "{file} is {found}, and {command} reads {self}. {}",
-            found.hint()
-        ))
     }
-}
-/// Asks for the first thing that every journal has.
-fn is_journal(file: &str) -> bool {
-    Journal::read_only(Path::new(file), CAP).is_ok_and(|journal| journal.head().is_ok())
 }

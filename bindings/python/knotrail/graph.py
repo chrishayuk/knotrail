@@ -93,6 +93,10 @@ def a_use(raw):
                properties(raw["properties"]), raw["origin"])
 
 
+def entry(raw):
+    return raw and (raw[0], bytes.fromhex(raw[1]))
+
+
 class PutNode(NamedTuple):
     id: int
     declaration: Declaration
@@ -179,12 +183,6 @@ class Store(Handle):
         return bytes.fromhex(self._call(
             "merge", ours=ours.hex(), theirs=theirs.hex(), branch=branch, commits=commits))
 
-    def import_snapshot(self, snapshot, expected=None, branch=None):
-        """Commit an ordered1 snapshot. Give the digest you expect, if you know it."""
-        return bytes.fromhex(self._call(
-            "import", snapshot=snapshot.hex(), pin=(expected or pin(snapshot)).hex(),
-            branch=branch))
-
     def attach(self, segment, expected):
         """Add the commits of a segment, if it has this digest."""
         self._call("attach", segment=segment.hex(), pin=expected.hex())
@@ -194,7 +192,14 @@ class Store(Handle):
         return {name: bytes.fromhex(tip) for name, tip in self._call("heads")}
 
     def start_branch(self, name, origin):
-        return bytes.fromhex(self._call("branch", name=name, **{"from": origin}))
+        """Start a branch at the tip of another one, or at any published commit."""
+        where = {"from": origin} if isinstance(origin, str) else {"commit": origin.hex()}
+        return bytes.fromhex(self._call("branch", name=name, **where))
+
+    def saved(self, name):
+        """How many entries the session of this name has in the repository, and the
+        digest of the last one. None if there is no such session."""
+        return entry(self._call("saved", name=name))
 
     def verify(self, commit, commits=COMMITS):
         """Check a commit and everything before it. Returns the number of commits."""

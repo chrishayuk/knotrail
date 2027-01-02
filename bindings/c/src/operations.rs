@@ -2,21 +2,25 @@
 use crate::{
     boundary::Host,
     refused::Refused,
-    wire::{a_use, count, hex, list, node, only, option, pin, text, unhex},
+    wire::{a_use, count, flag, hex, list, node, only, option, pin, text, unhex},
 };
 use knotrail::{
-    compute::{Call, Codec, Dependence, Input, Operations, Read, Wait},
+    compute::{Call, Codec, Dependence, Input, Methods, Operations, Read, Wait},
     ordered2::{Occurrence, Outgoing},
     Id, Pin,
 };
 use serde_json::{json, Value};
 use std::{
-    collections::HashMap,
-    sync::{Mutex, PoisonError},
+    collections::{HashMap, HashSet},
+    sync::{Arc, Mutex, PoisonError},
 };
+
+/// Values by identity.
+pub(crate) type Kept = Arc<Mutex<HashMap<Pin, Vec<u8>>>>;
 
 /// What uses with one label mean. Declared up front instead of asked, because
 /// the engine looks at every use, and an answer must not change anyway.
+#[derive(Clone)]
 struct Role {
     delay: u64,
     is_candidate: bool,
@@ -29,16 +33,15 @@ pub(crate) struct Hosted {
     roles: HashMap<String, Role>,
     /// By the label of the occurrence.
     methods: HashMap<String, Pin>,
+    /// Labels of occurrences that wait until something is observed there.
+    observed: HashSet<String>,
     selects: bool,
     waits: bool,
     host: Mutex<Option<Host>>,
-}
-fn flag(from: &Value, name: &str) -> Result<bool, Refused> {
-    let flag = option(&from[name], |value| {
-        let flag = value.as_bool();
-        flag.ok_or_else(|| Refused::request(format!("{name} must be true or false")))
-    })?;
-    Ok(flag.unwrap_or(false))
+    /// Where to keep every value, for evidence that has only identities.
+    kept: Option<Kept>,
+    /// Results that are known already, by occurrence. Nobody is asked for these.
+    known: Mutex<HashMap<Id, Vec<u8>>>,
 }
 fn entries<T>(
     from: &Value,
@@ -69,16 +72,47 @@ fn role(from: &Value) -> Result<Role, Refused> {
 }
 impl Hosted {
     pub fn new(from: &Value) -> Result<Self, Refused> {
-        let fields = ["version", "roles", "methods", "selects", "waits"];
+        let fields = [
+            "version", "roles", "methods", "observed", "selects", "waits",
+        ];
         only(from, "operations", &fields)?;
         Ok(Self {
             version: pin(&from["version"])?,
             roles: entries(from, "roles", role)?,
             methods: entries(from, "methods", pin)?,
+            observed: option(&from["observed"], |_| labels(from, "observed"))?.unwrap_or_default(),
             selects: flag(from, "selects")?,
             waits: flag(from, "waits")?,
             host: Mutex::default(),
+            kept: None,
+            known: Mutex::default(),
         })
+    }
+    /// The same operations for another session, with a host of their own.
+    pub fn twin(&self, host: Option<Host>, kept: &Kept) -> Self {
+        Self {
+            kept: Some(kept.clone()),
+            ..self.another(host)
+        }
+    }
+    /// The same operations once more, with nothing kept or known.
+    pub fn another(&self, host: Option<Host>) -> Self {
+        Self {
+            version: self.version,
+            roles: self.roles.clone(),
+            methods: self.methods.clone(),
+            observed: self.observed.clone(),
+            selects: self.selects,
+            waits: self.waits,
+            host: Mutex::new(host),
+            kept: None,
+            known: Mutex::default(),
+        }
+    }
+    /// Take these as the results of whatever runs from now on. Whoever says so has
+    /// to compare the causes afterwards.
+    pub fn take_as_known(&self, known: HashMap<Id, Vec<u8>>) {
+        *self.known.lock().unwrap_or_else(PoisonError::into_inner) = known;
     }
     /// Use this host from now on, or none.
     pub fn attach(&self, host: Option<Host>) {
@@ -112,6 +146,11 @@ impl Hosted {
             _ => Err("error must be text".into()),
         }
     }
+}
+fn labels(from: &Value, name: &str) -> Result<HashSet<String>, Refused> {
+    let labels = list(from, name)?.iter().map(Value::as_str);
+    let labels: Option<_> = labels.map(|label| label.map(String::from)).collect();
+    labels.ok_or_else(|| Refused::request(format!("{name} must be a list of labels")))
 }
 fn message(refused: Refused) -> String {
     let message = text(&refused.0, "message").map(String::from);
@@ -148,21 +187,51 @@ fn input(input: &Input<'_, Vec<u8>>) -> Value {
     out["history"] = input.history().map(|pin| hex(&pin)).into();
     out
 }
+/// The host declares them by label, so what it declared names them all.
+impl Methods for Hosted {
+    fn name(&self) -> Pin {
+        let mut all: Vec<_> = self.methods.iter().collect();
+        all.sort_unstable();
+        let mut bytes = vec![];
+        for (label, method) in all {
+            bytes.extend((label.len() as u64).to_le_bytes());
+            bytes.extend(label.as_bytes());
+            bytes.extend(method);
+        }
+        knotrail::pin(&bytes)
+    }
+    fn of(&self, node: &Occurrence<'_>) -> Option<Pin> {
+        self.methods.get(node.record.label).copied()
+    }
+}
 impl Operations for Hosted {
     type Value = Vec<u8>;
     type Error = String;
     fn version(&self) -> Pin {
         self.version
     }
-    fn method(&self, node: &Occurrence<'_>) -> Option<Pin> {
-        self.methods.get(node.record.label).copied()
+    fn methods(&self) -> Option<&dyn Methods> {
+        (!self.methods.is_empty()).then_some(self)
     }
     fn run(&self, call: Call<'_, Vec<u8>>) -> Result<Vec<u8>, String> {
+        let known = self.known.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(value) = known.get(&call.node.id) {
+            // The engine notes what is read, and a change of anything else runs nothing.
+            // The host is told of every input, so this one was made from all of them.
+            call.inputs.iter().for_each(|one| _ = input(one));
+            return Ok(value.clone());
+        }
+        drop(known);
         let reply = self.ask("run", "value", &call)?;
         unhex(&reply["value"]).map_err(message)
     }
     fn identity(&self, value: &Vec<u8>) -> Pin {
-        knotrail::pin(value)
+        let identity = knotrail::pin(value);
+        if let Some(kept) = &self.kept {
+            let mut kept = kept.lock().unwrap_or_else(PoisonError::into_inner);
+            kept.entry(identity).or_insert_with(|| value.clone());
+        }
+        identity
     }
     fn delay(&self, edge: &Outgoing<'_>) -> u64 {
         self.role(edge).map_or(0, |role| role.delay)
@@ -184,6 +253,9 @@ impl Operations for Hosted {
         ids.ok_or_else(|| "a selected use is named by its ID".into())
     }
     fn waits(&self, call: &Call<'_, Vec<u8>>) -> Result<Vec<Wait>, String> {
+        if call.observed.is_none() && self.observed.contains(call.node.record.label) {
+            return Ok(vec![Wait::Observation]);
+        }
         if !self.waits {
             return Ok(vec![]);
         }
@@ -207,6 +279,9 @@ impl Operations for Hosted {
 pub(crate) struct Raw;
 impl Codec for Raw {
     type Value = Vec<u8>;
+    fn version(&self) -> Pin {
+        knotrail::pin(b"the bytes themselves")
+    }
     fn encode(&self, value: &Vec<u8>) -> Vec<u8> {
         value.clone()
     }

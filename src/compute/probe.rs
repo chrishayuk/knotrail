@@ -65,6 +65,15 @@ impl<O: Operations> Probe<'_, O> {
     pub fn revise(&mut self, graph: &Graph<'_>) -> Result<Trace, Refusal<O::Error>> {
         self.0.revise(graph)
     }
+    /// See [`Session::revise_from`]. Nothing is logged, so there is no reason to
+    /// give.
+    pub fn revise_from(
+        &mut self,
+        graph: &Graph<'_>,
+        from: u64,
+    ) -> Result<Trace, Refusal<O::Error>> {
+        self.0.revise_from(graph, from, None)
+    }
     /// See [`Session::intervene`].
     pub fn intervene(
         &mut self,
@@ -115,6 +124,11 @@ impl<O: Operations> Probe<'_, O> {
     /// as having run. At a tick that the probe added, operations that it did
     /// not look at are missing. They stood as at the tick before when it was
     /// added.
+    ///
+    /// **This is complete from [`Session::held_from`] on and says nothing of earlier
+    /// ticks,** whose results are not held. Before the probe a result can also have been
+    /// [lost](Status::Lost). Then nobody can say whether it is another one now, and it is
+    /// listed.
     pub fn effects(&self) -> Vec<Effect<'_, O::Value>> {
         effects(self.0)
     }
@@ -122,15 +136,20 @@ impl<O: Operations> Probe<'_, O> {
 pub(super) fn effects<O: Operations>(session: &Session<O>) -> Vec<Effect<'_, O::Value>> {
     let state = session.state();
     let before = state.before_probe().into_iter();
+    let held_from = session.held_from();
+    let before = before.filter(|(place, _)| place.0 >= held_from);
     let effects = before.filter_map(|(place, before)| {
         let after = state.current(place);
-        (!is_same(before, after)).then(|| Effect {
+        let is_unknown = before.is_none() && state.was_lost(place);
+        let lost = || is_unknown.then_some(Status::Lost);
+        (is_unknown || !is_same(before, after)).then(|| Effect {
             tick: place.0,
             node: place.1,
-            before: before.map(Kept::status),
-            after: after.map(Kept::status),
+            before: before.map(Kept::status).or_else(lost),
+            after: session.status(place.0, place.1),
         })
     });
+    let effects = effects.filter(|effect| !matches!(effect.after, Some(Status::Lost)));
     effects.collect()
 }
 fn is_same<V>(before: Option<&Kept<V>>, after: Option<&Kept<V>>) -> bool {

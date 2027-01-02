@@ -3,45 +3,45 @@ use super::{
     build::{raise, Builder},
     chunk::{Chunk, Link},
     read::Cursor,
-    Key, Shape,
+    Key, Shape, WORDS,
 };
 use crate::{
     ordered2::store::{Objects, Stage},
     Error, Pin,
 };
-use std::collections::BTreeMap;
+use std::{borrow::Cow, collections::BTreeMap};
 
 /// New values by key. None removes an entry that must exist.
-pub(crate) type Changes = BTreeMap<Key, Option<Vec<u8>>>;
+pub(crate) type Changes<'v, const W: usize = WORDS> = BTreeMap<Key<W>, Option<Cow<'v, [u8]>>>;
 
 /// Chunks replaced at one level.
-struct Replaced {
-    old: Vec<Link>,
-    new: Vec<Link>,
+struct Replaced<const W: usize> {
+    old: Vec<Link<W>>,
+    new: Vec<Link<W>>,
 }
-impl Replaced {
+impl<const W: usize> Replaced<W> {
     /// The same replacement seen as edits to the parent level.
-    fn into_changes(self) -> Changes {
-        let mut out: Changes = self.old.iter().map(|l| (l.last, None)).collect();
-        let old: BTreeMap<Key, Link> = self.old.iter().map(|l| (l.last, *l)).collect();
+    fn into_changes(self) -> Changes<'static, W> {
+        let mut out: Changes<'static, W> = self.old.iter().map(|l| (l.last, None)).collect();
+        let old: BTreeMap<Key<W>, Link<W>> = self.old.iter().map(|l| (l.last, *l)).collect();
         for link in self.new {
             if old.get(&link.last) == Some(&link) {
                 out.remove(&link.last);
             } else {
-                out.insert(link.last, Some(link.encode().to_vec()));
+                out.insert(link.last, Some(link.encode().to_vec().into()));
             }
         }
         out
     }
 }
 /// Replay changes over one level, reading only the chunks they affect.
-fn rechunk(
+fn rechunk<const W: usize>(
     stage: &mut Stage,
-    mut at: Cursor<'_, impl Objects>,
-    shape: Shape,
+    mut at: Cursor<'_, impl Objects, W>,
+    shape: Shape<W>,
     level: u8,
-    changes: Changes,
-) -> Result<Replaced, Error> {
+    changes: Changes<'_, W>,
+) -> Result<Replaced<W>, Error> {
     let mut b = Builder::new(shape, level);
     let mut old = vec![];
     let mut todo = changes.into_iter().peekable();
@@ -75,18 +75,24 @@ fn rechunk(
             at.advance()?;
         }
     }
-    Ok(Replaced {
-        old,
-        new: b.finish(stage),
-    })
+    let new = b.finish(stage);
+    #[cfg(feature = "dense")]
+    for link in &new {
+        // The first that ends where this one does or later. Both lists are in order.
+        let at = old.partition_point(|old: &Link<W>| old.last < link.last);
+        if let Some(old) = old.get(at).or(old.last()) {
+            stage.replaces(link.pin, old.pin);
+        }
+    }
+    Ok(Replaced { old, new })
 }
 /// Apply changes. The result equals a fresh build of the final map.
-pub(crate) fn update(
+pub(crate) fn update<const W: usize>(
     stage: &mut Stage,
     store: &impl Objects,
-    shape: Shape,
+    shape: Shape<W>,
     root: &Pin,
-    mut changes: Changes,
+    mut changes: Changes<'_, W>,
 ) -> Result<Pin, Error> {
     let height = Chunk::open(store.get(root)?, shape)?.level;
     for level in 0..height {
@@ -101,11 +107,14 @@ pub(crate) fn update(
     }
     let at = Cursor::new(store, shape, root, height)?;
     let top = rechunk(stage, at, shape, height, changes)?.new;
-    let root = raise(stage, shape, top, height)?;
-    shrink(stage, shape, root)
+    let made = raise(stage, shape, top, height)?;
+    // No link leads to the top, so it was not noted with the others.
+    #[cfg(feature = "dense")]
+    stage.replaces(made, *root);
+    shrink(stage, shape, made)
 }
 /// Removals can leave a chain of single children above the real root.
-fn shrink(stage: &mut Stage, shape: Shape, mut root: Pin) -> Result<Pin, Error> {
+fn shrink<const W: usize>(stage: &mut Stage, shape: Shape<W>, mut root: Pin) -> Result<Pin, Error> {
     loop {
         let c = Chunk::open(stage.get(&root)?, shape)?;
         if c.level == 0 || c.len > 1 {
@@ -132,8 +141,8 @@ mod tests {
             .unwrap();
         store
     }
-    fn change(id: u64) -> Changes {
-        Changes::from([([id, 0, 0], Some(b"node".to_vec()))])
+    fn change(id: u64) -> Changes<'static> {
+        Changes::from([([id, 0, 0], Some(b"node".into()))])
     }
     /// Every chunk names the one below it many times over, so a few of them
     /// once stood for more entries than anything could visit.
@@ -269,7 +278,7 @@ mod tests {
         kept.attach(store.bytes(), store.pin(), crate::ordered2::Verify::Now)
             .unwrap();
         let mut stage = Stage::new(&kept);
-        let changes = Changes::from([(between, Some(b"node".to_vec()))]);
+        let changes = Changes::from([(between, Some(b"node".into()))]);
         let updated = update(&mut stage, &kept, shape, &forged, changes);
         assert_eq!(updated, Err(Error::Invalid));
         assert_eq!(get(&kept, shape, &forged, &between), Err(Error::Invalid));

@@ -1,6 +1,6 @@
 # API of v0.8
 
-**What v0.8.0 changed, and [how to move to it from v0.7.7](#moving-from-v077).** It covers `compute` and `ordered2`, and says what happened to the modules around them. The last section lists what was decided and why.
+**What v0.8.0 changed, and [how to move to it from v0.7.7](#moving-from-v077).** It covers `compute` and `ordered2` as they were then. v0.9 has no `Archive` any more: `Sessions` saves a session [in the repository of its graphs](compute.md#saving-in-the-repository). This page also says what happened to the modules around them. The last section lists what was decided and why.
 
 v0.8 is a smaller engine whose parts have one way to do each thing. So it mostly removes and joins. It adds `Options`, names for what a refusal was about, and a few functions that the [changelog](../CHANGELOG.md) lists.
 
@@ -31,7 +31,7 @@ structures        linked, attributes, identity, undo, ...   (depend on nothing h
 ```
 
 - **Dependencies point down only.** `ordered2` never learns that anything is computed. `compute` never learns about substitution.
-- **`Id`, `Pin` and `Error` move to the crate root,** without any feature. `pin` moves too, and needs `snapshot` for its digest. The module `snapshot` keeps re-exporting all four, so existing code compiles.
+- **`Id`, `Pin` and `Error` move to the crate root,** without any feature. `pin` moves too, and needed `snapshot` for its digest. Since v0.9 it has the small feature `digest`. The module `snapshot` keeps re-exporting all four, so existing code compiles.
 - **`identity::Id` becomes `identity::Handle`.** It is not the number of a node, and two types called `Id` would be confused.
 - **The structures stay free of both.** An application can use them without storing anything in Knotrail, as QLM does.
 - **`ordered2` keeps its name.** It says which format is meant, and its bytes can still change. A lasting name is a decision for v1.0.

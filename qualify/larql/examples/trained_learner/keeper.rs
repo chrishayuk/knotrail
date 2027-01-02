@@ -1,5 +1,5 @@
 //! One line of learning between two processes: open, go on, save what is new.
-//! The evidence and results are in an archive, the graphs in a repository.
+//! The evidence, the results and the graphs are in one repository.
 use super::{
     death,
     plan::Plan,
@@ -7,15 +7,14 @@ use super::{
     Outcome,
 };
 use knotrail::{
-    compute::{Archive, Evolution, Options, Session, Trace},
-    ordered2::{Commit, Durability, Failure, Graph, Repository, Store, Verify},
-    Error, Pin,
+    compute::{Evolution, Options, Session, Sessions, Trace},
+    ordered2::{Commit, Durability, Graph, Repository, Store, Verify},
+    Pin,
 };
 use std::{path::Path, sync::Arc, time::Instant};
 
 const GRAPHS: &str = "graphs";
-const RESULTS: &str = "results";
-/// Bytes of results that the archive may keep.
+/// Bytes of results that the repository may keep.
 const CAPACITY: u64 = 1 << 32;
 
 pub type Learned = Session<Rules>;
@@ -36,83 +35,64 @@ pub struct Save {
 pub struct Keeper {
     name: String,
     repository: Repository,
-    archive: Arc<Archive<Rows>>,
+    sessions: Arc<Sessions<Rows>>,
     pub store: Store<'static>,
     pub evolution: Evolution<Rules>,
-    /// Learned since the last save.
-    unpublished: Vec<Commit>,
+    /// Sizes of the graphs learned since the last save.
+    unsaved: Vec<u64>,
 }
 /// The graph that a tick ran on, or the last one learned.
 pub fn revision(session: &Learned, ticks: u64) -> Pin {
     session.revision_at(ticks).unwrap_or(session.revision())
 }
-/// Give a course that so far is only evidence a branch. It starts at the last
-/// of its graphs that another course published.
-fn start_branch(
-    repository: &mut Repository,
-    name: &str,
-    session: &Learned,
-    store: &Store<'_>,
-) -> Outcome<Pin> {
-    for ticks in (0..=session.ticks()).rev() {
-        match repository.branch_at(name, revision(session, ticks), store) {
-            Ok(start) => {
-                println!("branched {name} {ticks}");
-                return Ok(start);
-            }
-            Err(Failure::Graph(Error::Missing)) => {}
-            Err(failure) => return Err(failure.into()),
-        }
-    }
-    Err("no graph of this course was ever published".into())
+/// The graphs of the first ticks and the one learned after them.
+pub fn line(session: &Learned, ticks: u64) -> Vec<Pin> {
+    (0..=ticks).map(|tick| revision(session, tick)).collect()
+}
+/// Print the last tick at which a course has the graph that another one has.
+pub fn print_branch(course: &str, ours: &[Pin], theirs: &[Pin]) {
+    let shared = ours.iter().zip(theirs).take_while(|(a, b)| a == b).count();
+    println!("branched {course} {}", shared.saturating_sub(1));
 }
 impl Keeper {
-    /// Nothing may run for this. Results come from the archive when they are
-    /// asked for.
+    /// Nothing may run for this.
     pub fn open(directory: &Path, name: &str, rules: Rules) -> Outcome<Self> {
         let start = Instant::now();
         let mut repository = Repository::open(&directory.join(GRAPHS), Durability::Device)?;
         let mut store = repository.load(Verify::Now)?;
         let head = repository.head(name)?;
-        let archive = Arc::new(Archive::open(&directory.join(RESULTS), Rows, CAPACITY)?);
+        let sessions = Arc::new(Sessions::of(&mut repository, Rows, CAPACITY)?);
         let since = rules::ran();
-        let resumed =
-            archive.resume_evolution(name, rules.clone(), &mut store, Options::DEFAULT)?;
-        let (evolution, mut commits) = match resumed {
-            Some((evolution, evolved)) => {
-                nothing_ran_since(&evolved.trace, since)?;
-                (evolution, evolved.commits)
-            }
+        let options = Options::DEFAULT;
+        let saved = sessions.open_evolution(
+            &repository,
+            name,
+            rules.clone(),
+            &mut store,
+            options.clone(),
+        )?;
+        let evolution = match saved {
+            Some(evolution) => evolution,
             None => {
                 let first = Graph::open(&store, head.ok_or("there is no such course")?)?;
-                (Evolution::new(rules, &first, Options::DEFAULT)?, vec![])
+                Evolution::new(rules, &first, options)?
             }
         };
+        nothing_ran_since(&Trace::default(), since)?;
         let session = evolution.session();
-        // The evidence is saved first, so it is never behind the graphs.
-        let head = match head {
-            Some(head) => head,
-            None => start_branch(&mut repository, name, session, &store)?,
-        };
-        let unpublished = if head == revision(session, 0) {
-            commits
-        } else {
-            let last = commits.iter().position(|commit| commit.pin() == head);
-            commits.split_off(last.ok_or("a graph without evidence")? + 1)
-        };
-        let ticks = session.ticks();
-        println!("opened {name} {ticks} {}", unpublished.len());
-        let mut keeper = Self {
+        if head != Some(session.revision()) {
+            return Err("the branch does not end where the course does".into());
+        }
+        println!("opened {name} {}", session.ticks());
+        println!("open_ms {:.1}", millis(start));
+        Ok(Self {
             name: name.into(),
             repository,
-            archive,
+            sessions,
             store,
             evolution,
-            unpublished,
-        };
-        println!("open_ms {:.1}", millis(start));
-        keeper.publish()?;
-        Ok(keeper)
+            unsaved: vec![],
+        })
     }
     /// Read every result there is. All of them must have been saved.
     pub fn recall(&mut self) -> Outcome<()> {
@@ -131,46 +111,39 @@ impl Keeper {
     pub fn step(&mut self, token: usize) -> Outcome<()> {
         let observed = [(Plan::TOKEN, vec![token as f32])];
         let evolved = self.evolution.observe(&mut self.store, observed)?;
-        self.unpublished.extend(evolved.commits);
+        let sizes = evolved.commits.iter();
+        let sizes = sizes.map(|c| c.segment().bytes().len() as u64);
+        self.unsaved.extend(sizes);
         Ok(())
     }
-    /// Save what is new, first the evidence and then the graphs. If this ends
-    /// in between, the next process publishes the rest.
+    /// Save what is new, the evidence, the results, the graphs and the branch in
+    /// one transaction.
     pub fn save(&mut self) -> Outcome<Save> {
         let ticks = self.ticks();
         println!("saving {ticks}");
         let (start, before) = (Instant::now(), encoded());
-        death::while_saving(|| self.archive.save_evolution(&self.name, &self.evolution))?;
-        println!("evidence {ticks}");
-        let graphs = self.unpublished.len();
-        let segments = self
-            .unpublished
-            .iter()
-            .map(|c| c.segment().bytes().len() as u64);
-        let graph_bytes = segments.sum();
-        self.publish()?;
-        let (written, encoded) = (self.archive.written(), encoded() - before);
+        let (repository, name) = (&mut self.repository, self.name.as_str());
+        let (sessions, evolution) = (&self.sessions, &mut self.evolution);
+        death::while_saving(|| {
+            sessions.save_evolution_on(repository, name, Some(name), evolution)
+        })?;
+        let (written, encoded) = (self.sessions.written(), encoded() - before);
+        let graphs = self.unsaved.len();
         println!(
-            "saved {ticks} {} {} {graphs} {encoded}",
-            written.ticks, written.results
+            "saved {ticks} {} {} {} {graphs} {encoded}",
+            written.entries, written.rows, written.results
         );
         Ok(Save {
             millis: millis(start),
             results: written.results,
             bytes: written.bytes,
-            graph_bytes,
+            graph_bytes: self.unsaved.drain(..).sum(),
         })
     }
-    fn publish(&mut self) -> Outcome<()> {
-        for commit in self.unpublished.drain(..) {
-            self.repository.publish(&self.name, &commit, &[])?;
-            death::GRAPH.pass();
-        }
-        Ok(())
-    }
-    /// Save a course under a new name. It gets a branch once it is opened.
-    pub fn save_as(&self, name: &str, evolution: &Evolution<Rules>) -> Outcome<()> {
-        Ok(self.archive.save_evolution(name, evolution)?)
+    /// Save another course that was not saved yet, with a branch of its own.
+    pub fn save_other(&mut self, name: &str, evolution: &mut Evolution<Rules>) -> Outcome<()> {
+        let (sessions, repository) = (&self.sessions, &mut self.repository);
+        Ok(sessions.save_evolution_on(repository, name, Some(name), evolution)?)
     }
     /// Every graph on the branch, oldest first, found through its parents.
     pub fn published(&self) -> Outcome<Vec<Pin>> {

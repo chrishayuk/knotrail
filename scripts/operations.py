@@ -18,7 +18,7 @@ intro = """# Fundamental operations
 
 North (1) → East (4) → Town (6). South (2) → West (5) → Town (6). Reserve (3) supplies East only when ordinary supply falls below 50. The application defines this rule. The engine follows the declared inputs.
 
-Follow supply arrows downstream in the inspection snapshot. In the execution graph, a consumer holds its inputs in order, so Town reads East first and West second. Three extra delayed reads connect plants to their own previous tick.
+Follow supply arrows downstream in the inspection view. In the execution graph, a consumer holds its inputs in order, so Town reads East first and West second. Three extra delayed reads connect plants to their own previous tick.
 
 In [Workbench](../../workbench/README.md), choose **Learn → Grid operations**. A blue outline selects a node. Green marks activation, amber marks execution, red flags low supply, grey marks unchanged or pending values and purple identifies a branch. Read the labels too. “Not examined” means this step left a node alone. “Same cause” means the engine checked its inputs and found no reason to run it again. “Remembered” retrieves an earlier result from memory. “Recalled” retrieves a saved result after reopening. A dashed line is on standby.
 
@@ -26,20 +26,20 @@ In [Workbench](../../workbench/README.md), choose **Learn → Grid operations**.
 
 Run the [Rust example](../../examples/incremental.rs) with `cargo run --locked -p knotrail --example incremental --all-features`. The table counts operation calls across all ticks. Each row records a step in the example. The West edit starts a second session at the original inputs.
 
-| Step | Tick | Town | Calls | Graph root prefix |
+| Step | Tick | Town | Calls | Commit prefix |
 |---|---:|---:|---:|---|
 """
 for f in frames:
     value = f['values'][-1]
-    intro += f"| {f['label']} | {f['tick']} | {value if value is not None else 'pending'} | {len(f['ran'])} | `{f['root'][:9]}` |\n"
+    intro += f"| {f['label']} | {f['tick']} | {value if value is not None else 'pending'} | {len(f['ran'])} | `{f['commit'][:9]}` |\n"
 intro += """
 Each pair in the Rust run list is [tick, node ID]. It records which calls ran, without claiming a parallel completion order.
 
-A tick records inputs. A commit records a graph revision. The same graph root can yield different answers at different ticks. The short root shown here is for display only.
+A tick records inputs. A commit records a graph revision. The same commit can yield different answers at different ticks. The short commit shown here is for display only.
 
 ## Find an operation
 
-This preview includes traversal, ordered1 snapshots, bounded queries and the journal. The six-node execution example uses experimental ordered2 and compute features. Operations that wait or edit the graph use the same features and a different story, a [small shop](../cli.md#run-a-graph-that-waits-and-changes) that you can run from the command line. Substitution has its own [guide](../substitution.md). A general visual editor for these experiments is planned. This guide and its recordings require the tutorial checkout.
+This preview includes traversal, bounded queries and repositories. The six-node execution example uses the ordered2 and compute features. Operations that wait or edit the graph use the same features and a different story, a [small shop](../cli.md#run-a-graph-that-waits-and-changes) that you can run from the command line. Substitution has its own [guide](../substitution.md). A general visual editor for these experiments is planned. This guide and its recordings require the tutorial checkout.
 
 """
 queries = {
@@ -50,10 +50,12 @@ queries = {
  'reserve':('MATCH (s {id:3})-[:FEEDS]->(t) RETURN t.id',2,[]),
  'count':('MATCH (s {id:6})<-[:FEEDS]-(t) RETURN count(t)',3,2)
 }
-cli = Path(os.environ.get("CARGO_TARGET_DIR","target"))/"debug/knotrail"
+subprocess.run(['cargo','build','--locked','-p','knotrail-cli'],check=True)
+built = Path(os.environ.get("CARGO_TARGET_DIR","target"))/"debug"
+supply = "workbench/Fixtures/supply.db"
 receipts=[]
 for q,budget,result in queries.values():
-    cmd = [cli,'query','workbench/Fixtures/supply.ktr',str(budget),q]
+    cmd = [built/'knotrail','query',supply,'main',str(budget),q]
     got=json.loads(subprocess.check_output(cmd))
     assert (got['visits'],got['result'])==(budget,result)
     cmd[-2]=str(budget-1)
@@ -65,7 +67,7 @@ if "--write" in sys.argv:
     (dest/'queries.json').write_text(encoded)
 else:
     assert (dest/'queries.json').read_text()==encoded
-steps = dict(node=1,edge=1,property=1,identity=2,update=2,remove=7,snapshot=1,commit=2,reopen=5,verify=5,branch=8,diff=2,merge=9,restore=10,evaluate=1,demand=4,schedule=1,cache=5,invalidate=3,recompute=2,observe=3,propose=4,apply=2,replay=6,trace=2,explain=4,profile=6,compare=10)
+steps = dict(node=1,edge=1,property=1,identity=2,update=2,remove=7,load=1,commit=2,reopen=5,verify=5,branch=8,diff=2,merge=9,restore=10,evaluate=1,demand=4,schedule=1,cache=5,invalidate=3,recompute=2,observe=3,propose=4,apply=2,replay=6,trace=2,explain=4,profile=6,compare=10)
 tours = {
  'shop':('demo shop','Waiting and changing','run-a-graph-that-waits-and-changes'),
  'audit':('start sales cli/plans/audit.json','Same answer, different reason','change-the-computation-and-not-the-answer'),
@@ -81,7 +83,7 @@ for line in Path('scripts/lessons.txt').read_text().splitlines():
     title=name.capitalize()
     intro+=f'- [{title}]({name}.md) — {why}\n'
     demo='recipes' if name in ('insert','repoint') else 'substitute' if group=='Substitute' else 'incremental'
-    status='Experimental · ordered2 and compute'
+    status=('Experimental · ' if group=='Substitute' else '')+'ordered2 and compute'
     more=''
     if name in live:
         tour,demo,step=live[name]
@@ -104,19 +106,19 @@ The [walkthrough](../cli.md#{walkthrough}) says what to look for after each step
     elif key in queries:
         status='Preview · bounded inspection'
         q,n,res=queries[key]
-        excerpt=next(s.strip() for s in Path('cli/src/main.rs').read_text().splitlines() if 'cypher::parse(text)' in s)
-        run='The [CLI](../../cli/src/main.rs) runs this Rust statement with a checked snapshot, query text and visit budget.'
+        excerpt=next(s.strip() for s in Path('cli/src/answer.rs').read_text().splitlines() if 'cypher::parse(text)' in s)
+        run='The [CLI](../../cli/src/answer.rs) runs this Rust statement with the graph of a commit, query text and limits.'
         more=f"""
 ## Try the CLI
 
 ```bash
 cargo build --locked -p knotrail-cli
-target/debug/knotrail query workbench/Fixtures/supply.ktr {n} '{q}'
+target/debug/knotrail query workbench/Fixtures/supply.db main {n} '{q}'
 ```
 
 Expect `{json.dumps(res)}` in {n} visits. Reduce the budget to {n-1} to see refusal without partial output.
 """
-        ui='Press **⌘O** and open `workbench/Fixtures/supply.ktr`. Paste the MATCH pattern above, set the visit limit and press **⌘Return**. The default twelve-node grid gives different results.'
+        ui='Press **⌘O** and open `workbench/Fixtures/supply.db`. Paste the MATCH pattern above, set the visit limit and press **⌘Return**. The default twelve-node grid gives different results.'
     else:
         excerpt=next(s.strip() for s in Path('examples/'+demo+'.rs').read_text().splitlines() if key in s)
         run=f'From the tutorial checkout run `cargo run --locked -p knotrail --example {demo} --all-features`. Find this excerpt in [the full Rust example](../../examples/{demo}.rs).'
@@ -129,8 +131,8 @@ Expect `{json.dumps(res)}` in {n} visits. Reduce the budget to {n-1} to see refu
             i=steps[name]
             f=frames[i-1]
             ui=f'Choose **Learn → Grid operations → {f["label"]}** (step {i}). Select a node to inspect its declared inputs and outcome. This replays the example without editing your open file.'
-        if name in ('repoint','restore','verify','snapshot','commit'):
-            more='\nFor the ordered1 snapshot equivalent follow the [CLI journal walkthrough](../cli.md). It uses the twelve-node fixture and a separate storage profile.\n'
+        if name in ('repoint','restore','verify','load','commit'):
+            more='\nTo do this from the command line follow the [CLI walkthrough](../cli.md). It uses the twelve-node grid.\n'
         if name=='propose':
             more+='\nTo propose a new connection instead of choosing a declared one, see [learn](learn.md). The grid tests selection only.\n'
     if name in ('traverse','expand','reverse'):

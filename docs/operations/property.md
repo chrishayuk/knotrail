@@ -1,12 +1,12 @@
 # Property
 
-[Operations](README.md) · Create · Experimental · ordered2 and compute
+[Operations](README.md) · Create · ordered2 and compute
 
 Store a fact with its units.
 
 | Before | After |
 |---|---|
-| Town supplies 129.6 | Snapshot stores 1296 |
+| Town supplies 129.6 | The view stores 1296 |
 
 ## Follow the Rust call
 

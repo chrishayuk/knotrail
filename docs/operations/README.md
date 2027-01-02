@@ -6,7 +6,7 @@
 
 North (1) → East (4) → Town (6). South (2) → West (5) → Town (6). Reserve (3) supplies East only when ordinary supply falls below 50. The application defines this rule. The engine follows the declared inputs.
 
-Follow supply arrows downstream in the inspection snapshot. In the execution graph, a consumer holds its inputs in order, so Town reads East first and West second. Three extra delayed reads connect plants to their own previous tick.
+Follow supply arrows downstream in the inspection view. In the execution graph, a consumer holds its inputs in order, so Town reads East first and West second. Three extra delayed reads connect plants to their own previous tick.
 
 In [Workbench](../../workbench/README.md), choose **Learn → Grid operations**. A blue outline selects a node. Green marks activation, amber marks execution, red flags low supply, grey marks unchanged or pending values and purple identifies a branch. Read the labels too. “Not examined” means this step left a node alone. “Same cause” means the engine checked its inputs and found no reason to run it again. “Remembered” retrieves an earlier result from memory. “Recalled” retrieves a saved result after reopening. A dashed line is on standby.
 
@@ -14,7 +14,7 @@ In [Workbench](../../workbench/README.md), choose **Learn → Grid operations**.
 
 Run the [Rust example](../../examples/incremental.rs) with `cargo run --locked -p knotrail --example incremental --all-features`. The table counts operation calls across all ticks. Each row records a step in the example. The West edit starts a second session at the original inputs.
 
-| Step | Tick | Town | Calls | Graph root prefix |
+| Step | Tick | Town | Calls | Commit prefix |
 |---|---:|---:|---:|---|
 | Run computation | 0 | 129.6 | 6 | `128913e14` |
 | Change a weight | 0 | 138.6 | 1 | `d230754df` |
@@ -29,11 +29,11 @@ Run the [Rust example](../../examples/incremental.rs) with `cargo run --locked -
 
 Each pair in the Rust run list is [tick, node ID]. It records which calls ran, without claiming a parallel completion order.
 
-A tick records inputs. A commit records a graph revision. The same graph root can yield different answers at different ticks. The short root shown here is for display only.
+A tick records inputs. A commit records a graph revision. The same commit can yield different answers at different ticks. The short commit shown here is for display only.
 
 ## Find an operation
 
-This preview includes traversal, ordered1 snapshots, bounded queries and the journal. The six-node execution example uses experimental ordered2 and compute features. Operations that wait or edit the graph use the same features and a different story, a [small shop](../cli.md#run-a-graph-that-waits-and-changes) that you can run from the command line. Substitution has its own [guide](../substitution.md). A general visual editor for these experiments is planned. This guide and its recordings require the tutorial checkout.
+This preview includes traversal, bounded queries and repositories. The six-node execution example uses the ordered2 and compute features. Operations that wait or edit the graph use the same features and a different story, a [small shop](../cli.md#run-a-graph-that-waits-and-changes) that you can run from the command line. Substitution has its own [guide](../substitution.md). A general visual editor for these experiments is planned. This guide and its recordings require the tutorial checkout.
 
 
 ### Create
@@ -65,7 +65,7 @@ This preview includes traversal, ordered1 snapshots, bounded queries and the jou
 
 ### Persist
 
-- [Snapshot](snapshot.md) — Freeze supply directions for offline inspection.
+- [Load](load.md) — Bring a complete graph in as the first commit of a repository.
 - [Commit](commit.md) — Prepare a child revision before advancing a branch.
 - [Reopen](reopen.md) — Open the saved session in a fresh process and request Town again.
 - [Verify](verify.md) — Check stored data before trusting graph reads.

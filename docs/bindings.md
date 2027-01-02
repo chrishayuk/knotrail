@@ -2,6 +2,8 @@
 
 [Computation](compute.md) · [Storage](ordered2.md) · [Conformance](conformance.md)
 
+To use Knotrail from Python, begin with [its guide](python.md). This page is about what is underneath: the boundary itself and the engine's own calls.
+
 **Prototype. The requests will change.** [`bindings/c`](../bindings/c/src/lib.rs) builds a shared library with two C functions. [`bindings/python`](../bindings/python/knotrail/__init__.py) is a Python package on top of it that needs only the standard library. Neither is published. How the package is built and what is left to do before that is in [the Python package](python-packaging.md).
 
 ```sh
@@ -30,7 +32,7 @@ with kt.Store.create("graphs") as store:
     session.observe({1: 100.0})
     session.intervene(0, 1, 50.0)
     print(session.result(0, 2).value)
-    session.save("saved", "bill")
+    session.save("bill")
 ```
 
 ## The boundary
@@ -46,15 +48,22 @@ Every request and reply is one JSON object, so a new request needs no new C func
 
 | `do` | For |
 |---|---|
-| `format` | Agreeing on the format of requests, now 1. The package asks when it loads the library, and either side refuses another number and names both |
+| `format` | Agreeing on the format of requests, now 2. The package asks when it loads the library, and either side refuses another number and names both |
 | `version` | The version of the library. The package refuses every other than its own, and one that does not know this request |
 | `create`, `open`, `close` | A new repository, one that is there, or without a path a store in memory. `close` also ends a session |
-| `commit`, `merge`, `import`, `attach` | New commits, an ordered1 snapshot, or a finished segment |
-| `heads`, `branch` | Branches of a repository |
+| `commit`, `merge`, `attach` | New commits, or a finished segment |
+| `heads`, `branch` | Branches of a repository. A new one starts at the tip of another, or at any published commit |
 | `describe`, `nodes`, `row`, `verify` | Reading a commit in order, and checking its history |
-| `session`, `resume`, `save` | Starting, continuing and keeping a computation |
-| `observe`, `intervene`, `revise`, `settle` | Changing it. Each says what happened to every operation it looked at |
-| `results`, `describe_session` | Values, waiting, causes and provenance |
+| `session`, `resume`, `save` | Starting, continuing and keeping a computation. `save` writes to the repository of its store, or to the `store` that it names. From then on the session keeps that place and that name |
+| `copy` | Another session that was told the same and is saved nowhere. It takes the results that the first one holds, each only if its cause and provenance are the same there. Nothing runs, unless the host decides what is selected or waited for |
+| `observe`, `intervene`, `revise`, `settle`, `demand` | Changing it, or computing what is not known yet. Each says what happened to every operation it looked at |
+| `replace` | Several interventions as one change. Nothing is computed with only some of them, and a refusal leaves none |
+| `saved` | How many entries a saved session has and the digest of the last one, to see whether somebody else saved there. `save` refuses that by itself, as `stale` |
+| `probe` | Trying several changes together, and taking them back. With `blockers`, every effect that waits says where that starts |
+| `trial` | Comparing a graph with an edited one that replaces a region, on cases that the caller supplies. Until it ends, everybody else who needs the store is refused as `busy` |
+| `configure` | Computing with each change or on demand, and the most that each change may take |
+| `spent` | What the last change took, logically and physically. For `replace` that is all its values together |
+| `results`, `blockers`, `replaced`, `describe_session` | Values, waiting and where it starts, where a value was put in place of a result, causes and provenance |
 | `stop`, `is_stopped` | Ending the change that is running. A stop that comes before the change has begun is lost |
 
 A reply holds `done` or `refused`. A refusal has one of these kinds, a `message`, and where the last column says so more fields. Python has an exception for each.
@@ -62,11 +71,13 @@ A reply holds `done` or `refused`. A refusal has one of these kinds, a `message`
 | `kind` | Refused because of | Also has |
 |---|---|---|
 | `request`, `format`, `closed`, `busy`, `panicked` | How the call was made | With `format`: `library`, `caller` |
-| `unsupported`, `stale`, `invalid`, `missing`, `limit`, `syntax`, `conflict` | The graph or its history | With `conflict`: `places` |
-| `no_file`, `file_exists`, `file`, `database` | A file | |
+| `unsupported`, `stale`, `damaged`, `unread`, `invalid`, `missing`, `incomplete`, `lost`, `limit`, `conflict` | The graph or its history. `missing`: it is not there. `incomplete`: the store lacks a part, so nobody can tell. `lost`: a result that can be computed again | With `conflict`: `places` |
+| `no_file`, `file_exists`, `file`, `database`, `committed` | A file. After `committed` everything was written, and the file has been moved or replaced since | |
+| `contract`, `unpublished` | A saved session, or one that is to be saved. `contract`: another version of the operations or the values. `unpublished`: a commit that it followed is on no branch | With `unpublished`: `commit` |
 | `absent`, `stranded`, `foreign` | What a change or an operation names | `node`, `tick`, and with `absent` `what` it is |
+| `misfit` | Edits that do not replace a region and nothing else | `what`, `id` |
 | `operation` | What the host answered or raised | `node`, `tick`, `reason` |
-| `cycle`, `operations`, `budget`, `stopped`, `other_graph` | The computation as a whole | |
+| `cycle`, `operations`, `budget`, `no_progress`, `stopped`, `other_graph` | The computation as a whole. `no_progress`: a limit is too small for the next step alone | With `no_progress`: `tick`, if there is one |
 | `other` | Something that this version of the boundary has no name for yet | |
 
 An operation gets its label, properties, ordered inputs and observation. It can also pick candidates and say what it waits for. What a use means, such as its delay, and which method carries out an operation are declared by label when the session starts, because the engine asks that of every use.
@@ -84,13 +95,13 @@ Outside the tests, all unsafe code is in [one file](../bindings/c/src/boundary.r
 
 ## A contract for accelerated operations
 
-Knotrail has no kernels. A consumer that uses a GPU, SIMD or a library states the following and is held to it by [`version` and `method`](compute.md#which-method-made-a-result). The engine compares these names. It cannot see whether they are true.
+Knotrail has no kernels. A consumer that uses a GPU, SIMD or a library states the following and is held to it by [`version` and `methods`](compute.md#which-method-made-a-result). The engine compares these names. It cannot see whether they are true.
 
 | | What the consumer promises |
 |---|---|
 | **Precision** | The number format of inputs, intermediate results and output, the rounding, and what happens to subnormal numbers, NaN and signed zero. "Close enough" is not a contract. Equal means equal bytes |
 | **Determinism** | The same method gives the same bytes for the same inputs, on every machine that uses its name. If the order of a reduction, the number of threads or the batch changes a bit, it is fixed or part of the name. A method that cannot promise this may not be used |
-| **Version** | Covers the code that all operations share and every table, weight file or seed they read. A new one makes everything run again |
+| **Version** | Covers the code that all operations share and every table, weight file or seed they read. **Also how the host writes a value as bytes,** because the library sees only bytes. A saved session is refused under a new one, by name |
 | **Method** | Covers how one operation is carried out: kernel and its version, device family, precision, layout, batch size. A new one runs only the operations concerned again, and what follows from them. Both names are fixed while a session is open |
 | **Memory** | Inputs belong to the engine and are only valid during the call. Device memory belongs to the consumer. The result is complete and copied out before the operation returns. Nothing writes to it later |
 | **Cancellation** | A long operation asks `is_stopped` between pieces of work. Once it is true, the consumer ends or waits for what it started on the device and returns anything. That is thrown away |
@@ -106,9 +117,9 @@ The [example](../bindings/python/tests/test_methods.py) adds 0.1, 0.2, 0.3 and -
 | An audit that reads its history | | Differs | Yes |
 | A copy that reads its value alone | Differs | Differs | Yes. If the sums had equal bytes, it would not |
 
-Even with equal bytes the sum has another cause. Going back to the first method finds its old results in the archive, under their own cause.
+Even with equal bytes the sum has another cause. Going back to the first method finds its old results among the saved ones, under their own cause.
 
-What the names cannot do: `Operations::method` is asked per occurrence, but these bindings only set it per label. And nothing notices a wrong name, unless `Session::check` runs in Rust and happens to compute different bytes.
+What the names cannot do: In Rust a method is named per occurrence, but these bindings only set it per label. The name of all of them follows from what was declared. And nothing notices a wrong name, unless `Session::check` runs in Rust and happens to compute different bytes.
 
 ## What was checked
 
@@ -138,7 +149,7 @@ So the boundary suits operations that take much longer than 125 µs and have sma
 
 ## What is missing
 
-- Notes on commits, topics, budgets, probes, evolution, `skip_provenance`, demanding single results, withdrawing observations, replacing regions and compaction.
+- Notes on commits, topics, evolution, `skip_provenance`, withdrawing observations, receipts and tolerances of replacements, and compaction.
 - An operation gets all its inputs at once, so every one counts as looked at. A result is never kept because an input [was not looked at](compute.md#inputs-that-were-not-looked-at).
 - Values cross as hex inside JSON. For large ones, let the value name a resource that the consumer keeps.
 - A [published Python package](python-packaging.md), Windows, and other languages.

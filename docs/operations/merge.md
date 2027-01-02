@@ -1,6 +1,6 @@
 # Merge
 
-[Operations](README.md) · Version · Experimental · ordered2 and compute
+[Operations](README.md) · Version · ordered2 and compute
 
 Combine independent changes made from the same parent.
 

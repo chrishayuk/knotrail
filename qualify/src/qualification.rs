@@ -171,9 +171,13 @@ where
     }
     fn check(&mut self, name: &str) -> Outcome<()> {
         let graph = Graph::open(&self.store, self.state.tip)?;
-        let wrong = self.early.check(&graph, 0..1);
-        for mismatch in wrong.map_err(|e| format!("{e:?}"))? {
+        let checked = self.early.check(&graph, 0..1);
+        let checked = checked.map_err(|e| format!("{e:?}"))?;
+        for mismatch in checked.mismatches {
             self.note(name, Contender::Early, Some(mismatch.node), What::Check);
+        }
+        if checked.not_compared > 0 {
+            self.note(name, Contender::Early, None, What::Check);
         }
         Ok(())
     }
@@ -446,9 +450,5 @@ where
     }
 }
 fn self_is_present(graph: &Graph<'_>, id: Id) -> Outcome<bool> {
-    match graph.get(id) {
-        Ok(_) => Ok(true),
-        Err(Error::Missing) => Ok(false),
-        Err(e) => Err(e.into()),
-    }
+    Ok(graph.occurrence(id)?.is_some())
 }

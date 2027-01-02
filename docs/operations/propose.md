@@ -1,6 +1,6 @@
 # Propose
 
-[Operations](README.md) · Evolve · Experimental · ordered2 and compute
+[Operations](README.md) · Evolve · ordered2 and compute
 
 Distinguish choosing a declared reserve from proposing a new edge.
 

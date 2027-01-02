@@ -3,7 +3,7 @@ use crate::{
     boundary::Host,
     handles,
     refused::Refused,
-    sessions, stores,
+    sessions, stores, trials,
     wire::{count, only, text},
 };
 use serde_json::{json, Value};
@@ -44,12 +44,8 @@ fn perform(request: Option<&[u8]>, host: Option<Host>) -> Result<Value, Refused>
         "open" => with(&["path"], &stores::open),
         "create" => with(&["path"], &stores::create),
         "heads" => with(&["store"], &stores::heads),
-        "branch" => with(&["store", "name", "from"], &stores::branch),
+        "branch" => with(&["store", "name", "from", "commit"], &stores::branch),
         "attach" => with(&["store", "segment", "pin"], &stores::attach),
-        "import" => with(
-            &["store", "snapshot", "pin", "branch"],
-            &stores::import_snapshot,
-        ),
         "commit" => with(
             &["store", "parents", "edits", "branch"],
             &stores::commit_edits,
@@ -67,7 +63,7 @@ fn perform(request: Option<&[u8]>, host: Option<Host>) -> Result<Value, Refused>
             &sessions::open,
         ),
         "resume" => with(
-            &["store", "path", "name", "operations", "capacity", "limits"],
+            &["store", "name", "operations", "capacity", "limits"],
             &sessions::resume,
         ),
         "observe" => with(&["session", "values"], &|r| sessions::observe(r, host)),
@@ -75,10 +71,30 @@ fn perform(request: Option<&[u8]>, host: Option<Host>) -> Result<Value, Refused>
             sessions::intervene(r, host)
         }),
         "revise" => with(&["session", "commit"], &|r| sessions::revise(r, host)),
+        "replace" => with(&["session", "values"], &|r| sessions::replace(r, host)),
+        "demand" => with(&["session", "tick", "nodes"], &|r| {
+            sessions::demand(r, host)
+        }),
         "settle" => with(&["session"], &|r| sessions::settle(r, host)),
+        "probe" => with(&["session", "steps", "tick", "nodes", "blockers"], &|r| {
+            sessions::probe(r, host)
+        }),
+        "trial" => with(
+            &["session", "region", "edits", "cases", "watched", "needed"],
+            &|r| trials::compare(r, host),
+        ),
+        "configure" => with(
+            &["session", "on_demand", "logical", "physical"],
+            &sessions::configure,
+        ),
+        "spent" => with(&["session"], &sessions::spent),
+        "blockers" => with(&["session", "tick", "node"], &sessions::blockers),
+        "replaced" => with(&["session", "nodes"], &sessions::replaced),
         "describe_session" => with(&["session"], &sessions::describe),
         "results" => with(&["session", "tick", "nodes"], &sessions::results),
-        "save" => with(&["session", "path", "name", "capacity"], &sessions::save),
+        "save" => with(&["session", "name", "capacity", "store"], &sessions::save),
+        "saved" => with(&["store", "name"], &sessions::saved),
+        "copy" => with(&["session"], &|r| sessions::copy(r, host)),
         "stop" => with(&["session"], &sessions::stop),
         "is_stopped" => with(&["session"], &sessions::is_stopped),
         "close" => with(&["handle"], &|request| {
@@ -94,7 +110,7 @@ fn perform(request: Option<&[u8]>, host: Option<Host>) -> Result<Value, Refused>
 }
 /// The format of requests and replies. Raise it, here and in every package, when
 /// a caller of the last one would be misunderstood.
-const FORMAT: u64 = 1;
+const FORMAT: u64 = 2;
 
 /// Agree on the format before anything else. Both sides compare.
 fn format(request: &Value) -> Result<Value, Refused> {

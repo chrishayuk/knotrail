@@ -1,6 +1,6 @@
 # Import computations from other formats
 
-> Experimental. Neither importer crate is published. Names and stored properties will change.
+> Available, and can change with a minor release. Neither importer crate is published. Names and stored properties will change.
 
 An importer turns a file in another format into an `ordered2` graph. It is a crate of its own that depends on Knotrail. **Nothing about a format, a model architecture or an operation enters the core.** Large arrays stay in their files. The graph refers to them by digest, offset, length, element type and shape.
 

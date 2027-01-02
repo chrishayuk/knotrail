@@ -41,15 +41,16 @@ pub struct View {
 pub fn capture(session: &Session<Ops>, model: &Model) -> View {
     let ticks = session.ticks();
     let stand = |status| match status {
-        Status::Value(value) => Stand::Value(*value),
-        Status::Pending(waits) => Stand::Pending(waits.to_vec()),
+        Status::Value(value) => Some(Stand::Value(*value)),
+        Status::Pending(waits) => Some(Stand::Pending(waits.to_vec())),
+        Status::Lost => None,
     };
     let mut held = BTreeMap::new();
     let mut pending = vec![];
     for tick in 0..ticks {
         for node in model.nodes.keys() {
             let here = Held {
-                stand: session.status(tick, *node).map(stand),
+                stand: session.status(tick, *node).and_then(stand),
                 cause: session.cause(tick, *node),
                 provenance: session.provenance(tick, *node),
             };
@@ -63,7 +64,7 @@ pub fn capture(session: &Session<Ops>, model: &Model) -> View {
     let record = |node: &Id| {
         let seen = session
             .observed(*node)
-            .map(|o| (o.tick, *o.value, o.counts));
+            .map(|o| o.map(|o| (o.tick, *o.value(), o.counts)).unwrap());
         (*node, seen.collect::<Vec<_>>())
     };
     View {

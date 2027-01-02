@@ -1,6 +1,6 @@
 [package]
 name = "knotrail"
-version = "0.8.0"
+version = "0.11.0"
 edition = "2021"
 rust-version = "1.88"
 repository = "https://github.com/chrishayuk/knotrail"
@@ -13,32 +13,41 @@ include = ["src/**", "examples/**", "tests/**", "docs/**", "README.md", "LICENSE
 
 [features]
 default = []
-snapshot = ["dep:sha2"]
-query = ["snapshot"]
-sqlite = ["snapshot", "dep:rusqlite"]
-# Experimental. The bytes and API will change without notice.
-ordered2 = ["snapshot"]
-# Experimental. Incremental execution over ordered2 graphs.
+# Names content by its SHA-256. The features that store graphs bring it along.
+digest = ["dep:sha2"]
+# Runs over ordered2 graphs.
+query = ["ordered2"]
+# Files for ordered2 and compute.
+sqlite = ["ordered2", "dep:rusqlite"]
+# Versioned graphs. The API can change before 1.0, and the format on disk is experimental.
+ordered2 = ["digest"]
+# An experiment: stored graphs in fewer bytes, see docs/compact-storage.md. Off unless asked for.
+dense = ["sqlite"]
+# Incremental execution over ordered2 graphs. The API can change before 1.0.
 compute = ["ordered2"]
 
 [dependencies]
 sha2 = { version = "0.11", optional = true, default-features = false }
-rusqlite = { version = "0.40.2", optional = true, features = ["bundled"] }
+rusqlite = { version = "0.40.2", optional = true, features = ["backup", "bundled"] }
 
 [[example]]
-name = "grid"
-required-features = ["sqlite", "query"]
-
-[[example]]
-name = "evolve"
-required-features = ["ordered2", "sqlite"]
+name = "dense"
+required-features = ["dense"]
 
 [[example]]
 name = "branches"
 required-features = ["ordered2", "sqlite"]
 
 [[example]]
+name = "long_row"
+required-features = ["ordered2"]
+
+[[example]]
 name = "scale"
+required-features = ["ordered2", "sqlite"]
+
+[[example]]
+name = "visit"
 required-features = ["ordered2", "sqlite"]
 
 [[example]]
@@ -94,6 +103,14 @@ name = "memory"
 required-features = ["compute"]
 
 [[example]]
+name = "limits"
+required-features = ["compute", "sqlite"]
+
+[[example]]
+name = "long_run"
+required-features = ["compute", "sqlite"]
+
+[[example]]
 name = "propagation"
 required-features = ["compute"]
 
@@ -102,11 +119,19 @@ name = "trials"
 required-features = ["compute"]
 
 [[example]]
+name = "tries"
+required-features = ["compute"]
+
+[[example]]
 name = "rates"
 required-features = ["compute"]
 
 [[example]]
 name = "saving"
+required-features = ["compute", "sqlite"]
+
+[[example]]
+name = "totals"
 required-features = ["compute", "sqlite"]
 
 [[example]]

@@ -131,7 +131,7 @@ fn demonstrate(dir: &Path, n: u64) -> Outcome<()> {
     report(&format!("reproduce_{}_states", past.len()), start, 1);
 
     let start = Instant::now();
-    repo.compact(&store, LIMIT)?;
+    repo.compact(&store, &[], LIMIT)?;
     report("compact", start, 1);
     let start = Instant::now();
     let copy = repo.backup(&dir.join("backup"))?;

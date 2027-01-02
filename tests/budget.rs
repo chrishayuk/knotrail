@@ -1,285 +1,22 @@
 #![cfg(all(feature = "compute", feature = "sqlite"))]
 //! Bounds and stops. A refused call must leave everything as it was wherever
 //! it ends, and what a caller may do must not depend on what is cached.
+#[path = "saved/shelf.rs"]
+mod shelf;
+
+#[path = "budgets/world.rs"]
+mod world;
+
 use knotrail::{compute::*, ordered2::*, Pin};
+use shelf::Shelf;
 use std::{
-    collections::BTreeMap,
-    env, fs, process,
-    sync::{
-        atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed},
-        Arc,
-    },
+    env, fs,
+    path::PathBuf,
+    process,
+    sync::atomic::{AtomicU64, Ordering::Relaxed},
 };
 
-/// Shows what was observed last and waits until something is.
-const GIVEN: &str = "Given";
-const SUM: &str = "Sum";
-/// Reads only candidates that weigh more than its plain inputs.
-const PICK: &str = "Pick";
-/// Sets the weight at which the reader of [`LEARNED`] reads.
-const LEARN: &str = "Learn";
-/// Goes on until the caller stops the call.
-const ENDLESS: &str = "Endless";
-
-const READS: &str = "READS";
-const OFFERS: &str = "OFFERS";
-const DELAY: &str = "delay";
-const LEARNED: u64 = 6;
-const NODES: u64 = 8;
-/// What a run costs for each use.
-const COST: u64 = 3;
-const LIMITS: Options = Options {
-    operations: 1 << 20,
-    workers: 1,
-    remembered: 1 << 12,
-    ..Options::DEFAULT
-};
-
-#[derive(Default)]
-struct Toy {
-    runs: AtomicUsize,
-}
-fn values<'c>(call: &'c Call<'_, f64>) -> impl Iterator<Item = f64> + 'c {
-    let inputs = call.inputs.iter();
-    inputs.filter_map(|i| Some(i.edge.weight * i.value()?))
-}
-impl Operations for Toy {
-    type Value = f64;
-    type Error = ();
-    fn version(&self) -> Pin {
-        [9; 32]
-    }
-    fn identity(&self, v: &f64) -> Pin {
-        knotrail::pin(&v.to_bits().to_le_bytes())
-    }
-    fn delay(&self, edge: &Outgoing<'_>) -> u64 {
-        match edge.record.get(DELAY) {
-            Some(Value::Uint(ticks)) => ticks,
-            _ => 0,
-        }
-    }
-    fn is_candidate(&self, edge: &Outgoing<'_>) -> bool {
-        edge.record.label == OFFERS
-    }
-    fn accepts_pending(&self, edge: &Outgoing<'_>) -> bool {
-        self.delay(edge) > 0
-    }
-    /// Both kinds, so that some results keep their cause and not their record.
-    fn dependence(&self, edge: &Outgoing<'_>, _: &Occurrence<'_>) -> Dependence {
-        match edge.id.is_multiple_of(2) {
-            true => Dependence::Value,
-            false => Dependence::History,
-        }
-    }
-    fn select(&self, call: &Call<'_, f64>) -> Result<Vec<u64>, ()> {
-        let plain: f64 = values(call).sum();
-        let edges = call.inputs.iter().map(|i| i.edge);
-        let chosen = edges.filter(|e| self.is_candidate(e) && e.weight > plain);
-        Ok(chosen.map(|e| e.id).collect())
-    }
-    fn waits(&self, call: &Call<'_, f64>) -> Result<Vec<Wait>, Self::Error> {
-        let is_given = call.node.record.label == GIVEN;
-        Ok(
-            match is_given && call.observed.is_none() && values(call).count() == 0 {
-                true => vec![Wait::Observation],
-                false => vec![],
-            },
-        )
-    }
-    fn cost(&self, call: &Call<'_, f64>) -> u64 {
-        COST * call.inputs.len() as u64
-    }
-    fn run(&self, call: Call<'_, f64>) -> Result<f64, ()> {
-        self.runs.fetch_add(1, Relaxed);
-        while call.node.record.label == ENDLESS && !call.is_stopped() {}
-        let sum = values(&call).sum();
-        Ok(call.observed.copied().unwrap_or(sum))
-    }
-}
-impl Evolve for Toy {
-    fn is_editor(&self, node: &Occurrence<'_>) -> bool {
-        node.record.label == LEARN
-    }
-    fn edits(&self, _: &Occurrence<'_>, value: &f64) -> Vec<Edit> {
-        vec![Edit::SetRow(LEARNED, learned(*value))]
-    }
-}
-fn node(id: u64, label: &str) -> Edit {
-    Edit::PutNode(id, Body::new(label, 1, &[]).unwrap())
-}
-fn wire(id: u64, target: u64, role: &str, delay: u64, weight: f64) -> EdgeDecl {
-    EdgeDecl {
-        id,
-        target,
-        port: 0,
-        weight,
-        body: Body::new(role, 1, &[(DELAY, Value::Uint(delay))]).unwrap(),
-    }
-}
-/// Two uses of one target, so equal connections occur.
-fn learned(weight: f64) -> Vec<EdgeDecl> {
-    let each = |id| wire(id, 3, READS, 0, weight);
-    vec![each(60), each(61)]
-}
-/// 1 and 2 are given, 3 sums them, 4 picks, 5 learns from 3, 6 reads 3 with
-/// the learned weight, 7 adds 6 up over time and 8 reads 7 and 4.
-fn edits() -> Vec<Edit> {
-    let labels = [GIVEN, GIVEN, SUM, PICK, LEARN, SUM, SUM, SUM];
-    let nodes = (1..).zip(labels).map(|(id, label)| node(id, label));
-    let rows = [
-        (1, vec![wire(10, 1, READS, 1, 1.0)]),
-        (2, vec![wire(20, 2, READS, 1, 1.0)]),
-        (
-            3,
-            vec![wire(30, 1, READS, 0, 1.0), wire(31, 2, READS, 0, 0.5)],
-        ),
-        (
-            4,
-            vec![
-                wire(40, 1, READS, 0, 1.0),
-                wire(41, 2, OFFERS, 0, 2.0),
-                wire(42, 3, OFFERS, 0, 8.0),
-            ],
-        ),
-        (5, vec![wire(50, 3, READS, 0, 1.0)]),
-        (6, learned(1.0)),
-        (
-            7,
-            vec![wire(70, 6, READS, 0, 1.0), wire(71, 7, READS, 1, 1.0)],
-        ),
-        (
-            8,
-            vec![wire(80, 7, READS, 0, 1.0), wire(81, 4, READS, 0, 1.0)],
-        ),
-    ];
-    let rows = rows.into_iter().map(|(id, row)| Edit::SetRow(id, row));
-    nodes.chain(rows).collect()
-}
-fn build(store: &mut Store<'_>, edits: &[Edit]) -> Pin {
-    commit(store, &[], edits).unwrap().admit(store).unwrap()
-}
-#[derive(Clone, Copy, Debug)]
-enum Step {
-    Observe(&'static [(u64, f64)]),
-    Intervene(u64, u64, Option<f64>),
-    Withdraw(u64, u64),
-    Reinstate(u64, u64),
-    /// Learn again from a graph that offers more, or from the first one.
-    Rebase(bool),
-}
-/// Waiting, waking, learning, and changes to the past in both directions.
-const STEPS: [Step; 11] = [
-    Step::Observe(&[(1, 1.0)]),
-    Step::Observe(&[(2, 2.0)]),
-    Step::Observe(&[(1, 3.0)]),
-    Step::Observe(&[]),
-    Step::Intervene(1, 3, Some(5.0)),
-    Step::Intervene(1, 3, None),
-    Step::Withdraw(1, 2),
-    Step::Reinstate(1, 2),
-    Step::Observe(&[(2, 0.25)]),
-    Step::Rebase(true),
-    Step::Rebase(false),
-];
-type Outcome = Result<(), Refusal<()>>;
-struct World {
-    store: Store<'static>,
-    e: Evolution<Toy>,
-    /// The first graph, and one with another weight and a longer delay.
-    bases: [Pin; 2],
-}
-impl World {
-    fn new(limits: Options) -> Self {
-        let mut store = Store::new();
-        let base = build(&mut store, &edits());
-        let changed = [
-            Edit::ReplaceEdge(wire(30, 1, READS, 0, 3.0)),
-            Edit::ReplaceEdge(wire(71, 7, READS, 2, 1.0)),
-        ];
-        let other = commit(&store, &[base], &changed).unwrap();
-        let bases = [base, other.admit(&mut store).unwrap()];
-        let graph = Graph::open(&store, base).unwrap();
-        let e = Evolution::new(Toy::default(), &graph, limits).unwrap();
-        Self { store, e, bases }
-    }
-    /// The world before one of the steps.
-    fn before(limits: Options, step: usize) -> Self {
-        let mut world = Self::new(limits);
-        STEPS[..step].iter().for_each(|s| world.take(*s).unwrap());
-        world
-    }
-    fn take(&mut self, step: Step) -> Outcome {
-        let (e, store) = (&mut self.e, &mut self.store);
-        match step {
-            Step::Observe(values) => e.observe(store, values.iter().copied()),
-            Step::Intervene(tick, node, value) => e.intervene(store, tick, node, value),
-            Step::Withdraw(tick, node) => e.withdraw(store, tick, node),
-            Step::Reinstate(tick, node) => e.reinstate(store, tick, node),
-            Step::Rebase(is_other) => e.rebase(store, self.bases[usize::from(is_other)]),
-        }
-        .map(|_| ())
-    }
-    fn spent(&self) -> Spent {
-        self.e.session().spent()
-    }
-    /// Everything a caller can see, except what is remembered. A call that
-    /// ended early may leave more to reuse, which only makes others cheaper.
-    fn seen(&self) -> Seen {
-        let s = self.e.session();
-        let places = (0..s.ticks()).flat_map(|t| (1..=NODES).map(move |id| (t, id)));
-        let at = |(tick, id)| {
-            let status = format!("{:?}", s.status(tick, id));
-            (
-                (tick, id),
-                (status, s.cause(tick, id), s.provenance(tick, id)),
-            )
-        };
-        let pins = (0..s.ticks()).map(|tick| s.revision_at(tick)).collect();
-        (places.map(at).collect(), pins, s.revision(), s.retained())
-    }
-}
-type Results = BTreeMap<(u64, u64), (String, Option<Pin>, Option<Pin>)>;
-type Seen = (Results, Vec<Option<Pin>>, Pin, usize);
-
-/// Stops when it has been asked this many times before.
-fn after(asked: u64) -> Stop {
-    let count = AtomicU64::new(0);
-    Arc::new(move || count.fetch_add(1, Relaxed) >= asked)
-}
-const RESOURCES: [Resource; 5] = [
-    Resource::Operations,
-    Resource::Reads,
-    Resource::Cost,
-    Resource::Bytes,
-    Resource::Edits,
-];
-fn field(work: &mut Work, resource: Resource) -> &mut u64 {
-    match resource {
-        Resource::Operations => &mut work.operations,
-        Resource::Reads => &mut work.reads,
-        Resource::Cost => &mut work.cost,
-        Resource::Bytes => &mut work.bytes,
-        Resource::Edits => &mut work.edits,
-        other => panic!("no field for {other}"),
-    }
-}
-fn measured(spent: &mut Spent, measure: Measure) -> &mut Work {
-    match measure {
-        Measure::Logical => &mut spent.logical,
-        Measure::Physical => &mut spent.physical,
-        other => panic!("no such work: {other}"),
-    }
-}
-fn only(measure: Measure, resource: Resource, most: u64) -> Budget {
-    let mut budget = Budget::UNLIMITED;
-    let work = match measure {
-        Measure::Logical => &mut budget.logical,
-        Measure::Physical => &mut budget.physical,
-        other => panic!("no such work: {other}"),
-    };
-    *field(work, resource) = most;
-    budget
-}
+use world::{Outcome, *};
 
 #[test]
 fn a_call_can_stop_at_every_point_and_then_be_repeated() {
@@ -402,6 +139,9 @@ fn caches_and_workers_change_physical_work_only() {
 struct Bits;
 impl Codec for Bits {
     type Value = f64;
+    fn version(&self) -> Pin {
+        knotrail::pin(b"binary64, little endian")
+    }
     fn encode(&self, v: &f64) -> Vec<u8> {
         v.to_bits().to_le_bytes().to_vec()
     }
@@ -409,30 +149,168 @@ impl Codec for Bits {
         Some(f64::from_bits(u64::from_le_bytes(bytes.try_into().ok()?)))
     }
 }
+/// How much room there is for results, and what is lost of them before opening.
+const LOSSES: [(u64, &str); 5] = [
+    (1 << 20, ""),
+    (
+        1 << 20,
+        "UPDATE knotrail_result SET value=x'00' WHERE number%2=0",
+    ),
+    (1 << 20, "DELETE FROM knotrail_placed WHERE node%2=0"),
+    (600, ""),
+    (0, ""),
+];
+struct Room(PathBuf);
+impl Room {
+    fn new() -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let n = NEXT.fetch_add(1, Relaxed);
+        let dir = env::temp_dir().join(format!("knotrail-same-{}-{n}", process::id()));
+        fs::create_dir(&dir).unwrap();
+        Self(dir)
+    }
+    fn lose(&self, sql: &str) {
+        let db = rusqlite::Connection::open(self.0.join("graph")).unwrap();
+        db.execute_batch(sql).unwrap();
+    }
+}
+impl Drop for Room {
+    fn drop(&mut self) {
+        _ = fs::remove_dir_all(&self.0);
+    }
+}
+/// The bound that this call needs, and those that are one short of it.
+fn bounds(logical: Work) -> impl Iterator<Item = Budget> {
+    let short = RESOURCES.into_iter().filter_map(move |resource| {
+        let most = field(&mut { logical }, resource).checked_sub(1)?;
+        Some(only(Measure::Logical, resource, most))
+    });
+    short.chain([Budget {
+        logical,
+        ..Budget::UNLIMITED
+    }])
+}
+/// Once an opened one is settled, every call costs what it costs without a stop, and
+/// is refused under the same logical bounds, whatever was lost.
 #[test]
-fn an_archive_saves_operations_but_no_allowance() {
+fn after_the_first_settle_an_opened_evolution_is_refused_as_if_it_never_stopped() {
+    const NAME: &str = "main";
+    for (index, (room, loss)) in (0..STEPS.len()).flat_map(|i| LOSSES.map(|loss| (i, loss))) {
+        let what = format!("step {index}, {room} bytes, {loss}");
+        let [mut one, mut other] = [(); 2].map(|()| World::before(LIMITS, index));
+        let dir = Room::new();
+        let open = || Shelf::open(&dir.0.join("graph"), Bits, room);
+        open()
+            .save_evolution(NAME, &other.store, &mut other.e)
+            .unwrap();
+        dir.lose(loss);
+        let opened = open().resume_evolution(NAME, Toy::default(), &mut other.store, LIMITS);
+        other.e = opened.unwrap().unwrap();
+        other.e.settle(&other.store).unwrap();
+        for step in &STEPS[index..] {
+            let mut trial = World::before(LIMITS, index);
+            for before in &STEPS[index..] {
+                trial.take(*before).unwrap();
+                if std::ptr::eq(before, step) {
+                    break;
+                }
+            }
+            let mut last = Ok(());
+            for budget in bounds(trial.spent().logical) {
+                let [first, second] = [&mut one, &mut other].map(|world| {
+                    world.e.change_options(|o| o.budget = budget.clone());
+                    world.take(*step)
+                });
+                assert_eq!(first, second, "{what}, {step:?}, {budget:?}");
+                last = first;
+            }
+            assert_eq!(last, Ok(()), "the exact bound is enough");
+            assert_eq!(
+                one.spent().logical,
+                other.spent().logical,
+                "{what}, {step:?}"
+            );
+            assert_eq!(one.seen().0, other.seen().0, "{what}, {step:?}");
+        }
+    }
+}
+#[test]
+fn after_the_first_settle_an_opened_session_is_refused_as_if_it_never_stopped() {
+    const NAME: &str = "main";
+    let world = World::new(LIMITS);
+    let store = &world.store;
+    let graphs = world.bases.map(|pin| Graph::open(store, pin).unwrap());
+    let take = |s: &mut Session<Toy>, step: Step| take(s, &graphs, step);
+    let before = |steps: usize| session_before(LIMITS, &graphs, steps);
+    for (index, (room, loss)) in (0..STEPS.len()).flat_map(|i| LOSSES.map(|loss| (i, loss))) {
+        let what = format!("step {index}, {room} bytes, {loss}");
+        let (mut one, mut saved) = (before(index), before(index));
+        let dir = Room::new();
+        let open = || Shelf::open(&dir.0.join("graph"), Bits, room);
+        open().save(NAME, store, &mut saved).unwrap();
+        dir.lose(loss);
+        let opened = open().resume(NAME, Toy::default(), store, LIMITS);
+        let mut other = opened.unwrap().unwrap();
+        let tip = Graph::open(store, other.revision()).unwrap();
+        other.settle(&tip).unwrap();
+        for (at, step) in STEPS.iter().enumerate().skip(index) {
+            let mut last = Ok(());
+            for budget in bounds(before(at + 1).spent().logical) {
+                let [first, second] = [&mut one, &mut other].map(|s| {
+                    s.change_options(|o| o.budget = budget.clone());
+                    take(s, *step)
+                });
+                assert_eq!(first, second, "{what}, {step:?}, {budget:?}");
+                last = first;
+            }
+            assert_eq!(last, Ok(()), "the exact bound is enough");
+            assert_eq!(
+                one.spent().logical,
+                other.spent().logical,
+                "{what}, {step:?}"
+            );
+            for (tick, id) in (0..one.ticks()).flat_map(|t| (1..=NODES).map(move |id| (t, id))) {
+                let of = |s: &Session<Toy>| (s.cause(tick, id), s.provenance(tick, id));
+                assert_eq!(of(&one), of(&other), "{what}, {step:?}");
+                assert_eq!(
+                    one.status(tick, id),
+                    other.status(tick, id),
+                    "{what}, {step:?}"
+                );
+            }
+        }
+    }
+}
+#[test]
+fn what_a_limit_dropped_is_no_logical_work_of_a_call() {
     const NAME: &str = "main";
     let mut store = Store::new();
     let base = build(&mut store, &edits());
     let graph = Graph::open(&store, base).unwrap();
-    let mut s = Session::new(Toy::default(), &graph, LIMITS).unwrap();
-    s.observe(&graph, [(1, 1.0), (2, 2.0)]).unwrap();
-    s.observe(&graph, []).unwrap();
     let dir = env::temp_dir().join(format!("knotrail-budget-{}", process::id()));
     fs::create_dir(&dir).unwrap();
     let spend = |room| {
+        let mut s = Session::new(Toy::default(), &graph, LIMITS).unwrap();
+        s.observe(&graph, [(1, 1.0), (2, 2.0)]).unwrap();
+        s.observe(&graph, []).unwrap();
         let file = dir.join(format!("{room}"));
-        let archive = Arc::new(Archive::open(&file, Bits, room).unwrap());
-        archive.save(NAME, &s).unwrap();
-        let resumed = archive.resume(NAME, Toy::default(), &store, LIMITS);
+        let shelf = Shelf::open(&file, Bits, room);
+        shelf.save(NAME, &store, &mut s).unwrap();
+        let resumed = shelf.resume(NAME, Toy::default(), &store, LIMITS);
         let mut resumed = resumed.unwrap().unwrap();
         resumed.settle(&graph).unwrap();
         resumed.spent()
     };
     let (full, empty) = (spend(1 << 20), spend(0));
     fs::remove_dir_all(&dir).unwrap();
-    assert_eq!(full.logical, empty.logical);
-    assert_eq!(full.physical.operations, 0);
+    // What was settled holds. The rest is brought back, which is counted apart, so
+    // that an opened session is refused where one that never stopped is.
+    assert_eq!(
+        (full.logical, full.restoring, full.physical.operations),
+        (Work::default(), Work::default(), 0)
+    );
+    assert_eq!(empty.logical, Work::default());
+    assert_eq!(empty.restoring.operations, 2 * NODES);
     assert!(empty.physical.operations > 0);
 }
 /// Occurrences in a chain in which each reads the one before.
@@ -594,16 +472,18 @@ fn deriving_saved_graphs_again_can_be_bounded_and_repeated() {
     const NAME: &str = "world";
     let dir = std::env::temp_dir().join(format!("knotrail-bounded-{}", std::process::id()));
     fs::create_dir(&dir).unwrap();
-    let world = World::before(LIMITS, 4);
-    let open = || Archive::open(&dir.join("archive"), Bits, 0).unwrap();
-    Arc::new(open()).save_evolution(NAME, &world.e).unwrap();
+    let mut world = World::before(LIMITS, 4);
+    let open = || Shelf::open(&dir.join("graph"), Bits, 0);
+    open()
+        .save_evolution(NAME, &world.store, &mut world.e)
+        .unwrap();
     let resume = |budget| {
         let mut store = Store::new();
         build(&mut store, &edits());
         let options = Options { budget, ..LIMITS };
-        Arc::new(open()).resume_evolution(NAME, Toy::default(), &mut store, options)
+        open().resume_evolution(NAME, Toy::default(), &mut store, options)
     };
-    let (whole, _) = resume(Budget::UNLIMITED).unwrap().unwrap();
+    let whole = resume(Budget::UNLIMITED).unwrap().unwrap();
     let Work {
         operations: whole,
         reads,
@@ -617,14 +497,14 @@ fn deriving_saved_graphs_again_can_be_bounded_and_repeated() {
     assert!(resume(only(Measure::Physical, Resource::Reads, reads)).is_ok());
     let refused = resume(only(Measure::Physical, Resource::Reads, reads - 1));
     let refusal = Refusal::Budget(Measure::Physical, Resource::Reads);
-    assert!(matches!(refused, Err(Unresumed::Refused(r)) if r == refusal));
+    assert!(matches!(refused, Err(Unopened::Refused(r)) if r == refusal));
     for most in 0..whole {
         let refused = resume(only(Measure::Physical, Resource::Operations, most));
         let refusal = Refusal::Budget(Measure::Physical, Resource::Operations);
-        assert!(matches!(refused, Err(Unresumed::Refused(r)) if r == refusal));
+        assert!(matches!(refused, Err(Unopened::Refused(r)) if r == refusal));
     }
     let exact = only(Measure::Physical, Resource::Operations, whole);
-    let (mut back, _) = resume(exact).unwrap().unwrap();
+    let mut back = resume(exact).unwrap().unwrap();
     assert_eq!(back.session().revision(), world.e.session().revision());
     let mut store = world.store;
     // The bound stays until it is changed. A tick runs only what is new, so it
@@ -752,17 +632,17 @@ fn resuming_can_stop_at_every_point_and_then_be_repeated() {
     for tick in 0..TICKS {
         session.observe(&graph, [(1, tick as f64)]).unwrap();
     }
-    let archive = Arc::new(Archive::open(&dir.join("archive"), Bits, 1 << 20).unwrap());
-    archive.save(NAME, &session).unwrap();
+    let shelf = Shelf::open(&dir.join("graph"), Bits, 1 << 20);
+    shelf.save(NAME, &store, &mut session).unwrap();
     let mut stops = 0;
     let mut back = loop {
         let budget = Budget {
             stop: Some(after(stops)),
             ..Budget::UNLIMITED
         };
-        match archive.resume(NAME, Toy::default(), &store, Options { budget, ..LIMITS }) {
+        match shelf.resume(NAME, Toy::default(), &store, Options { budget, ..LIMITS }) {
             Ok(session) => break session.unwrap(),
-            Err(Unresumed::Refused(refusal)) => assert_eq!(refusal, Refusal::Stopped),
+            Err(Unopened::Refused(refusal)) => assert_eq!(refusal, Refusal::Stopped),
             Err(other) => panic!("{other:?}"),
         }
         stops += 1;
@@ -776,4 +656,141 @@ fn resuming_can_stop_at_every_point_and_then_be_repeated() {
         assert_eq!(back.value(tick, node), session.value(tick, node));
     }
     fs::remove_dir_all(&dir).unwrap();
+}
+/// Settle one that never stopped and an opened one under every bound that matters.
+fn settle_both(needed: Work, what: &str, mut settle: impl FnMut(Budget) -> [(Outcome, Spent); 2]) {
+    let mut last = None;
+    for budget in bounds(needed) {
+        let [(first, one), (second, other)] = settle(budget.clone());
+        assert_eq!(first, second, "{what}, {budget:?}");
+        last = Some((first, one, other));
+    }
+    let (first, one, other) = last.unwrap();
+    assert_eq!(first, Ok(()), "the exact bound is enough: {what}");
+    assert_eq!(one.logical, other.logical, "{what}");
+}
+/// The first settle after opening is refused at the same logical point as without a
+/// stop, whatever fits, whatever is lost and whatever was in doubt at the save.
+#[test]
+fn the_first_settle_after_opening_is_refused_as_if_it_never_stopped() {
+    const NAME: &str = "main";
+    let world = World::new(LIMITS);
+    let graphs = world
+        .bases
+        .map(|pin| Graph::open(&world.store, pin).unwrap());
+    let mut beside_lost = [0, 0];
+    for (evaluation, is_settled) in [
+        (Evaluation::Eager, true),
+        (Evaluation::OnDemand, true),
+        (Evaluation::OnDemand, false),
+    ] {
+        let limits = Options {
+            evaluation,
+            ..LIMITS
+        };
+        for (index, (room, loss)) in (0..STEPS.len()).flat_map(|i| LOSSES.map(|loss| (i, loss))) {
+            let what = format!("{evaluation:?} {is_settled} step {index}, {room} bytes, {loss}");
+            let dir = Room::new();
+            let open = || Shelf::open(&dir.0.join("graph"), Bits, room);
+            let before = || {
+                let mut world = World::before(limits.clone(), index);
+                if is_settled {
+                    world.e.settle(&world.store).unwrap();
+                }
+                world
+            };
+            let (mut one, mut other, mut trial) = (before(), before(), before());
+            trial.e.settle(&trial.store).unwrap();
+            let saved = open().save_evolution(NAME, &other.store, &mut other.e);
+            saved.unwrap();
+            dir.lose(loss);
+            let store = &mut other.store;
+            let opened = open().resume_evolution(NAME, Toy::default(), store, limits.clone());
+            other.e = opened.unwrap().unwrap();
+            beside_lost[0] += usize::from(!is_settled && has_lost(other.e.session()));
+            settle_both(trial.spent().logical, &what, |budget| {
+                [&mut one, &mut other].map(|world| {
+                    world.e.change_options(|o| o.budget = budget.clone());
+                    let done = world.e.settle(&world.store).map(|_| ());
+                    (done, world.spent())
+                })
+            });
+
+            let dir = Room::new();
+            let open = || Shelf::open(&dir.0.join("graph"), Bits, room);
+            let before = || {
+                let mut s = session_before(limits.clone(), &graphs, index);
+                let tip = Graph::open(&world.store, s.revision()).unwrap();
+                if is_settled {
+                    s.settle(&tip).unwrap();
+                } else if index > 0 {
+                    // One result to lose, and all others in doubt.
+                    s.demand(&tip, 0, [1]).unwrap();
+                }
+                (s, tip)
+            };
+            let ((mut one, tip), (mut saved, _), (mut trial, _)) = (before(), before(), before());
+            trial.settle(&tip).unwrap();
+            open().save(NAME, &world.store, &mut saved).unwrap();
+            dir.lose(loss);
+            let opened = open().resume(NAME, Toy::default(), &world.store, limits.clone());
+            let mut other = opened.unwrap().unwrap();
+            beside_lost[1] += usize::from(!is_settled && has_lost(&other));
+            settle_both(trial.spent().logical, &what, |budget| {
+                [&mut one, &mut other].map(|s| {
+                    s.change_options(|o| o.budget = budget.clone());
+                    (s.settle(&tip).map(|_| ()), s.spent())
+                })
+            });
+        }
+    }
+    assert!(beside_lost.iter().all(|count| *count > 0));
+}
+/// Bringing back what a limit dropped has a bound that the caller sets, and says how
+/// much it was.
+#[test]
+fn bringing_back_what_was_dropped_can_be_bounded() {
+    const NAME: &str = "main";
+    let open = |restoring| {
+        let mut world = World::before(LIMITS, STEPS.len());
+        let dir = Room::new();
+        let shelf = Shelf::open(&dir.0.join("graph"), Bits, 0);
+        let saved = shelf.save_evolution(NAME, &world.store, &mut world.e);
+        saved.unwrap();
+        let limits = Options {
+            restoring,
+            ..LIMITS
+        };
+        let opened = shelf.resume_evolution(NAME, Toy::default(), &mut world.store, limits);
+        world.e = opened.unwrap().unwrap();
+        world
+    };
+    let mut free = open(Work::UNLIMITED);
+    free.e.settle(&free.store).unwrap();
+    let needed = free.spent().restoring;
+    assert!(needed.operations > 0);
+    assert_eq!(free.spent().logical, Work::default());
+    let none = Work {
+        operations: 0,
+        ..Work::UNLIMITED
+    };
+    let mut bound = open(none);
+    let refused = bound.e.settle(&bound.store).map(|_| ()).unwrap_err();
+    // It can do nothing at all, and says what it needs.
+    let Refusal::NoProgress {
+        measure,
+        resource,
+        needs,
+        allowed,
+        ..
+    } = refused
+    else {
+        panic!("{refused:?}");
+    };
+    assert_eq!(
+        (measure, resource),
+        (Measure::Restoring, Resource::Operations)
+    );
+    assert!(needs.operations > 0 && allowed == none);
+    assert_eq!(bound.spent().restoring.operations, 0);
 }

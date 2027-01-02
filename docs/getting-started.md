@@ -7,12 +7,12 @@ In a source checkout containing the [grid tour](operations/README.md), run these
 ```bash
 cargo run --locked -p knotrail --example incremental --all-features
 cargo build --locked -p knotrail-cli
-target/debug/knotrail query workbench/Fixtures/supply.ktr 3 'MATCH (s {id:1})-[:FEEDS*2..2]->(t) RETURN t.id'
+target/debug/knotrail query workbench/Fixtures/supply.db main 3 'MATCH (s {id:1})-[:FEEDS*2..2]->(t) RETURN t.id'
 ```
 
 Follow North (1) through East (4) to Town (6). The query returns `["6"]` in three visits. Try two visits and watch the query refuse. Now find the one-run weight change in the Rust output. A query follows the **supply** arrows. An operation reads **inputs** in the other direction.
 
-This six-node tutorial includes a read-only inspection snapshot with values in tenths. The released CLI commands below create a different, twelve-node grid. [Try three more applications](cookbook.md).
+This six-node tutorial includes a graph for inspection with values in tenths. The commands below create a different, twelve-node grid. [Try three more applications](cookbook.md).
 
 Choose the CLI to explore a graph, the Rust library for [a program of your own](#write-a-program-that-recalculates) or [Workbench](../workbench/README.md) for a visual trace. The first build downloads dependencies. Once built, the example runs offline.
 
@@ -25,22 +25,21 @@ cargo install --locked knotrail-cli
 knotrail --version
 ```
 
-Expect `knotrail 0.8.0`. With an existing checkout, use `cargo install --locked --path cli` from the root instead.
-
+Expect `knotrail 0.11.0`. With an existing checkout, use `cargo install --locked --path cli` from the root instead.
 ## Follow two wires
 
-Run these commands in an empty directory. Knotrail refuses to overwrite existing snapshot or HTML files.
+Run these commands in an empty directory. Knotrail refuses to overwrite existing files.
 
 ```sh
-knotrail demo grid.ktr
-knotrail inspect grid.ktr
-knotrail query grid.ktr 4 'MATCH (s {id:1})-[:FEEDS]->(t) RETURN t.id'
-knotrail query grid.ktr 4 'MATCH (s {id:4})<-[:FEEDS]-(t) RETURN t.id'
-knotrail query grid.ktr 10 'MATCH (s {id:1})-[:FEEDS*2..2]->(t) RETURN t.id'
-knotrail view grid.ktr grid.html
+knotrail demo grid.db
+knotrail inspect grid.db
+knotrail query grid.db main 4 'MATCH (s {id:1})-[:FEEDS]->(t) RETURN t.id'
+knotrail query grid.db main 4 'MATCH (s {id:4})<-[:FEEDS]-(t) RETURN t.id'
+knotrail query grid.db main 10 'MATCH (s {id:1})-[:FEEDS*2..2]->(t) RETURN t.id'
+knotrail view grid.db main grid.html
 ```
 
-The graph contains 12 nodes and 16 uses. Each query includes a root, visit count and result array.
+The graph contains 12 occurrences and 16 uses, and `main` is its branch. Each query says which commit it asked, how many visits it took and the result.
 
 | Direction | Expected IDs in order | Visits |
 |---|---|---:|
@@ -48,11 +47,11 @@ The graph contains 12 nodes and 16 uses. Each query includes a root, visit count
 | Into Switch 4 | 1, 1, 3 | 4 |
 | Exactly two hops from Generator 1 | 6, 7, 6, 7, 7, 8 | 10 |
 
-Open `grid.html` locally. Select Generator 1 and compare its first two slots. Their targets match but their weights differ. The CLI's [revision tutorial](cli.md) changes only the middle slot and recovers the original graph byte for byte.
+Open `grid.html` locally. Select Generator 1 and compare its first two slots. Their targets match but their weights differ. The CLI's [revision tutorial](cli.md) changes only the middle slot and then asks the graph as it was before.
 
 ## Run a graph that waits
 
-Experimental. The demo is an order that needs a price and two of three approvals.
+The demo is an order that needs a price and two of three approvals.
 
 ```sh
 knotrail live demo shop
@@ -67,7 +66,7 @@ After the second command `payment` names `grace` and `edsger` under `waits_for`.
 Create a Rust binary with `cargo new bill`. In its directory, run the following command.
 
 ```sh
-cargo add knotrail@0.8 --features compute
+cargo add knotrail@0.11 --features compute
 ```
 
 Replace `src/main.rs` with this program. It adds up a bill of three numbers and two steps.
@@ -187,11 +186,11 @@ Back to the first version
   total Some(34)
 ```
 
-The goods were not worked out again. Going back runs nothing, because the earlier results were kept. `compute` is experimental, so its API can still change. [How it works](compute.md) · [An operation that waits](../examples/approvals.rs) · [One that depends on nothing being there](../examples/blockers.rs)
+The goods were not worked out again. Going back runs nothing, because the earlier results were kept. The API of `compute` can still change before 1.0. [How it works](compute.md) · [An operation that waits](../examples/approvals.rs) · [One that depends on nothing being there](../examples/blockers.rs)
 
 ## Embed a traversal
 
-Without any feature the library has no dependencies and walks rows that you already have. Add it with `cargo add knotrail@0.8`. The first row supplies a direct weight of 0.5. The second hop contributes 0.5 × 0.5 × 0.25.
+Without any feature the library has no dependencies and walks rows that you already have. Add it with `cargo add knotrail@0.11`. The first row supplies a direct weight of 0.5. The second hop contributes 0.5 × 0.5 × 0.25.
 
 ```rust
 fn main() {
@@ -211,4 +210,4 @@ fn main() {
 }
 ```
 
-Use [the circuit example](../examples/circuit.rs) for a complete resident application. The [persistent grid](../examples/grid.rs) shows encoding, validation, traversal and journal operations. Enable `query` and `sqlite` to use both optional layers. Each enables `snapshot`.
+Use [the circuit example](../examples/circuit.rs) for a complete resident application. The [branches example](../examples/branches.rs) keeps a graph in a repository, with branches and a merge. Enable `query` and `sqlite` to use both optional layers.

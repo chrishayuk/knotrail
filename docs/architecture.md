@@ -5,26 +5,26 @@
 ```mermaid
 flowchart LR
     A[Application] -->|pin view| R[Resident rows]
-    A -->|pin root| S[Immutable bytes]
-    J[SQLite journal] -->|read one revision| S
-    S --> V[Validate layout and inverse]
+    A -->|pin commit| S[Store]
+    J[Repository] -->|load| S
+    S --> V[Open a graph]
     R --> P[ScoredRow]
     V --> P
     P --> E[visit]
     E --> W[Ordered witnesses]
     W --> A
-    V --> I[Bounded inspection]
+    V --> I[Bounded query]
 ```
 
 ## Three structural concepts
 
-A **scoped occurrence** identifies one instance under a particular authority. A **typed value** has a domain and interpretation. A **directed use** connects a source slot to a destination and output port. A use has a role, an origin and a weight in the ordered1 profile. A snapshot node has a positive ID, a label, an integer value and an origin. The caller defines what the labels and origins mean.
+A **scoped occurrence** identifies one instance under a particular authority. A **typed value** has a domain and interpretation. A **directed use** connects a source slot to a destination and output port. A stored use has an ID of its own, a label, an origin, a port and a weight. A stored occurrence has a positive ID, a label, an origin and typed properties. The caller defines what the labels and origins mean.
 
 In a graph publication identify a use by external scope, revision root, owner ID and original slot. Preserve that slot when a filter rejects earlier entries. A copied graph, a rebuilt index and a new body can have distinct validity scopes. An edit that moves slots requires an explicit correspondence before references can cross revisions.
 
 ## Embedding
 
-For a sibling checkout add `knotrail = { path = "../knotrail" }` to a Rust application's dependencies. Enable the storage features only where needed. The [circuit](../examples/circuit.rs) supplies scored rows without allocating a graph object for each evaluation. The [grid](../examples/grid.rs) borrows rows from checked bytes with the same visitor.
+For a sibling checkout add `knotrail = { path = "../knotrail" }` to a Rust application's dependencies. Enable the storage features only where needed. The [circuit](../examples/circuit.rs) supplies scored rows without allocating a graph object for each evaluation. The [scale example](../examples/scale.rs) walks the rows of a mapped pack with the same visitor.
 
 The caller fixes a single view and passes three functions to [visit](../src/lib.rs). Fetch a total scored row, resolve a hop's destination and observe a contribution. A provider can hold references into immutable data. Any I/O that might fail must finish before returning a row. Visits hold at most an outer row and its current inner row. A provider cache has a separate lifetime and cost.
 
@@ -34,7 +34,7 @@ The application owns cancellation, start validation, score domain, overflow chec
 
 ## Two ways to compute
 
-| | Visitor | Incremental engine (experimental) |
+| | Visitor | Incremental engine |
 |---|---|---|
 | Entry point | `visit` | `compute::Session`, or `compute::Evolution` when operations edit the graph |
 | Who drives | The application asks for each expansion | The engine finds and runs what a change affects |
@@ -51,8 +51,8 @@ Code that treats these as one order can agree today and differ after the next ed
 | Order | Who decides it | How to get it back |
 |---|---|---|
 | Physical storage | Knotrail, and it may change at any time | Never needed. Compaction moves bytes and changes no answer |
-| Outgoing slots | Whoever edits the row, for example through [`Outgoing`](../src/outgoing.rs) | Stored in every snapshot and commit |
-| Arrival at a target | The application, through [`Incoming`](../src/incident.rs) | **Not stored by either format.** Save a key of its own with each use |
+| Outgoing slots | Whoever edits the row, for example through [`Outgoing`](../src/outgoing.rs) | Stored in every commit |
+| Arrival at a target | The application, through [`Incoming`](../src/incident.rs) | **Not stored.** Save a key of its own with each use |
 | Observation | The application, one tick at a time | Stored with the evidence. Values within one tick have no order |
 | Execution | Knotrail, and it may change at any time | Never needed. A refused pass may have run operations whose results were dropped |
 
@@ -60,9 +60,9 @@ Code that treats these as one order can agree today and differ after the next ed
 
 ## Uses in order of arrival
 
-This section and those up to [what some nodes reach](#what-some-nodes-reach) describe structures for an application that keeps its own graph. [What you can count on](adopting.md#replace-your-own-graph-structures) says which are settled and which are experimental.
+This section and those up to [what some nodes reach](#what-some-nodes-reach) describe structures for an application that keeps its own graph. [What you can count on](adopting.md#replace-your-own-graph-structures) says which are settled, and which are available and can change with a minor release.
 
-Needs no feature or dependency. `linked::Incoming` lists the uses of one target in the order in which they arrived, split by relationship. Neither format can answer that: ordered2 returns consumers by owner and edge ID.
+Needs no feature or dependency. `linked::Incoming` lists the uses of one target in the order in which they arrived, split by relationship. A stored graph cannot answer that: ordered2 returns consumers by owner and edge ID.
 
 - Changing the relationship keeps the place. Moving a use to another target appends it there.
 - `visits` returns one entry for each arrival, with `None` for a filtered one, so an application can charge for what it looked at and stop at any point.
@@ -230,6 +230,6 @@ Needs no feature or dependency. `walk::walk` visits everything that some nodes r
 
 ## Indexes, evidence and reuse
 
-Physical positions are rebuildable. Binary search maps ascending logical IDs to row positions. A reverse entry points back to a specific owner and slot, allowing independent edits to parallel uses. Lookup costs logarithmic comparisons plus visited entries. Reverse membership is verified for the full graph before admission.
+Physical positions are rebuildable. A stored graph finds an occurrence by its ID through chunks in key order. A reverse entry names a specific owner and edge, allowing independent edits to parallel uses. Reverse entries are derived, and `audit` rebuilds them for the full graph.
 
-For reusable results retain the selected view, policies, inputs, ordered dependencies, origins and valid operations. Invalidate on any relevant change, including a newly eligible rival. The library supplies references and ordering. An application that promises resumability must also keep pending work, historical bindings, remaining budgets and any observations needed for legal future continuations. A root alone cannot reconstruct this session.
+For reusable results retain the selected view, policies, inputs, ordered dependencies, origins and valid operations. Invalidate on any relevant change, including a newly eligible rival. The library supplies references and ordering. An application that promises resumability must also keep pending work, historical bindings, remaining budgets and any observations needed for legal future continuations. A commit alone cannot reconstruct this session.

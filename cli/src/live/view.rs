@@ -65,6 +65,7 @@ impl<'a> View<'a> {
                     }
                     entry["waits_for"] = json!(waits);
                 }
+                Some((_, Status::Lost)) => checked(Err(knotrail::Error::Lost))?,
                 None => {}
             }
             operations.push(entry);
@@ -72,7 +73,7 @@ impl<'a> View<'a> {
         Ok(json!({
             "tick": tick,
             "ticks": session.ticks(),
-            "root": hex(revision),
+            "commit": hex(revision),
             "operations": operations,
         }))
     }

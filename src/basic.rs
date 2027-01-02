@@ -1,5 +1,5 @@
 //! Names that every layer shares.
-#[cfg(feature = "snapshot")]
+#[cfg(feature = "digest")]
 use sha2::{Digest, Sha256};
 use std::{error, fmt};
 
@@ -16,26 +16,46 @@ pub type Id = u64;
 pub enum Error {
     /// Required representation or operation unsupported.
     Unsupported,
-    /// Incorrect expected identity.
+    /// Something moved on, such as a branch, or it is not the one that was
+    /// expected. Look again before trying again.
     Stale,
+    /// The content does not have the digest that names it. Trying again does not
+    /// help.
+    Damaged,
     /// Malformed directory, value or directed use.
     Invalid,
-    /// A required occurrence is unavailable.
+    /// An occurrence, use or commit that was asked for is not there. Everything that
+    /// could say so was read.
     Missing,
+    /// The store lacks something that the graph or a session names, for example because
+    /// a file was put back to an older copy. This says nothing about whether what was
+    /// asked for exists.
+    Incomplete,
+    /// A result was let go, for example because of a limit on what is held, or was lost
+    /// with what was saved. It existed. Demand it, and it is computed again or found.
+    Lost,
     /// Declared bounds exhausted.
     Limit,
-    /// Unsupported query syntax.
-    Syntax,
+    /// A file or database that holds the content could not be read. This says
+    /// nothing about what is in it.
+    Unread,
+    /// This needs an index that the repository was told to leave out. It says nothing about
+    /// what was asked for, and nothing is lost: the index can be built again.
+    Unindexed,
 }
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::Unsupported => "this representation or operation is not supported",
             Self::Stale => "something moved on, or this is not the one expected",
+            Self::Damaged => "the content is damaged, or is not what its digest says",
             Self::Invalid => "a record, value or use is malformed",
             Self::Missing => "something required is not there",
+            Self::Incomplete => "the store lacks a part of the graph",
+            Self::Lost => "a result was let go or lost, and can be computed again",
             Self::Limit => "a declared bound is exceeded",
-            Self::Syntax => "the query syntax is not supported",
+            Self::Unread => "the storage could not be read",
+            Self::Unindexed => "an index was left out and has to be built first",
         })
     }
 }
@@ -50,7 +70,7 @@ impl fmt::Debug for Hex<'_> {
     }
 }
 /// Content identity. Callers must obtain trusted expectations independently.
-#[cfg(feature = "snapshot")]
+#[cfg(feature = "digest")]
 pub fn pin(bytes: &[u8]) -> Pin {
     Sha256::digest(bytes).into()
 }

@@ -4,6 +4,7 @@
 name: Wheels
 on:
   workflow_dispatch:
+  workflow_call: # From publish.yml, which uploads what was tested here.
   pull_request:
     paths: ["bindings/**", "pyproject.toml", ".github/workflows/wheels.yml"]
 permissions:
@@ -46,7 +47,7 @@ jobs:
         if: startsWith(matrix.image, 'many')
         run: |
           python bindings/python/check_wheel.py dist/*.whl \
-            target/release/examples/sequence target/release/panics-libknotrail_c.so
+            target/release/examples target/release/panics-libknotrail_c.so
       - uses: actions/upload-artifact@v4
         with: {name: "wheel-${{ matrix.image }}", path: dist/*.whl, if-no-files-found: error}
   # One job for both processors, since Macs are scarce.

@@ -12,6 +12,23 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
+  learn:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - run: cargo fetch --locked --manifest-path crates/knotrail-learn/Cargo.toml
+      - run: cargo fetch --locked --manifest-path experiments/learn/Cargo.toml
+      - run: scripts/check-learn.sh
+      - name: Reproduce native Learn benchmarks
+        run: scripts/bench-learn.sh
   check:
     strategy:
       # What fails on one system says nothing about the other.
@@ -19,7 +36,8 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    # The macOS runners are slow, and all tests of one system run in this one job.
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -49,7 +67,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - run: cargo test --release --locked -p knotrail --all-features --no-fail-fast --test evolution --test compute --test defer --test topics --test analysis -- --ignored --skip costs_at_a_million
+      - run: cargo test --release --locked -p knotrail --all-features --no-fail-fast --test evolution --test compute --test defer --test topics --test analysis --test lost_work -- --ignored --skip costs_at_a_million
   minimum:
     name: Declared minimum Rust version
     runs-on: ubuntu-latest
@@ -58,3 +76,4 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.88.0
       - run: cargo check --locked --workspace --all-features --all-targets
+      - run: cargo check --locked --all-targets --manifest-path crates/knotrail-learn/Cargo.toml

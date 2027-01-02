@@ -1,0 +1,18 @@
+[package]
+name = "knotrail-learn"
+version = "0.1.2"
+edition = "2021"
+rust-version = "1.88"
+description = "Controlled discovery experiments and matched behavioural qualification for Knotrail"
+license = "Apache-2.0"
+readme = "README.md"
+include = ["src/**", "tests/**", "examples/**", "Cargo.toml", "Cargo.lock", "README.md", "LICENSE"]
+repository = "https://github.com/chrishayuk/knotrail"
+
+[dependencies]
+knotrail = { version = "=0.11.0", default-features = false, features = ["ordered2"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+
+# Separate lockfile and release cycle. Core does not resolve Learn.
+[workspace]
