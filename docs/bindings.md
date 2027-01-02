@@ -2,6 +2,8 @@
 
 [Computation](compute.md) · [Storage](ordered2.md) · [Conformance](conformance.md)
 
+To use Knotrail from Python, begin with [its guide](python.md). This page is about what is underneath: the boundary itself and the engine's own calls.
+
 **Prototype. The requests will change.** [`bindings/c`](../bindings/c/src/lib.rs) builds a shared library with two C functions. [`bindings/python`](../bindings/python/knotrail/__init__.py) is a Python package on top of it that needs only the standard library. Neither is published.
 
 ```sh
@@ -46,14 +48,21 @@ Every request and reply is one JSON object, so a new request needs no new C func
 
 | `do` | For |
 |---|---|
-| `format` | Agreeing on the format of requests, now 1. The package asks when it loads the library, and either side refuses another number and names both |
+| `format` | Agreeing on the format of requests, now 2. The package asks when it loads the library, and either side refuses another number and names both |
 | `create`, `open`, `close` | A new repository, one that is there, or without a path a store in memory. `close` also ends a session |
 | `commit`, `merge`, `attach` | New commits, or a finished segment |
-| `heads`, `branch` | Branches of a repository |
+| `heads`, `branch` | Branches of a repository. A new one starts at the tip of another, or at any published commit |
 | `describe`, `nodes`, `row`, `verify` | Reading a commit in order, and checking its history |
-| `session`, `resume`, `save` | Starting, continuing and keeping a computation |
-| `observe`, `intervene`, `revise`, `settle` | Changing it. Each says what happened to every operation it looked at |
-| `results`, `describe_session` | Values, waiting, causes and provenance |
+| `session`, `resume`, `save` | Starting, continuing and keeping a computation. `save` writes to the repository of its store, or to the `store` that it names. From then on the session keeps that place and that name |
+| `copy` | Another session that was told the same and is saved nowhere. It takes the results that the first one holds, each only if its cause and provenance are the same there. Nothing runs, unless the host decides what is selected or waited for |
+| `observe`, `intervene`, `revise`, `settle`, `demand` | Changing it, or computing what is not known yet. Each says what happened to every operation it looked at |
+| `replace` | Several interventions as one change. Nothing is computed with only some of them, and a refusal leaves none |
+| `saved` | How many entries a saved session has and the digest of the last one, to see whether somebody else saved there. `save` refuses that by itself, as `stale` |
+| `probe` | Trying several changes together, and taking them back. With `blockers`, every effect that waits says where that starts |
+| `trial` | Comparing a graph with an edited one that replaces a region, on cases that the caller supplies. Until it ends, everybody else who needs the store is refused as `busy` |
+| `configure` | Computing with each change or on demand, and the most that each change may take |
+| `spent` | What the last change took, logically and physically. For `replace` that is all its values together |
+| `results`, `blockers`, `replaced`, `describe_session` | Values, waiting and where it starts, where a value was put in place of a result, causes and provenance |
 | `stop`, `is_stopped` | Ending the change that is running. A stop that comes before the change has begun is lost |
 
 A reply holds `done` or `refused`. A refusal has one of these kinds, a `message`, and where the last column says so more fields. Python has an exception for each.
@@ -65,6 +74,7 @@ A reply holds `done` or `refused`. A refusal has one of these kinds, a `message`
 | `no_file`, `file_exists`, `file`, `database`, `committed` | A file. After `committed` everything was written, and the file has been moved or replaced since | |
 | `contract`, `unpublished` | A saved session, or one that is to be saved. `contract`: another version of the operations or the values. `unpublished`: a commit that it followed is on no branch | With `unpublished`: `commit` |
 | `absent`, `stranded`, `foreign` | What a change or an operation names | `node`, `tick`, and with `absent` `what` it is |
+| `misfit` | Edits that do not replace a region and nothing else | `what`, `id` |
 | `operation` | What the host answered or raised | `node`, `tick`, `reason` |
 | `cycle`, `operations`, `budget`, `no_progress`, `stopped`, `other_graph` | The computation as a whole. `no_progress`: a limit is too small for the next step alone | With `no_progress`: `tick`, if there is one |
 | `other` | Something that this version of the boundary has no name for yet | |
@@ -138,7 +148,7 @@ So the boundary suits operations that take much longer than 125 µs and have sma
 
 ## What is missing
 
-- Notes on commits, topics, budgets, probes, evolution, `skip_provenance`, demanding single results, withdrawing observations, replacing regions and compaction.
+- Notes on commits, topics, evolution, `skip_provenance`, withdrawing observations, receipts and tolerances of replacements, and compaction.
 - An operation gets all its inputs at once, so every one counts as looked at. A result is never kept because an input [was not looked at](compute.md#inputs-that-were-not-looked-at).
 - Values cross as hex inside JSON. For large ones, let the value name a resource that the consumer keeps.
 - An installable Python package, Windows, and other languages.

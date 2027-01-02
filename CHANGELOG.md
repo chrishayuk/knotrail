@@ -4,6 +4,8 @@
 
 ### Added
 
+- **Python: `from knotrail import Graph`.** Write `y = 3 * x + 7`, run it, change an input or the graph, and only what is affected runs again. Every tick is kept: change the past, try something and take it back, fork, save and go on in another process, or replace a part once it gave the same on cases that you choose. [The guide](docs/python.md) shows it beside the same in Rust. It is a layer over `Store` and `Session`. **One name of theirs moves:** `knotrail.Graph` was the summary that `Store.graph` returns, and that is `knotrail.graph.Graph` now.
+- **The C library answers ten more requests:** `demand`, `replace`, `replaced`, `probe`, `trial`, `configure`, `spent`, `blockers`, `saved` and `copy`. `copy` gives a session that was told the same as another one, with its results, so that it can be saved under a name of its own. `save` can name another store than the one that the session computes on, `branch` can start at any published commit, and `operations` can name labels that wait for an observation. The format of requests is still 2, since every request of before means what it did.
 - **`Repository::import_dense_pieces` takes a new graph use by use** (feature `dense`). `import_dense` needs every row as a whole, so one row with millions of uses sets how much memory the import takes. The commit is the same, and both calls write the same pack of the graph. It can also write the indexes at once, each to the pack that `build_index` would write.
 
 ### Changed

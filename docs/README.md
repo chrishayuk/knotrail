@@ -25,13 +25,14 @@ Ordered traversal is supported. The graph engine, incremental computation, persi
 13. [Read the draft specification](specification.md). See what v1.0 could promise, and which of it is shown today.
 14. [Declare what a session needs to be restored](restorable.md). Where each kind of state belongs, and a test that finds what was forgotten.
 15. [Read the proposal for the storage of v0.9](storage-0.9.md). One file for graph and session, versions for each contract, and opening without reading everything. It says what was planned, and the documents of each part say what was built.
-16. [Compute a cause yourself](causes.md). Every byte of the digest by which a result is found again, with a fixture and a small reader.
-17. [Read a saved session yourself](session-format.md). Every byte of the log and its tables, with a fixture and a small reader.
-18. [See where the ten goals stand](acceptance.md). For each, its condition, the evidence, what is missing and who works on it.
-19. [See what the format of v0.9 has to achieve](format-0.9-conditions.md). Costs, damage that must be noticed and equivalence with v0.8.0, written before its design was read.
-20. [See how other programs will qualify the engine](consumer-qualification.md). Three programs, what each has to show, and where they stand.
-21. [Keep a graph in fewer bytes](compact-storage.md). An experiment behind the feature `dense`, what it saves and what it costs.
-22. [Read the bytes of the dense form](dense-format.md). An experiment behind the feature `dense`: packs that take less room, with every identity unchanged.
+16. [Use it from Python](python.md). Write arithmetic with operators, run only what changed, correct the past and try alternatives.
+17. [Compute a cause yourself](causes.md). Every byte of the digest by which a result is found again, with a fixture and a small reader.
+18. [Read a saved session yourself](session-format.md). Every byte of the log and its tables, with a fixture and a small reader.
+19. [See where the ten goals stand](acceptance.md). For each, its condition, the evidence, what is missing and who works on it.
+20. [See what the format of v0.9 has to achieve](format-0.9-conditions.md). Costs, damage that must be noticed and equivalence with v0.8.0, written before its design was read.
+21. [See how other programs will qualify the engine](consumer-qualification.md). Three programs, what each has to show, and where they stand.
+22. [Keep a graph in fewer bytes](compact-storage.md). An experiment behind the feature `dense`, what it saves and what it costs.
+23. [Read the bytes of the dense form](dense-format.md). An experiment behind the feature `dense`: packs that take less room, with every identity unchanged.
 
 ## Design rules
 
