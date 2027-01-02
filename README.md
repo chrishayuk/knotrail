@@ -34,7 +34,7 @@ Run `cargo run --locked -p knotrail --example incremental --all-features` from t
 Use current stable Rust, Git and a C compiler for bundled SQLite. Start in an empty parent directory.
 
 ```sh
-git clone --branch v0.11.0 https://github.com/chrishayuk/knotrail.git
+git clone --branch v0.12.0 https://github.com/chrishayuk/knotrail.git
 cd knotrail
 cargo build --locked -p knotrail-cli
 target/debug/knotrail demo grid.db
@@ -56,7 +56,7 @@ Add the library to an existing Rust project. `cargo install --locked knotrail-cl
 
 ```toml
 [dependencies]
-knotrail = "0.11"
+knotrail = "0.12"
 ```
 
 The library has **no default dependencies**. Callers supply a row reader and an observer. The reader can borrow a resident adjacency list or the rows of a stored graph. The observer decides how to retain or combine contributions.

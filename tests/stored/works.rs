@@ -87,6 +87,12 @@ pub enum Step {
     /// changes of older chunks, and only in a dense repository.
     #[cfg(feature = "dense")]
     Later,
+    /// The same, published in packs: made ready before the lock, and named under it.
+    #[cfg(feature = "dense")]
+    LaterPacked,
+    /// A new graph imported into the dense form while its rows arrive.
+    #[cfg(feature = "dense")]
+    ImportDense,
     /// The same for uses: one for every node at first, and then another target for one.
     #[cfg(feature = "dense")]
     Uses,
@@ -182,7 +188,7 @@ impl History {
         }
         let db = Connection::open(backup_in(&live.0)).unwrap();
         let sql = "SELECT EXISTS(SELECT 1 FROM knotrail_part
-            WHERE substr(data,1,8)=CAST('KTSEG005' AS BLOB))";
+            WHERE CAST(substr(data,1,8) AS TEXT) IN ('KTSEG005','KTSEG006'))";
         db.query_row(sql, [], |r| r.get(0)).unwrap()
     }
     fn is_new(&self) -> bool {
@@ -267,6 +273,25 @@ impl History {
                 let value = 1000 + i64::from(tip[0]);
                 let next = commit(&store, &[tip], &[put(1, value), put(NODES, value)])?;
                 repo.publish(MAIN, &next, &[])?;
+            }
+            #[cfg(feature = "dense")]
+            Step::LaterPacked => {
+                let store = repo.load(Verify::OnRead)?;
+                let tip = repo.head(MAIN)?.unwrap();
+                let value = 2000 + i64::from(tip[0]);
+                let edits: Vec<_> = (1..=NODES).step_by(3).map(|id| put(id, value)).collect();
+                let next = commit(&store, &[tip], &edits)?;
+                repo.publish_packed(MAIN, &next, &[])?;
+            }
+            #[cfg(feature = "dense")]
+            Step::ImportDense => {
+                let row = |id: u64| {
+                    let Edit::PutNode(_, body) = put(id, i64::try_from(id).unwrap()) else {
+                        unreachable!()
+                    };
+                    Ok((id, body, vec![one(id)]))
+                };
+                _ = repo.import_dense(MAIN, [7; 32], (1..=NODES).map(row), &[])?;
             }
             #[cfg(feature = "dense")]
             Step::Uses => {
@@ -355,10 +380,13 @@ impl History {
 /// Whether the first block of a dense pack has chunks of the index that says who uses what.
 /// Each index has packs of its own, so then nothing else is in there.
 fn is_of_incoming(pack: &Path) -> io::Result<bool> {
-    const MAGIC: &[u8] = b"KTSEG004";
+    /// Without a table of places and with one.
+    const MAGICS: [&[u8]; 2] = [b"KTSEG004", b"KTSEG007"];
     /// Behind what a chunk begins with.
     const LETTER: usize = 5;
-    Ok(match fs::read(pack)?.strip_prefix(MAGIC) {
+    let bytes = fs::read(pack)?;
+    let after = MAGICS.iter().find_map(|magic| bytes.strip_prefix(*magic));
+    Ok(match after {
         // Chunks in columns, with the letter of their map.
         Some([1, letter, ..]) => *letter == b'R',
         // One object as it is, with its length: the empty root.

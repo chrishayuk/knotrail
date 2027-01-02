@@ -7,6 +7,8 @@ It follows docs/dense-format.md and nothing else. The packs go to a new director
 DIRECTORY/python, each named after its number and its pin. They use at random all
 that a writer may do and the Rust one does not: every form of a column, numbers
 that are longer or wider than they need to be, and names and runs without use.
+Every other pack has a table of places, in any order and with values twice, that
+has the first words of the keys of its chunks and some others.
 The first pack holds the pinned example of docs/ordered2-format.md, the others
 random graphs. Some lack a third of their objects, so they are no whole graphs.
 """
@@ -70,8 +72,10 @@ def as_bytes(kind, value):
 class Writer:
     """Makes the parts of a block, and chooses among all ways that are allowed."""
 
-    def __init__(self, chance):
+    def __init__(self, chance, places=None):
         self.chance = chance
+        # The table of places of the pack, or None.
+        self.places = places
 
     def seldom(self, share):
         return self.chance.random() < share
@@ -116,17 +120,33 @@ class Writer:
         """Any of the places where something is."""
         return self.chance.choice([place for place, item in enumerate(items) if item == wanted])
 
-    def column(self, numbers, *others):
-        """column(n; others) in any form that can hold the numbers."""
+    def column(self, numbers, *others, outer=True):
+        """column(n; others) in any form that can hold the numbers. An inner one names no
+        place and no other column."""
         numbers = list(numbers)
         if not numbers:
             return b""
         forms = [dense.NEAR, dense.STEPS, dense.VARS]
         if len(set(numbers)) <= dense.MAX_TABLE:
             forms.append(dense.TABLE)
-        if others:
+        if others and outer:
             forms += [dense.FIRST_BESIDE] * MANY
+        named = self.places is not None and outer
+        there = [number in self.places for number in numbers] if named else []
+        if any(there):
+            forms += [dense.SOME_PLACED] * MANY
+        if there and all(there):
+            forms += [dense.PLACED] * MANY
         form = self.chance.choice(forms)
+        if form == dense.PLACED:
+            places = [self.place(self.places, number) for number in numbers]
+            return bytes([form]) + self.column(places, outer=False)
+        if form == dense.SOME_PLACED:
+            # A value that is there can also be given as it is.
+            given = [is_there and not self.seldom(SOMETIMES) for is_there in there]
+            which = [self.place(self.places, n) + 1 if g else 0 for n, g in zip(numbers, given)]
+            rest = [number for number, g in zip(numbers, given) if not g]
+            return bytes([form]) + self.column(which, outer=False) + self.column(rest, outer=False)
         if form == dense.FIRST_BESIDE:
             other = self.chance.randrange(len(others))
             shift = self.chance.randrange(dense.SHIFTS)
@@ -300,21 +320,64 @@ def split_blocks(objects, chance):
     return blocks
 
 
-def make_pack(objects, chance):
+def key_words(objects):
+    """The first word of the key of every entry of every chunk."""
+    words = []
+    for raw in objects:
+        kind, content = reader.decode_object(raw)
+        if kind == CHUNK:
+            words += [key[0] for key, _ in content.entries]
+    return words
+
+
+def places_of(objects, chance):
+    """A table of places in any order, with some values twice and some that nobody needs."""
+    places = key_words(objects) + [chance.randint(0, U64_MAX) for _ in range(chance.randint(1, 9))]
+    places += chance.choices(places, k=chance.randint(0, 5))
+    chance.shuffle(places)
+    return places
+
+
+def table_bytes(places, writer):
+    """The sections of a table of places, with widths as wide as the writer likes."""
+    heads, bits = b"", b""
+    for first in range(0, len(places), dense.SECTION_PLACES):
+        section = places[first:first + dense.SECTION_PLACES]
+        base = min(section)
+        if writer.seldom(SOMETIMES):
+            base = writer.chance.randint(0, base)
+        width = max(number - base for number in section).bit_length()
+        if writer.seldom(SOMETIMES):
+            width = writer.chance.randint(width, dense.MAX_WIDTH)
+        heads += dense.SECTION_HEAD.pack(base, len(bits), width)
+        bits += writer.bits([number - base for number in section], width)
+    return heads + bits
+
+
+def make_pack(objects, chance, is_placed=False):
     """Return a pack and its pin."""
     blocks = split_blocks(objects, chance)
     pins = [digest(raw) for _, block in blocks for raw in block]
     numbers = {pin: number for number, pin in enumerate(pins)}
-    writer = Writer(chance)
-    data, table, first = dense.DENSE_MAGIC, [], 0
+    places = places_of(objects, chance) if is_placed else None
+    writer = Writer(chance, places)
+    magic = dense.PLACED_MAGIC if is_placed else dense.DENSE_MAGIC
+    data, table, first = magic, [], 0
     for where, block in blocks:
         table.append(dense.BLOCK_ENTRY.pack(first, len(data)))
         data += writer.chunks(*where, block, numbers) if where else writer.plain(block)
         first += len(block)
     order = [numbers[pin].to_bytes(U32, "little") for pin in sorted(pins)]
     directory = b"".join(pins + order + table)
-    length = len(data) + len(directory) + dense.FOOT.size
-    directory += dense.FOOT.pack(len(pins), len(table), len(data), length, dense.DENSE_MAGIC)
+    if not is_placed:
+        length = len(data) + len(directory) + dense.FOOT.size
+        directory += dense.FOOT.pack(len(pins), len(table), len(data), length, magic)
+        return data + directory, digest(directory)
+    at = len(data) + len(directory)
+    directory += table_bytes(places, writer)
+    length = len(data) + len(directory) + dense.PLACED_FOOT.size
+    foot = (len(pins), len(table), len(data), len(places), at, length, magic)
+    directory += dense.PLACED_FOOT.pack(*foot)
     return data + directory, digest(directory)
 
 
@@ -372,6 +435,28 @@ def choose_objects(number, chance):
     return objects
 
 
+def refused_tables():
+    """Tables of places that the reader has to refuse when it reads them, and not later."""
+    top = dense.SECTION_HEAD.pack(U64_MAX, 0, 1)
+    require(dense.read_places(top + bytes([0b00]), 2) == [U64_MAX, U64_MAX], "a table at the top")
+    values = [3 * place for place in range(2 * dense.SECTION_PLACES)]
+    good = table_bytes(values, Writer(random.Random(0)))
+    second = dense.SECTION_HEAD.size
+    base, begins, width = dense.SECTION_HEAD.unpack_from(good, second)
+    # The same head with its bits one byte later or earlier. The length is still right.
+    moved = [good[:second] + dense.SECTION_HEAD.pack(base, at, width)
+             + good[second + dense.SECTION_HEAD.size:] for at in (begins + 1, begins - 1)]
+    require(dense.read_places(good, len(values)) == values, "a table of two sections")
+    for raw, count, what in [(top + bytes([0b10]), 2, "a place beyond 64 bits"),
+                             (moved[0], len(values), "bits that begin later"),
+                             (moved[1], len(values), "bits that begin earlier")]:
+        try:
+            dense.read_places(raw, count)
+        except Refused:
+            continue
+        raise Refused(f"a table with {what} was read")
+
+
 def main():
     parser = argparse.ArgumentParser(description="Write dense packs of every kind.")
     parser.add_argument("directory", type=Path)
@@ -380,11 +465,12 @@ def main():
     arguments = parser.parse_args()
     directory = arguments.directory / "python"
     try:
+        refused_tables()
         directory.mkdir(parents=True)
         for number in range(arguments.packs):
             chance = random.Random(f"{arguments.seed} {number}")
             objects = choose_objects(number, chance)
-            data, pin = make_pack(objects, chance)
+            data, pin = make_pack(objects, chance, is_placed=number % 2 == 1)
             made = {digest(raw): raw for raw in objects}
             require(dense.check_pack(data, pin) == made, f"pack {number} has other objects")
             (directory / f"{number}.{pin.hex()}.pack").write_bytes(data)

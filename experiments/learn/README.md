@@ -14,6 +14,17 @@ scripts/check-learn.sh
 
 CI uses the same offline checks. They exercise the public crate, build the consumer, run the example and documentation tests, check dependency direction and package the library. Release the crate independently from its own directory. For a clean release checkout use `cargo publish --locked --dry-run` to check registry readiness. No CI step publishes either crate.
 
+## Independent benchmarks
+
+The [twelve generated worlds](BENCHMARKS.md) and [eight-stage cumulative experiment](CUMULATIVE.md) require only the two locked packages above. Run these commands from the repository root after caching dependencies.
+
+```sh
+scripts/bench-learn.sh
+python3 experiments/learn/benchmark.py --scale all --repeat 5
+```
+
+The first command repeats the deterministic scientific reports in Linux and macOS CI. The second measures local costs without fixed timing thresholds. The [seven historical checks](HISTORICAL.md), generated histories and fresh-process continuation test run in `scripts/check-learn.sh`. Consumer integration is a separate qualification step.
+
 ## Research qualification
 
 Run `python3 -B experiments/learn/qualify.py` with Python 3.12, NumPy, shasum, Rust and the cached dependencies of the research snapshots. The optional argument is a directory containing `knotrail-learn-arch-006`, `knotrail-learn-arch-007` and `knotrail-learn-arch-008`. By default the check looks beside this repository. These independent inputs include platform-specific Zero executables and local datasets. They are excluded from the published crate and ordinary CI.

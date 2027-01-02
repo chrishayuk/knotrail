@@ -1,5 +1,10 @@
 //! Reading objects out of a segment, one block at a time.
-use super::{block, ENTRY, FOOT, MAGIC, NUMBER, PLACE};
+use super::{
+    block,
+    column::Places,
+    table::{self, Table},
+    ENTRY, FOOT, MAGIC, NUMBER, PLACE, PLACED_FOOT, PLACED_MAGIC,
+};
 #[cfg(feature = "dense")]
 use super::{block::Later, changed::DEEPEST, delta};
 #[cfg(feature = "dense")]
@@ -18,7 +23,7 @@ use std::{
     num::NonZero,
     sync::{
         atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed},
-        Mutex, PoisonError,
+        Mutex, OnceLock, PoisonError,
     },
     thread,
 };
@@ -43,18 +48,71 @@ impl Bytes for &[u8] {
         Ok(Cow::Borrowed(self.get(at..end).ok_or(Error::Invalid)?))
     }
 }
+/// So many bytes at the end of a pack say what [`shape`] needs, or all of it if it is shorter.
+pub(crate) const TAIL: usize = PLACED_FOOT;
 /// Numbers of objects and blocks and the beginning of the directory, from the last bytes of
-/// a segment of this length.
-pub(crate) fn measure(foot: &[u8], length: usize) -> Result<[usize; 3], Error> {
-    let mut r = Reader::new(foot);
-    let (objects, blocks) = (r.size()?, r.size()?);
-    let (start, end) = (r.size()?, r.size()?);
+/// a segment of this length, at least those of its foot.
+pub(crate) fn measure(tail: &[u8], length: usize) -> Result<[usize; 3], Error> {
+    shape(tail, length).map(|shape| [shape.objects, shape.blocks, shape.start])
+}
+/// What the foot of a pack says.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Shape {
+    pub objects: usize,
+    pub blocks: usize,
+    /// Where the directory begins.
+    pub start: usize,
+    /// Where the table of places begins, and how many places it has, if there is one.
+    pub places: Option<(usize, usize)>,
+}
+impl Shape {
+    fn magic(&self) -> &'static [u8; 8] {
+        match self.places {
+            Some(_) => PLACED_MAGIC,
+            None => MAGIC,
+        }
+    }
+    fn foot(&self) -> usize {
+        match self.places {
+            Some(_) => PLACED_FOOT,
+            None => FOOT,
+        }
+    }
+}
+/// The same, from the last bytes of a pack, which end with the magic of its form.
+pub(crate) fn shape(tail: &[u8], length: usize) -> Result<Shape, Error> {
+    let is_placed = tail.ends_with(PLACED_MAGIC);
+    let foot = if is_placed { PLACED_FOOT } else { FOOT };
+    let at = tail.len().checked_sub(foot).ok_or(Error::Invalid)?;
+    let mut r = Reader::new(&tail[at..]);
+    let (objects, blocks, start) = (r.size()?, r.size()?, r.size()?);
+    let places = match is_placed {
+        true => Some((r.size()?, r.size()?)),
+        false => None,
+    };
+    let end = r.size()?;
     let size = objects.checked_mul(ENTRY);
     let size = size.and_then(|n| n.checked_add(blocks.checked_mul(PLACE)?));
-    let size = size.and_then(|n| n.checked_add(FOOT)?.checked_add(start));
-    let is_right = r.rest() == MAGIC && start >= MAGIC.len() && size == Some(end);
-    (is_right && end == length)
-        .then_some([objects, blocks, start])
+    let table = size.and_then(|n| n.checked_add(start));
+    let is_right = match places {
+        None => r.rest() == MAGIC && table.and_then(|n| n.checked_add(FOOT)) == Some(end),
+        Some((count, at)) => {
+            let heads = count.div_ceil(table::SECTION).checked_mul(table::HEAD);
+            let most = end.checked_sub(PLACED_FOOT);
+            let fits = heads.zip(most).is_some_and(|(heads, most)| {
+                at.checked_add(heads)
+                    .is_some_and(|table_end| table_end <= most)
+            });
+            r.rest() == PLACED_MAGIC && count > 0 && table == Some(at) && fits
+        }
+    };
+    (is_right && start >= MAGIC.len() && end == length)
+        .then_some(Shape {
+            objects,
+            blocks,
+            start,
+            places: places.map(|(count, at)| (at, count)),
+        })
         .ok_or(Error::Invalid)
 }
 fn word(bytes: &[u8]) -> Result<usize, Error> {
@@ -69,6 +127,10 @@ pub(crate) struct Dense<B> {
     blocks: usize,
     /// Where the directory begins.
     start: usize,
+    /// Where the table of places begins and how many it has, if there is one.
+    places: Option<(usize, usize)>,
+    /// The table, from the first time it was needed.
+    table: OnceLock<Table>,
 }
 /// What became of an object of a block.
 pub(crate) type Read = Result<Vec<u8>, Error>;
@@ -78,14 +140,40 @@ impl<B: Bytes> Dense<B> {
     /// anything then,** so an object can be hidden until [`Dense::check`] was asked. What is
     /// read is right all the same.
     pub fn new(bytes: B) -> Result<Self, Failure> {
-        let foot = bytes.len().checked_sub(FOOT).ok_or(Error::Invalid)?;
-        let [objects, blocks, start] = measure(&bytes.read(foot, FOOT)?, bytes.len())?;
+        let tail = bytes.len().min(TAIL);
+        let tail = bytes.read(bytes.len() - tail, tail)?;
+        let shape = shape(&tail, bytes.len())?;
+        drop(tail);
         Ok(Self {
             bytes,
-            objects,
-            blocks,
-            start,
+            objects: shape.objects,
+            blocks: shape.blocks,
+            start: shape.start,
+            places: shape.places,
+            table: OnceLock::new(),
         })
+    }
+    fn shape(&self) -> Shape {
+        Shape {
+            objects: self.objects,
+            blocks: self.blocks,
+            start: self.start,
+            places: self.places,
+        }
+    }
+    /// The table of places, if there is one. **Only the pin of the pack says that it is
+    /// right,** and a wrong one gives objects with other digests.
+    fn places(&self) -> Result<Option<&Table>, Failure> {
+        let Some((at, count)) = self.places else {
+            return Ok(None);
+        };
+        if let Some(table) = self.table.get() {
+            return Ok(Some(table));
+        }
+        let len = self.bytes.len() - PLACED_FOOT - at;
+        let bytes = self.bytes.read(at, len)?.into_owned();
+        let table = Table::read(bytes, count).map_err(|_| Error::Damaged)?;
+        Ok(Some(self.table.get_or_init(|| table)))
     }
     /// The same with the directory compared with the pin of the segment.
     pub fn open(bytes: B, expected: Pin) -> Result<Self, Failure> {
@@ -109,9 +197,19 @@ impl<B: Bytes> Dense<B> {
     /// everything. This holds the whole directory in memory, if it is not there already.
     pub fn check(&self, expected: Pin) -> Result<(), Failure> {
         let all = self.bytes.read(self.start, self.bytes.len() - self.start)?;
-        let is_ours = *self.bytes.read(0, MAGIC.len())? == *MAGIC;
+        let is_ours = *self.bytes.read(0, MAGIC.len())? == *self.shape().magic();
         if !is_ours || pin(&all) != expected {
             return Err(Error::Damaged.into());
+        }
+        if let Some((at, count)) = self.places {
+            let table = &all[at - self.start..all.len() - self.shape().foot()];
+            let table = Table::read(table.to_vec(), count)?;
+            // One that was read before this has to be the one that has the pin.
+            if let Err(table) = self.table.set(table) {
+                if self.table.get() != Some(&table) {
+                    return Err(Error::Damaged.into());
+                }
+            }
         }
         let (pins, rest) = all.split_at(PIN * self.objects);
         let (order, rest) = rest.split_at(NUMBER * self.objects);
@@ -151,10 +249,11 @@ impl<B: Bytes> Dense<B> {
         }
         self.bytes.pass(self.start + PIN * from, PIN * (to - from))
     }
-    /// Whether an object has this number. If not, it can have another one.
+    /// The digest of the object with this number, or None after the last one.
     #[cfg(feature = "dense")]
-    pub fn is_at(&self, id: &Pin, number: usize) -> Result<bool, Failure> {
-        Ok(number < self.objects && *self.ids(number, number + 1)? == *id)
+    pub fn id_if_any(&self, number: usize) -> Result<Option<Pin>, Failure> {
+        let is_there = number < self.objects;
+        is_there.then(|| self.id_at(number)).transpose()
     }
     /// The digest of an object while searching, which looks at the same few again and again.
     fn id(&self, number: usize) -> Result<Pin, Failure> {
@@ -198,8 +297,9 @@ impl<B: Bytes> Dense<B> {
         let unread = Cell::new(None);
         // What a chunk refers to was mostly written in the same order.
         let named = self.named(&unread);
+        let places = self.places()?.map(|table| table as &dyn Places);
         let (mut left, mut ended) = (ids.iter(), Ok(()));
-        let read = block::read((&bytes, ids.len()), &named, |bytes| {
+        let read = block::read((&bytes, ids.len()), &named, places, |bytes| {
             let id = left.next().ok_or(Error::Damaged)?;
             let is_right = pin(&bytes) == *id;
             ended = each(*id, is_right.then_some(bytes).ok_or(Error::Damaged));

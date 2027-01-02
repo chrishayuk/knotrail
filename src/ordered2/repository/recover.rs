@@ -308,7 +308,7 @@ fn check_whole(db: &Connection, files: &Files, lineage: &Pin) -> Result<(), Fail
     let mut store = Store::new();
     for pack in packs(db, files)? {
         #[cfg(feature = "dense")]
-        if pack.form()? == super::dense::Form::Changed {
+        if matches!(pack.form()?, super::dense::Form::Changed { .. }) {
             super::changes::expect(db)?;
             continue;
         }

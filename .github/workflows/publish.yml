@@ -1,0 +1,54 @@
+# Uploads the Python package. By hand, and from the tag of its version alone:
+#   gh workflow run publish.yml --ref v0.12.0 -f registry=testpypi
+# It builds and tests everything as `Wheels` does and uploads those very files.
+# There is no token. Each registry trusts this file and an environment with the
+# registry's name. See docs/python-packaging.md.
+name: Publish to PyPI
+on:
+  workflow_dispatch:
+    inputs:
+      registry:
+        description: "TestPyPI first. What is on PyPI can never be replaced"
+        type: choice
+        options: [testpypi, pypi]
+        default: testpypi
+permissions:
+  contents: read
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: {persist-credentials: false, fetch-depth: 0}
+      - name: The tag is that of the version, on main
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
+          test "$GITHUB_REF" = "refs/tags/v$version" ||
+            { echo "::error::run this from the tag v$version, not from $GITHUB_REF"; exit 1; }
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main ||
+            { echo "::error::the tag v$version is not on main"; exit 1; }
+  build:
+    needs: tag
+    uses: ./.github/workflows/wheels.yml
+  upload:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: ${{ inputs.registry }}
+      url: https://${{ inputs.registry == 'pypi' && 'pypi.org' || 'test.pypi.org' }}/project/knotrail/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with: {path: all}
+      - name: The offered platforms and the sources, all of this version
+        run: |
+          mkdir dist
+          mv all/source/*.tar.gz all/wheel-manylinux*/*.whl all/wheel-macos/*.whl dist
+          ls -l dist
+          version="${GITHUB_REF_NAME#v}"
+          test "$(ls dist | wc -l)" -eq 5
+          test "$(ls dist | grep -c "^knotrail-$version[-.]")" -eq 5
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1
+        with:
+          repository-url: ${{ inputs.registry == 'pypi' && 'https://upload.pypi.org/legacy/' || 'https://test.pypi.org/legacy/' }}

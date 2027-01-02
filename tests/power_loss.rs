@@ -265,6 +265,46 @@ fn commits_written_as_changes_only_go_back_without_a_sync_of_the_device() {
     try_all(&work, Device::KeepsSynced, Promise::KeepsAll, SOME);
     try_all(&work, Device::HasCache, Promise::MayGoBack, SOME);
 }
+/// Large commits as changes, made ready before others have to wait.
+#[cfg(feature = "dense")]
+const READY: [Step; 4] = [
+    Step::CompactDense,
+    Step::LaterPacked,
+    Step::LaterPacked,
+    Step::Sweep,
+];
+#[cfg(feature = "dense")]
+#[test]
+#[ignore = "by hand, before a release"]
+fn large_commits_made_ready_are_there_once_acknowledged() {
+    keeps_all(&on_device(&READY), SOME);
+    for (device, promise) in [
+        (Device::KeepsSynced, Promise::KeepsAll),
+        (Device::HasCache, Promise::MayGoBack),
+    ] {
+        try_all(&on_system(&READY), device, promise, SOME);
+    }
+}
+/// A new repository that begins with a compact import, and goes on from there.
+#[cfg(feature = "dense")]
+const IMPORTED: [Step; 4] = [
+    Step::Create,
+    Step::ImportDense,
+    Step::LaterPacked,
+    Step::Later,
+];
+#[cfg(feature = "dense")]
+#[test]
+#[ignore = "by hand, before a release"]
+fn a_compact_import_is_there_once_acknowledged() {
+    keeps_all(&on_device(&IMPORTED), SOME);
+    for (device, promise) in [
+        (Device::KeepsSynced, Promise::KeepsAll),
+        (Device::HasCache, Promise::MayGoBack),
+    ] {
+        try_all(&on_system(&IMPORTED), device, promise, SOME);
+    }
+}
 #[test]
 #[ignore = "by hand, before a release"]
 fn a_backup_is_complete_or_has_no_name() {

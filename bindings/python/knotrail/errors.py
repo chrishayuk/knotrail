@@ -65,6 +65,17 @@ class Conflict(Refused):
         self.places = [tuple(place) for place in details["places"]]
 
 
+class Misfit(Refused):
+    """The edits do not replace a region of the graph and nothing else. `what` is
+    occurrence, use, input or unchanged, and `id` that of the first two or of the
+    use that reads something new."""
+
+    def __init__(self, details):
+        super().__init__(details)
+        self.what = details["what"]
+        self.id = details["id"]
+
+
 class FileFailed(Refused):
     """A file could not be read or written."""
 
@@ -193,8 +204,8 @@ KINDS = {
     "damaged": Damaged, "database": DatabaseFailed, "file": FileFailed,
     "file_exists": FileExists, "foreign": Foreign, "format": WrongFormat,
     "incomplete": Incomplete, "invalid": Invalid, "limit": LimitExceeded, "lost": Lost,
-    "missing": Missing, "no_file": NoFile, "no_progress": NoProgress, "operation": OperationRefused,
-    "operations": TooManyOperations, "other": Refused, "other_graph": OtherGraph,
+    "misfit": Misfit, "missing": Missing, "no_file": NoFile, "no_progress": NoProgress,
+    "operation": OperationRefused, "operations": TooManyOperations, "other": Refused, "other_graph": OtherGraph,
     "panicked": Panicked, "request": BadRequest, "stale": Stale, "stopped": Stopped,
     "stranded": Stranded, "unpublished": Unpublished, "unread": Unread, "unsupported": Unsupported}
 

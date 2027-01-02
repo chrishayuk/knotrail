@@ -5,7 +5,7 @@
 //! graph. Here everything ends with the call that gets it.
 use super::{
     edge::Outgoing,
-    schema::{node_key, slot_key, Map},
+    schema::{node_key, slot_key, Map, START},
     store::Store,
     tree::{
         chunk::{Chunk, Link},
@@ -128,6 +128,20 @@ impl<'s> Leaves<'s> {
     }
 }
 impl Graph<'_> {
+    /// Every entry of a map in order, without keeping what was read.
+    pub(crate) fn pass(
+        &self,
+        map: Map,
+        mut each: impl FnMut(Key, &[u8]) -> Result<(), Error>,
+    ) -> Result<(), Error> {
+        let store = self.store();
+        let all = (START, [u64::MAX; 3]);
+        let mut entries = store.explain(map, Leaves::new(self, map, all))?;
+        while let Some((key, at)) = store.explain(map, entries.next())? {
+            each(key, entries.value(at))?;
+        }
+        Ok(())
+    }
     /// Every use in stored order, without the occurrences. As [`Self::visit`], this keeps
     /// nothing.
     #[cfg(feature = "dense")]
@@ -260,6 +274,26 @@ mod tests {
             })
             .unwrap();
             assert!(met == expected, "{from} {to}");
+        }
+    }
+    #[test]
+    fn a_pass_meets_every_entry_of_every_map() {
+        let mut store = Store::new();
+        let tip = graph(&mut store);
+        let g = Graph::open(&store, tip).unwrap();
+        for map in Map::ALL {
+            let (mut expected, mut met) = (vec![], vec![]);
+            g.scan(map, &START, |key, value| {
+                expected.push((key, value.to_vec()));
+                Ok(true)
+            })
+            .unwrap();
+            g.pass(map, |key, value| {
+                met.push((key, value.to_vec()));
+                Ok(())
+            })
+            .unwrap();
+            assert!(met == expected && !met.is_empty());
         }
     }
     #[test]

@@ -3,7 +3,7 @@
 use super::{files::unread, segments::PART, sql, Pack, Repository};
 use crate::{
     ordered2::{
-        dense::{self, changed, Bytes, Dense, DEEPEST, FOOT},
+        dense::{self, changed, Bytes, Dense, DEEPEST, TAIL},
         schema::Map,
         segment::Segment,
         store::Store,
@@ -42,6 +42,28 @@ pub(super) fn end(tx: &Transaction<'_>) -> Result<(), Failure> {
     tx.execute(sql::DROP_FEATURE, [DENSE])?;
     is_said(tx, false)
 }
+/// The feature of a repository that can have packs with a table of places. Only together
+/// with the one above.
+pub(super) const PLACES: &str = "places";
+/// Say whether there can be a pack with a table of places from now on.
+pub(super) fn places(tx: &Transaction<'_>, are_there: bool) -> Result<(), Failure> {
+    match are_there {
+        true => tx.execute(sql::ADD_FEATURE, params![PLACES, VERSION, "read"])?,
+        false => tx.execute(sql::DROP_FEATURE, [PLACES])?,
+    };
+    let is_said: bool = tx.query_row(sql::MUST_BE_READ, [PLACES], |r| r.get(0))?;
+    (is_said == are_there)
+        .then_some(())
+        .ok_or(Failure::Damaged(Damage::Repository))
+}
+/// Refuse a dense pack of this form without the features that keep others away from it.
+pub(super) fn expect_form(db: &Connection, has_places: bool) -> Result<(), Failure> {
+    expect(db)?;
+    if has_places && !db.query_row(sql::MUST_BE_READ, [PLACES], |r| r.get::<_, bool>(0))? {
+        return Err(Failure::Damaged(Damage::Repository));
+    }
+    Ok(())
+}
 /// Whether every program that can read this repository can read such packs.
 pub(super) fn is_allowed(db: &Connection) -> Result<bool, Failure> {
     Ok(db.query_row(sql::MUST_BE_READ, [DENSE], |r| r.get(0))?)
@@ -60,26 +82,32 @@ pub(super) fn expect(db: &Connection) -> Result<(), Failure> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Form {
     Usual,
-    Dense,
+    Dense {
+        /// Whether it has a table of places, which only a program that knows the feature
+        /// [`PLACES`] can read.
+        has_places: bool,
+    },
     /// Its objects can rest on those of other packs and segments.
-    Changed,
+    Changed {
+        has_lists: bool,
+    },
 }
 /// What the first bytes of a file say. The rest of it has to say the same.
 pub(super) fn form(file: &mut File) -> std::io::Result<Form> {
     let mut magic = [0; dense::MAGIC.len()];
     file.seek(SeekFrom::Start(0))?;
     file.read_exact(&mut magic)?;
-    Ok(match &magic {
-        dense::MAGIC => Form::Dense,
-        changed::MAGIC => Form::Changed,
+    Ok(match (&magic, changed::form(&magic)) {
+        (dense::MAGIC, _) => Form::Dense { has_places: false },
+        (dense::PLACED_MAGIC, _) => Form::Dense { has_places: true },
+        (_, Some(has_lists)) => Form::Changed { has_lists },
         _ => Form::Usual,
     })
 }
 /// How many objects a complete one has.
 pub(super) fn count(file: &mut File, length: usize) -> Result<usize, Failure> {
-    let foot = length.checked_sub(FOOT).ok_or(Error::Invalid)?;
-    let mut bytes = [0; FOOT];
-    file.seek(SeekFrom::Start(foot as u64))?;
+    let mut bytes = vec![0; length.min(TAIL)];
+    file.seek(SeekFrom::Start((length - bytes.len()) as u64))?;
     file.read_exact(&mut bytes)?;
     Ok(dense::measure(&bytes, length)?[0])
 }
@@ -204,6 +232,8 @@ struct Block {
     number: usize,
     /// The number of the first object of the next block.
     end: usize,
+    /// Its digest. To read it for each search took most of the time of a long check.
+    next: Option<Pin>,
     objects: Vec<Recent>,
 }
 /// A pack that is read when something of it is asked for.
@@ -217,9 +247,8 @@ impl DensePack {
     /// Read the end of the file and compare the sizes with what the database says.
     pub fn open(mut file: File, pack: &Pack, most: usize) -> Result<Self, Failure> {
         let length = usize::try_from(pack.length).map_err(|_| Error::Limit)?;
-        let foot = length.checked_sub(FOOT).ok_or(Error::Damaged)?;
-        let mut bytes = [0; FOOT];
-        file.seek(SeekFrom::Start(foot as u64))?;
+        let mut bytes = vec![0; length.min(TAIL)];
+        file.seek(SeekFrom::Start((length - bytes.len()) as u64))?;
         file.read_exact(&mut bytes)?;
         // Without a look at the whole directory, this may be damage as well as another form.
         let [objects, _, start] =
@@ -260,7 +289,7 @@ impl DensePack {
         }
         // Whoever goes through a graph asks for the next one in the file, mostly.
         for block in self.recent.iter().rev() {
-            if self.dense.is_at(id, block.end)? {
+            if block.next == Some(*id) {
                 return Ok(Some(block.end));
             }
         }
@@ -345,12 +374,14 @@ impl DensePack {
             next += 1;
             Ok(())
         })?;
+        let after = self.dense.id_if_any(next)?;
         if self.recent.len() == RECENT {
             self.recent.pop_front();
         }
         self.recent.push_back(Block {
             number: block,
             end: next,
+            next: after,
             objects,
         });
         Ok(found.ok_or(Error::Damaged)?)
@@ -378,7 +409,8 @@ impl Repository {
     /// no experiment any more.
     ///
     /// The first pack that this returns has the graphs, and each index has one of its own. An
-    /// index that is left out stays so, see [`Self::drop_index`].
+    /// index that is left out stays so, see [`Self::drop_index`]. The last pack can have the
+    /// lists of edits of the commits, so their number says nothing about the indexes.
     ///
     /// Everything has the identity that it had. Later commits are kept as what differs from
     /// older chunks, and this takes them up when it is called again.
@@ -402,7 +434,7 @@ impl Repository {
         let mut out = vec![];
         for pack in self.packs()? {
             let bytes = fs::read(&pack.path).map_err(|e| unread(&e, &pack.path))?;
-            if !bytes.starts_with(dense::MAGIC) {
+            if !dense::is_dense(&bytes) {
                 // The first bytes of a dense one can be what is damaged.
                 super::changes::expect_pin(&bytes, &pack.pin)?;
                 continue;

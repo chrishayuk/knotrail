@@ -61,7 +61,11 @@ const KNOWN: &[(&str, i64)] = &[
     #[cfg(feature = "dense")]
     (super::dense::DENSE, super::dense::VERSION),
     #[cfg(feature = "dense")]
+    (super::dense::PLACES, super::dense::VERSION),
+    #[cfg(feature = "dense")]
     (super::changes::CHANGES, super::changes::VERSION),
+    #[cfg(feature = "dense")]
+    (super::changes::LISTS, super::changes::VERSION),
     #[cfg(feature = "dense")]
     (super::derived::NO_INCOMING, super::derived::VERSION),
     #[cfg(feature = "dense")]

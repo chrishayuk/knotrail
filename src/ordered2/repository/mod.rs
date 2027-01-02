@@ -601,9 +601,9 @@ impl Repository {
                 #[cfg(feature = "dense")]
                 match pack.form()? {
                     dense::Form::Usual => {}
-                    dense::Form::Dense => dense::expect(db)?,
+                    dense::Form::Dense { has_places } => dense::expect_form(db, has_places)?,
                     // It may need all of the others.
-                    dense::Form::Changed => {
+                    dense::Form::Changed { .. } => {
                         changes::expect(db)?;
                         continue;
                     }

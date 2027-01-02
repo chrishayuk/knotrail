@@ -69,6 +69,7 @@ exchanged=$(mktemp -d)
 python3 scripts/make-dense.py "$exchanged"
 KNOTRAIL_DENSE="$exchanged" cargo test --locked -p knotrail --all-features --lib -- --ignored packs_of_another_writer
 python3 scripts/check-dense.py "$exchanged/rust" --flips 200
+python3 scripts/check-lists.py
 rm -r "$exchanged"
 repositories=$(mktemp -d)
 KNOTRAIL_REPOSITORIES="$repositories" cargo test --locked -p knotrail --all-features --test storage_histories

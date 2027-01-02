@@ -37,6 +37,11 @@ impl Refused {
         refused.0["caller"] = caller.into();
         refused
     }
+    /// A defect: a session that was told the same came to something else.
+    pub fn different_cause(tick: u64) -> Self {
+        let message = format!("the copy has other causes at tick {tick}, so there is none");
+        Self::new(OTHER, message).at(None, Some(tick))
+    }
     pub fn panicked(message: impl Display) -> Self {
         Self::new("panicked", message)
     }
@@ -44,6 +49,14 @@ impl Refused {
         self.0["node"] = node.into();
         self.0["tick"] = tick.into();
         self
+    }
+    /// The edits do not replace a region and nothing else. `what` says which kind
+    /// of thing `id` is.
+    pub fn misfit(message: impl Display, what: &str, id: Option<Id>) -> Self {
+        let mut refused = Self::new("misfit", message);
+        refused.0["what"] = what.into();
+        refused.0["id"] = id.into();
+        refused
     }
     pub fn conflicts(conflicts: &[Conflict]) -> Self {
         let place = |conflict: &Conflict| match conflict {

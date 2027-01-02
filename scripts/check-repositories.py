@@ -32,7 +32,7 @@ FORMAT = 2
 COMPLETE = 1
 PART = 4032
 # Names of the features that this reader understands.
-KNOWN = {"dense": 1, "changes": 1, "no-incoming": 1, "no-owners": 1}
+KNOWN = {"dense": 1, "places": 1, "changes": 1, "lists": 1, "no-incoming": 1, "no-owners": 1}
 # Those that say which map a repository leaves out.
 WITHOUT = {"no-incoming": "R", "no-owners": "E"}
 # The lists that have a sum. The last one is there with the feature of that name.
@@ -147,27 +147,32 @@ def has_feature(tables, name):
 
 def check_pack(tables, data, pin):
     """A pack can have the dense form, which a segment in the database never has."""
-    if not data.startswith(dense.DENSE_MAGIC):
+    if not dense.is_dense(data):
         return reader.check_segment(data, pin)
     require(has_feature(tables, "dense"), "a dense pack without its feature")
+    if data.startswith(dense.PLACED_MAGIC):
+        require(has_feature(tables, "places"), "a table of places without its feature")
     return dense.check_pack(data, pin)
 
 
 def read_repository(database):
-    """Return ({branch: tip}, {pin: (Commit, Graph)}) after a complete check."""
+    """Return ({branch: tip}, {pin: (Commit, Graph)}, short lists) after a complete check."""
     with contextlib.closing(sqlite3.connect(database)) as tables:
         copy = identity(tables)
         check_parts(tables)
-        objects, changed = {}, []
+        objects, changed, lists = {}, [], 0
         packs = in_files(database, copy, tables), functools.partial(check_pack, tables)
         segments = in_database(tables), reader.check_segment
         for source, check in packs, segments:
             for data, pin, length, count in source:
                 require(len(data) == length, "a segment of another length")
-                if data.startswith(dense.CHANGED_MAGIC):
+                if data.startswith((dense.CHANGED_MAGIC, dense.LISTS_MAGIC)):
                     require(has_feature(tables, "changes"), "changes without their feature")
                     digests, bodies = dense.check_changed(data, pin)
                     require(len(digests) == count, "another number of objects")
+                    found = sum(kind == dense.LIST for kind, _ in bodies)
+                    require(not found or has_feature(tables, "lists"), "lists without their feature")
+                    lists += found
                     changed.append((digests, bodies))
                     continue
                 found = check(data, pin)
@@ -186,7 +191,7 @@ def read_repository(database):
             if pin not in commits:
                 graphs[pin], _ = reader.check_commit(objects, commit, graphs, left_out)
                 commits[pin] = commit, graphs[pin]
-    return heads, commits
+    return heads, commits, lists
 
 
 def spell_out(heads, commits):
@@ -200,10 +205,12 @@ def spell_out(heads, commits):
 
 
 def judge(database):
+    """Return what this reader says about a repository, and how many short lists it has."""
     try:
-        return spell_out(*read_repository(database))
+        heads, commits, lists = read_repository(database)
+        return spell_out(heads, commits), lists
     except (Refused, OSError, sqlite3.DatabaseError):
-        return REFUSED
+        return REFUSED, 0
 
 
 def main():
@@ -211,12 +218,13 @@ def main():
     counts, differ = Counter(), []
     for expected in sorted(Path(sys.argv[1]).glob("*/expected")):
         said = expected.read_text()
-        found = judge(expected.with_name(DATABASE))
+        found, lists = judge(expected.with_name(DATABASE))
         if found != said:
             differ.append(expected.parent.name)
         counts["repositories"] += 1
         counts["refused by both"] += found == said == REFUSED
         counts["states read by both"] += found.count("\ncommit ") if found == said else 0
+        counts["lists of edits without their records"] += lists
     print(*(f"{count:6} {what}" for what, count in counts.items()), sep="\n")
     print("\n".join(f"differs: {name}" for name in differ) or "all as expected")
     # An empty directory shows nothing.

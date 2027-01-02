@@ -6,9 +6,12 @@
 //! | 4 | Number of objects |
 //! | 4 | Length of the segment |
 //! | 37 per object | Digest, position of the body (4) and kind (1), by ascending digest. Objects are numbered from 0 in this order |
+//! | 32 | Only with [`LISTS_MAGIC`]: the digest of all bodies together |
 //! | | The bodies in the same order, without gaps |
 //!
-//! The pin is the digest of all that comes before the bodies. The lower half of a kind is the
+//! The pin is the digest of all that comes before the bodies. **What a list of edits rests on is
+//! only in its body.** So a segment that has one begins with [`LISTS_MAGIC`], and its pin
+//! covers the bodies too. Otherwise two segments with other bodies could have one name. The lower half of a kind is the
 //! **depth**: 0 for an object as it is, and otherwise one more than that of its base at the
 //! time of writing, at most [`DEEPEST`]. The upper half is then the number of the map, and the
 //! body is the first [`NAME`] bytes of the digest of the base, with the steps of [`delta`].
@@ -28,9 +31,12 @@ use crate::{
     },
     Error, Pin,
 };
+use sha2::{Digest, Sha256};
 use std::borrow::Cow;
 
 pub(crate) const MAGIC: &[u8; 8] = b"KTSEG005";
+/// Instead of it if there is a list of edits.
+pub(crate) const LISTS_MAGIC: &[u8; 8] = b"KTSEG006";
 pub(crate) const HEADER: usize = MAGIC.len() + 2 * size_of::<u32>();
 pub(crate) const ENTRY: usize = PIN + size_of::<u32>() + 1;
 /// How many objects are made, at most, to make one: itself and those below it that are
@@ -44,10 +50,19 @@ pub(crate) const WORTH: (usize, usize) = (3, 4);
 /// At the end of a chain, the first chunk of it is the base of a new one until the change has
 /// more than a quarter of the chunk. Each time it is longer, so a whole chunk is less then.
 pub(crate) const WORTH_AGAIN: (usize, usize) = (1, 4);
+/// A whole chunk of a large commit goes to a dense block, where it takes much less than its
+/// length. So a change has to be smaller there.
+pub(crate) const WORTH_LARGE: (usize, usize) = (1, 4);
 const DEPTH: u8 = 15;
 const MAP: u32 = 4;
+/// The kind of a list of edits that leaves out what the graph has, see
+/// [`list`](super::list). Its body begins with the name of the state of that graph.
+pub(crate) const LIST: u8 = 4 << MAP;
 
 pub(crate) type Name = [u8; NAME];
+pub(crate) fn name(id: &Pin) -> Name {
+    *id.first_chunk().unwrap_or(&[0; NAME])
+}
 /// The smallest digest with this beginning.
 pub(crate) fn least(name: &Name) -> Pin {
     let mut id = [0; PIN];
@@ -114,14 +129,20 @@ pub(crate) enum Body<'a> {
     Whole(Cow<'a, [u8]>),
     /// The change of a commit, and its depth. Its links have the numbers of that segment.
     Change(&'a Change, u8),
+    /// Edits without what the graph has.
+    List(&'a [u8]),
     /// As it lies in another segment of this kind, with its kind. Its links are right here.
     Moved(u8, Vec<u8>),
 }
 impl Body<'_> {
-    fn kind(&self) -> u8 {
+    pub fn bytes(&self) -> Vec<u8> {
+        self.parts().concat()
+    }
+    pub fn kind(&self) -> u8 {
         match self {
             Self::Whole(_) => 0,
             Self::Change(change, depth) => depth | (number(change.map) << MAP),
+            Self::List(_) => LIST,
             Self::Moved(kind, _) => *kind,
         }
     }
@@ -129,6 +150,7 @@ impl Body<'_> {
         match self {
             Self::Whole(bytes) => [bytes, &[]],
             Self::Change(change, _) => [&change.base[..NAME], &change.steps],
+            Self::List(bytes) => [bytes, &[]],
             Self::Moved(_, bytes) => [bytes, &[]],
         }
     }
@@ -139,10 +161,11 @@ pub(crate) fn seal(mut objects: Vec<(Pin, Body<'_>)>) -> Result<Vec<u8>, Error> 
     let word = |n: usize| u32::try_from(n).map(u32::to_le_bytes);
     let word = |n: usize| word(n).map_err(|_| Error::Limit);
     let len = |body: &Body<'_>| body.parts().iter().map(|part| part.len()).sum::<usize>();
-    let start = HEADER + ENTRY * objects.len();
+    let has_lists = objects.iter().any(|(_, body)| body.kind() == LIST);
+    let start = start(objects.len(), has_lists).ok_or(Error::Limit)?;
     let total = start + objects.iter().map(|(_, body)| len(body)).sum::<usize>();
     let mut out = Vec::with_capacity(total);
-    out.extend(MAGIC);
+    out.extend(if has_lists { LISTS_MAGIC } else { MAGIC });
     out.extend(word(objects.len())?);
     out.extend(word(total)?);
     let mut at = start;
@@ -152,20 +175,39 @@ pub(crate) fn seal(mut objects: Vec<(Pin, Body<'_>)>) -> Result<Vec<u8>, Error> 
         out.push(body.kind());
         at += len(body);
     }
+    if has_lists {
+        let mut all = Sha256::new();
+        for (_, body) in &objects {
+            body.parts().iter().for_each(|part| all.update(part));
+        }
+        out.extend(<Pin>::from(all.finalize()));
+    }
     for (_, body) in &objects {
         body.parts().iter().for_each(|part| out.extend(*part));
     }
     Ok(out)
 }
+/// Where the bodies of so many objects begin.
+pub(crate) fn start(objects: usize, has_lists: bool) -> Option<usize> {
+    let end = if has_lists { PIN } else { 0 };
+    objects.checked_mul(ENTRY)?.checked_add(HEADER + end)
+}
+/// Whether these first bytes are those of such a segment, and then whether it has lists.
+pub(crate) fn form(head: &[u8]) -> Option<bool> {
+    match head.first_chunk()? {
+        MAGIC => Some(false),
+        LISTS_MAGIC => Some(true),
+        _ => None,
+    }
+}
 /// Number of objects and the position of the first body, from the first bytes of a segment of
 /// this length.
 pub(crate) fn measure(head: &[u8], length: usize) -> Result<(usize, usize), Error> {
     let mut r = Reader::new(head);
-    if r.raw(MAGIC.len()).ok() != Some(MAGIC) {
-        return Err(Error::Unsupported);
-    }
+    r.raw(MAGIC.len())?;
+    let has_lists = form(head).ok_or(Error::Unsupported)?;
     let (count, total) = (r.u32()? as usize, r.u32()? as usize);
-    let start = count.checked_mul(ENTRY).and_then(|n| n.checked_add(HEADER));
+    let start = start(count, has_lists);
     let start = start.filter(|start| *start <= length);
     (total == length)
         .then_some((count, start.ok_or(Error::Invalid)?))
@@ -180,7 +222,8 @@ pub(crate) fn entry(bytes: &[u8]) -> Result<(Pin, usize, u8), Error> {
 /// How deep an object of this kind is, or None if there is no such kind.
 pub(crate) fn depth(kind: u8) -> Option<u8> {
     let depth = kind & DEPTH;
-    (kind == 0 || ((1..=DEEPEST).contains(&depth) && map(kind).is_some())).then_some(depth)
+    ([0, LIST].contains(&kind) || ((1..=DEEPEST).contains(&depth) && map(kind).is_some()))
+        .then_some(depth)
 }
 /// The map of a change.
 pub(crate) fn map(kind: u8) -> Option<Map> {
