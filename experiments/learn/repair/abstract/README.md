@@ -1,0 +1,49 @@
+# INVENT-ABSTRACT-001–016 · Which relationships survive a change of address?
+
+Research only. No release change, strategic play claim or production grants. The [prospective protocol](PROTOCOL.md) was committed at 6d439e8 before generation. The replication is independent in data, with the same learner and a separate deterministic verifier. Independent consumer results are identified below.
+
+## 001–002, 007–008, 013, 016 · Relative coordinates replicated
+
+Each run trained on 6,144 generated positions, reviewed 1,024, froze the choice and scored 2,048. We excluded exact and mirrored repeats across streams and against all 14,336 older positions. One generated position was skipped. Each model finished before the first scoring process started. The previous exploratory search order, eight finalists, penalties, support limits and qualification conditions were fixed. The primary budget was 100 million candidate probes per seed. These counts include the repeated fits. The other controls have separate costs.
+
+| Seed | Probes | Incumbent | Prior absolute | First search | Final | Supplied | Gained | Lost |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 150101 | 95,818,497 | 1,417 | 1,491 | 1,514 | 1,686 | 1,686 | 269 | 0 |
+| 150102 | 97,157,027 | 1,439 | 1,502 | 1,563 | 1,706 | 1,706 | 267 | 0 |
+| 150103 | 93,762,275 | 1,420 | 1,486 | 1,518 | 1,689 | 1,689 | 269 | 0 |
+| Total | 286,737,799 | 4,276 | 4,479 | 4,595 | 5,081 | 5,081 | 805 | 0 |
+
+All three chose x minus action and y minus the number of occupied cells with x equal to action. Each recovered the original 13 conjunctions. Only those 13 of the 128 candidate clauses survived across all three dimensions. All 16,376 action classifications agreed with the geometric check, including 6,795 immediate wins. Each of the 6,144 chosen moves agreed with the supplied rule. Continuation after one move is fixed centre-first against every possible reply, with six empty cells at the start. This replicated the single-move decision. It does not establish a stronger competitive player.
+
+Horizontal reflection, exchanging the two sides to ask about the other player's immediate win, and both interventions together gave zero errors. Applying the unchanged mover answer to the other side gave 5,759 errors. Reflection preserves gravity. Side exchange tests a local geometric predicate and can change whose turn would be legal. We did not infer symmetry groups. The larger dimensions were certified by the same sufficient-condition checker. There are no additional headline victory counts for those dimensions.
+
+The predetermined coordinate program with the same final fitting procedure needed 21,320,744 probes total, about 13.45 times fewer. Its choices also matched. The numbers measure induction work. They exclude simulation, graph I/O and certification. The original 28 absolute placements were reused without fitting. The separate grid and scramble controls used 176,827,897 and 171,789,658 probes. The same fallback applied whenever nothing was certified.
+
+**Scrambling deserves care.** A fixed permutation of 42 cell addresses lacks a valid map to the other board sizes. All scrambled proposals were withheld. A [post hoc replay](results/challenge.json) found two, zero and three raw clauses, matching 50, zero and 43 winning actions respectively, counting overlaps. None fired on a nonwinning action in this sample. Zero additional authorised victories therefore does not establish zero learned signal. Distinguish opportunity, empirical precision and proof.
+
+[All results and pins](results/replication.json) · [geometry and counterexamples](../represent/results/Geometry.md). The chapter replays the original graphs. Native numbers in the earlier certification graph and the acquired graph have different scopes. The 26 larger illustrative witnesses are generated separately by chapter.py. No new search is performed in the page.
+
+## 003–006, 009–012, 014–016 · Bindings and handoffs
+
+[Bindings](results/roles.json) · [subsequent execution](results/continuation.json). These are synthetic development tests. We supplied an observation adapter and a closed world. A giver owns two distinct items, transfers exactly one, then either the giver or recipient opens an item they currently own. There is no borrowing, return or third owner. The destination can vary. Every story has fresh, sampled opaque names. The held name ranges do not overlap training. These are balanced variations of a single construction.
+
+The observer gives eight shuffled values and eight values retrieved through an ordered header of opaque keys. Keys change per row. The supplied lookup establishes role correspondence across reorderings. The learner must select which ports to combine. It has no text, grammatical analysis, aligned answer pairs or labels for the inner comparisons. INVENT-001 separately learned equality and subtraction on the 4 × 4 grid. We supplied promotion. Each binding search exhausts its declared space, retains all exact trees and answers only on unanimous defined predictions. Derivations, ports, evidence, source pins and ordered calls persist in Core. The adapter, storyteller, missing-evidence completion and scorer are external.
+
+* Subtraction recovered exactly one of 512 ordered trees, positions 14 minus 9. It scored 512/512 and reversing just the operands scored zero.
+* Physical slots alone gave no exact tree in 5,184. Two calls on both views gave none in 8,448. From 64 handoffs the three-call search found 16 of 73,984 trees. One compares whether the opener equals the recipient with whether the candidate equals the opened item. Others exchange operands or use complementary roles. All 16 agreed on the 512 new rows. Reversing physical slots preserved every answer. Swapping candidate or participant roles together with the corresponding target preserved all 512. Swapping participant keys alone or reversing the possession law gave 512 unanimous errors. An explicit equality cut gave 512 refusals and restoring it reproduced the entire original audit.
+* Training only on the 32 recipient-opening examples left 306 trees with six different response signatures on the held pool. They answered 183 correctly and withheld 329. This control changes support as well as diversity. One signature is insufficient evidence of truth.
+* Lucy gives Tom one item and Tom goes to the garden. The four permitted opener and opened-item completions split 2–2 for the ball. Knowing just Lucy opened something, or just that someone opened the book, leaves both transfers possible. With both facts the ball travelled. Removing the actor reopens the alternatives. Restoring Lucy selects the ball again. This dependency is conditional on the possession law. The supplied completion enumerator handles missing observations.
+* As a secondary experiment we restricted the observer to six indexed ports, independently taught a conditional computation returning y if x is one and zero otherwise, and taught only destination or zero on the handoff task. The learner reconstructed the three-call predicate and used it to control the destination. At depth three, eight of 800,136 four-call trees matched. All answered 512/512. Neither primitive alone nor both at three calls found a solution. Cutting either primitive after fitting blocked all 512 answers. Cold restoration reproduced every response. This rederived the predicate. There was no automatic promotion of the earlier binding or discovery of the lookup machinery.
+* A direct supplied comparison also gets 512/512 in three comparisons per query. Evaluating every surviving handoff expression cost 24,576 INVENT calls. A separately charged replay caching definition and ordered arguments across the request used 2,955. This is shared work within a request. We have no speed advantage over the specialised control. The second pass is checked cell by cell and never serves as persistent model state.
+
+### Independent evidence and outstanding work
+
+Maths independently reported eight bindings with the earlier 015 worker, including recoding sensitivity. Zero reported 160/160 after shifted origins when origin variation was present in fitting and 0/160 after shift with fixed-origin teaching. Its tactical proof sample transferred to 213/213 wins, with no rule for search preferences. Those are consumer reports with different scopes. The UNIFY-016 audit extension has been supplied for separate qualification. Neither winning continuations with arbitrary opponent roles nor reliable natural-language reference transfer has been established. Keep 013–016 open for that stronger claim. The next control should hide the role header itself, vary which construction expresses each role and permit abstention when two histories have identical visible evidence.
+
+## Replay
+
+Run `sh run.sh` from this directory on the archive's macOS arm64 toolchain with Python 3.12 and Rust 1.88.0. Set REP to the unmodified REPRESENT archive, WORKER to the UNIFY-016 executable and INVENT to the 001 executable. WORK optionally names an empty absolute directory. The archived evidence includes a copy of the frozen programs. The fresh run verifies the prior archive, regenerates the public fixtures, reopens each model and compares deterministic receipts. Use `sh run-bindings.sh` for the first bindings study alone. Never import sealed examples.
+
+UNIFY-016 source revision 41274fd. Worker SHA256 5c1bc77cd006fa8b4e5c415b7dfd954daff250f1aa1164ce93bd195e0963275b. INVENT-001 worker c29049c763587e22ad1199744bbb1524f2a8e20a753c6794263b1f9d9a62498f.
+
+The independent website preview is saved on local branch learn/representation-preview, revision a01e2f3. In the qualification bundle open Representation.html directly. For a fresh replay from the bundle use `sh replay.sh`. All programs use scratch paths. The website carries a projection of the original 2494aaff evidence and no deployment credentials or model authority.

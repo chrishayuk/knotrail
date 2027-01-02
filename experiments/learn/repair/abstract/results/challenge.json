@@ -1,0 +1,36 @@
+[
+  {
+    "seed": 150101,
+    "nonwinning_winning": [
+      [
+        0,
+        22
+      ],
+      [
+        0,
+        28
+      ]
+    ]
+  },
+  {
+    "seed": 150102,
+    "nonwinning_winning": []
+  },
+  {
+    "seed": 150103,
+    "nonwinning_winning": [
+      [
+        0,
+        14
+      ],
+      [
+        0,
+        20
+      ],
+      [
+        0,
+        9
+      ]
+    ]
+  }
+]

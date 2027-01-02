@@ -1,0 +1,30 @@
+{
+  "ids": [
+    23
+  ],
+  "pin": "6bc806d2abd02985f3953d24bc36a3dc58895a32f6ac6375117954415ba06890",
+  "plan": [
+    {
+      "arg": 0,
+      "op": "Subtract"
+    },
+    {
+      "arg": 1,
+      "op": "Subtract"
+    }
+  ],
+  "rules": [
+    {
+      "support": 863,
+      "tests": [
+        [
+          0,
+          -1,
+          1
+        ]
+      ],
+      "witness": 3
+    }
+  ],
+  "selected": 20
+}

@@ -1,0 +1,85 @@
+   Packaging knotrail-learn v0.2.0-alpha.1 (/private/tmp/knotrail-learn-020/crates/knotrail-learn)
+    Packaged 31 files, 171.6KiB (49.8KiB compressed)
+   Verifying knotrail-learn v0.2.0-alpha.1 (/private/tmp/knotrail-learn-020/crates/knotrail-learn)
+   Compiling knotrail-learn v0.2.0-alpha.1 (/private/tmp/learn8-scale/package/knotrail-learn-0.2.0-alpha.1)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.33s
+   Compiling knotrail-learn v0.2.0-alpha.1 (/private/tmp/learn8-scale/package/knotrail-learn-0.2.0-alpha.1)
+    Finished `release` profile [optimized] target(s) in 2.28s
+     Running unittests src/lib.rs (/private/tmp/learn8-scale/release/deps/knotrail_learn-52b364d5e800d85b)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/contract.rs (/private/tmp/learn8-scale/release/deps/contract-ecdd2be126706469)
+
+running 6 tests
+test rejects_wrong_scope_or_exposure ... ok
+test missing_or_duplicate_inputs_fail_before_opening ... ok
+test gross_changes_exclude_absences ... ok
+test zero_effect_is_measured ... ok
+test lineage_preserves_order_and_unrelated_opportunities ... ok
+test rejects_unmatched_runs ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/diversity.rs (/private/tmp/learn8-scale/release/deps/diversity-048b52ae0bfbb2e1)
+
+running 3 tests
+test withheld_and_non_executing_are_independent ... ok
+test a_missing_match_is_neither_a_loss_nor_a_measurement_of_overlap ... ok
+test union_requires_same_revision_protocol_grants_and_exact_coverage ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/history.rs (/private/tmp/learn8-scale/release/deps/history-0f116bff077ec017)
+
+running 8 tests
+test batch_is_atomic_and_never_implies_an_order_between_dependent_decisions ... ok
+test changed_use_invalidates_even_with_equal_output_and_a_restored_row ... ok
+test incomplete_origins_are_not_an_independence_certificate ... ok
+test independent_grants_can_share_evidence_without_sharing_authority ... ok
+test revisions_invalidate_only_readers ... ok
+test historical_promotion_matters ... ok
+test projected_history_keeps_a_superseded_selection_across_native_compaction ... ok
+test four_states_then_no_fallback ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/independence.rs (/private/tmp/learn8-scale/release/deps/independence-f238d88afae843ae)
+
+running 4 tests
+test support_and_permission ... ok
+test ancestors_and_siblings ... ok
+test distinct_denominators_and_permissions ... ok
+test indexed_matches_literal_pairs ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/preview.rs (/private/tmp/learn8-scale/release/deps/preview-0fcc5210118f04ed)
+
+running 3 tests
+test separating_evidence_can_be_available_but_unaffordable ... ok
+test a_reused_node_number_does_not_inherit_a_prior_audit ... ok
+test identical_outputs_leave_identity_unresolved_even_with_a_large_budget ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/qualification.rs (/private/tmp/learn8-scale/release/deps/qualification-b319d9a98484da79)
+
+running 5 tests
+test coverage_and_integer_extremes ... ok
+test adverse_majority_can_have_positive_net_benefit ... ok
+test inherited_regions_can_lower_cost_and_still_cause_regressions ... ok
+test discovery_opportunities_are_inspectable ... ok
+test reopening_uses_the_exact_core_commit ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests knotrail_learn
+
+running 2 tests
+test src/lib.rs - (line 189) ... ok
+test src/lib.rs - (line 31) ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.40s

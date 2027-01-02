@@ -1,0 +1,100 @@
+{
+  "decisions": "497dc5b18519f864699e4b5803a09fb0008f5b162e1078f885d5fd4642407937",
+  "exhaustive": 34,
+  "full_unindexed_work": 9180,
+  "generator": 270,
+  "hindsight_fixed": 5,
+  "index_build": 270,
+  "learned": {
+    "abstain": 0,
+    "attempts": 172,
+    "hits": 17
+  },
+  "library_expansion": 63,
+  "lookups": 34,
+  "model": {
+    "disk": 65536,
+    "name": "explanation",
+    "nodes": 49,
+    "origin_digest": "7f26aa7daee9f1596867b3a65671dccc04587362cf0b11564f08ba4b4c9fbaa1",
+    "pin": "7fbe5dc3a53a227182c1e6ce3d9481b4870c4a08a746740a6d1becbf05097f48",
+    "receipt": "0c6c0a9bcaa54dd0899a91fbab30e3b060347193abb96eedab7af96ddecd6db5",
+    "scope": "a9adc0feb7a83742350e81ee25bdb53df8797a9cb9df1e7c74139aac76814737",
+    "tree": {
+      "Test": [
+        3,
+        0,
+        {
+          "Test": [
+            4,
+            0,
+            {
+              "Test": [
+                0,
+                1,
+                {
+                  "Plan": [
+                    1
+                  ]
+                },
+                {
+                  "Test": [
+                    6,
+                    0,
+                    {
+                      "Plan": []
+                    },
+                    {
+                      "Plan": [
+                        1
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "Plan": [
+                1
+              ]
+            }
+          ]
+        },
+        {
+          "Test": [
+            0,
+            4,
+            {
+              "Plan": []
+            },
+            {
+              "Plan": [
+                1
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "work": {
+      "cells": 119112,
+      "leaves": 6,
+      "splits": 125
+    }
+  },
+  "model_reads": 5138,
+  "nearest": {
+    "abstain": 0,
+    "attempts": 102,
+    "hits": 28
+  },
+  "parents": 40,
+  "test": 34,
+  "train": 34,
+  "training_fixed": {
+    "abstain": 0,
+    "attempts": 235,
+    "hits": 1
+  },
+  "uniform": 2.0
+}

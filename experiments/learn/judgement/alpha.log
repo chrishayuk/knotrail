@@ -1,0 +1,44 @@
+crates/knotrail-learn/src/diversity.rs: OK
+crates/knotrail-learn/src/evidence.rs: OK
+crates/knotrail-learn/src/experiment.rs: OK
+crates/knotrail-learn/src/history.rs: OK
+crates/knotrail-learn/src/history/wire.rs: OK
+crates/knotrail-learn/src/investigation.rs: OK
+crates/knotrail-learn/src/lib.rs: OK
+crates/knotrail-learn/src/measurement.rs: OK
+crates/knotrail-learn/src/replay.rs: OK
+crates/knotrail-learn/Cargo.toml: OK
+crates/knotrail-learn/Cargo.lock: OK
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.54s
+Lexical and Zero receipts matched
+create 1 1 20949 25188 90112 7ee40776af88eb7d7908616bc5f9921c406c04349e783ebf9c8a63a7bd95264a 95a5e347832dc15a645dfa442e4b83b84da3a2d15342eeeb0dbfb154f8d5d937
+bind_us_hot_ns 901 4450167 4618166 4658916
+read 387 4586 4748 4934
+create 1 1 15009 10152 57344 44da15061dbd942a1e3c35563d0d3e3d231778e9f99238dbf551928373fbf1fe 1c64ba380c2da6243880e7c056d04f07ea3c0605a0a04c7f85737416f99722d8
+bind_us_hot_ns 665 12750 12959 16292
+read 174 91 105 131
+create 1 1 9589 19021 57344 7de7b4984a550e332f1919c6628a12c7326c0359867c1b3bdd6144f562bfad7d a292c9094b24141a02d50948f11fc23e4f1729b57b3163fe6380723c6b21d1fe
+bind_us_hot_ns 678 11166 11417 12959
+read 157 86 90 113
+create 100 1000 20069 17016 126976 283dd4d5eb92b0bd042cdd44a288734444a7aec8b192e39edc578da18ae5d421 a292c9094b24141a02d50948f11fc23e4f1729b57b3163fe6380723c6b21d1fe
+bind_us_hot_ns 1130 11417 11750 61416
+read 847 529 553 631
+create 1000 1000 25709 14968 745472 ec28ab09d87ca8d8bba14c10bbb221aff9168f7f7340cbb19630e0b16d24ed43 a292c9094b24141a02d50948f11fc23e4f1729b57b3163fe6380723c6b21d1fe
+bind_us_hot_ns 6999 11541 11875 14917
+read 6199 5403 5511 5591
+create 10000 1000 766625 145916 7168000 b388c79b8a6912beb92190452b9d9b0a7d72d43294fa9ad54f1c9d1f769a453f a292c9094b24141a02d50948f11fc23e4f1729b57b3163fe6380723c6b21d1fe
+bind_us_hot_ns 81026 14584 14958 22792
+read 159324 89204 146119 168078
+create 100000 1000 3144160 1010712 78479360 a9e35e76778f4fb05c686d771d57f4a7778db51f0e9013a56c1ff69bab9aef54 a292c9094b24141a02d50948f11fc23e4f1729b57b3163fe6380723c6b21d1fe
+bind_us_hot_ns 759873 13000 13334 50000
+read 953110 796944 813780 951049
+create 1000 1 6893186 124337 12914688 eef8bca20dbd7c1821c17d2fbe4a7ab3234b115bd0abe7fca687364b8bce57b9 a292c9094b24141a02d50948f11fc23e4f1729b57b3163fe6380723c6b21d1fe
+bind_us_hot_ns 65041 14041 14375 19750
+read 73955 61954 64326 80833

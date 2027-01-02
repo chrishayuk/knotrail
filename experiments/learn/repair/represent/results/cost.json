@@ -1,0 +1,24 @@
+{
+  "game": 3.3637367080082186,
+  "historical": 3.3068395419977605,
+  "search": 26.788401582976803,
+  "storage": {
+    "conditions": 1802240,
+    "deep": 225280,
+    "grid": 360448,
+    "incumbent": 167936,
+    "numbersfresh": 217088,
+    "numbersraw": 57344,
+    "numbersreuse": 65536,
+    "numberssupplied": 57344,
+    "opponent": 217088,
+    "prefix": 360448,
+    "scramble": 208896,
+    "tokensfresh": 208896,
+    "tokensraw": 57344,
+    "tokensreuse": 65536,
+    "tokenssupplied": 57344
+  },
+  "transfer": 6.178827000025194,
+  "verification": 0.6008726250147447
+}

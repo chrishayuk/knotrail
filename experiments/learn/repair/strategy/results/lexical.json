@@ -1,0 +1,412 @@
+{
+  "arms": {
+    "fixed": {
+      "checks": 0,
+      "decisions": "ff8250bed0ec33e3a3f89a6b91e73a5308311fe70b0b85f7c1cf331aaaf8cf7b",
+      "model": {
+        "disk": 57344,
+        "name": "lex-fixed",
+        "nodes": 13,
+        "origin_digest": "d816e7213f903018837f9f775fd56b0c2c169bbede226fb6d5268b4c61c98a5c",
+        "pin": "01b784642270165034e0d9a2ab0e32361dac5ed807adf9ef4b92deabc20b3d27",
+        "receipt": "cef9ec393970c92a048c039614678aee91c45048d288e84e4d84f0c6a5d529de",
+        "scope": [
+          "2be98dca32350360b21cd44b0046a81215f02762e38cd5dfeb73fe2dc7ff9d30/800/mean-v1",
+          "exact-next-1-v1"
+        ],
+        "tree": {
+          "Plan": []
+        },
+        "work": {
+          "cells": 3840,
+          "leaves": 1,
+          "splits": 0
+        }
+      },
+      "test": {
+        "invoked": 0,
+        "lost": 0,
+        "n": 160,
+        "net": 0,
+        "won": 0
+      },
+      "train": {
+        "invoked": 0,
+        "lost": 0,
+        "n": 320,
+        "net": 0,
+        "won": 0
+      }
+    },
+    "free": {
+      "checks": 611,
+      "decisions": "d77fcd6f7a9823273bb72829fdd18595af800fa13ded87026174c344ffe9a42c",
+      "model": {
+        "disk": 61440,
+        "name": "lex-free",
+        "nodes": 42,
+        "origin_digest": "d816e7213f903018837f9f775fd56b0c2c169bbede226fb6d5268b4c61c98a5c",
+        "pin": "3a104f0b9684afa7778960b30cbd603d36cade5f451c63c8d9794ab59791f3a2",
+        "receipt": "2547681e02f1b70e2129ad9ec3d8988de03893669f31d1ffa6bf354404aec37c",
+        "scope": [
+          "2be98dca32350360b21cd44b0046a81215f02762e38cd5dfeb73fe2dc7ff9d30/800/mean-v1",
+          "exact-next-1-v1"
+        ],
+        "tree": {
+          "Test": [
+            11,
+            2,
+            {
+              "Test": [
+                0,
+                2,
+                {
+                  "Test": [
+                    3,
+                    1,
+                    {
+                      "Plan": [
+                        9
+                      ]
+                    },
+                    {
+                      "Test": [
+                        3,
+                        3,
+                        {
+                          "Plan": [
+                            8
+                          ]
+                        },
+                        {
+                          "Plan": []
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "Plan": [
+                    0
+                  ]
+                }
+              ]
+            },
+            {
+              "Test": [
+                16,
+                0,
+                {
+                  "Test": [
+                    3,
+                    2,
+                    {
+                      "Test": [
+                        0,
+                        2,
+                        {
+                          "Plan": [
+                            10
+                          ]
+                        },
+                        {
+                          "Plan": [
+                            0
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "Test": [
+                        51,
+                        3,
+                        {
+                          "Plan": [
+                            1
+                          ]
+                        },
+                        {
+                          "Plan": []
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "Test": [
+                    45,
+                    1,
+                    {
+                      "Test": [
+                        11,
+                        5,
+                        {
+                          "Plan": [
+                            2
+                          ]
+                        },
+                        {
+                          "Plan": [
+                            7
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "Test": [
+                        3,
+                        3,
+                        {
+                          "Plan": [
+                            2
+                          ]
+                        },
+                        {
+                          "Plan": [
+                            0
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "work": {
+          "cells": 1172520,
+          "leaves": 12,
+          "splits": 2770
+        }
+      },
+      "test": {
+        "invoked": 71,
+        "lost": 5,
+        "n": 160,
+        "net": -3,
+        "won": 2
+      },
+      "train": {
+        "invoked": 130,
+        "lost": 1,
+        "n": 320,
+        "net": 19,
+        "won": 20
+      }
+    },
+    "protected": {
+      "checks": 604,
+      "decisions": "1c4f66a6229146d81fec5d1eaa58199edab3c86ebd024b35b3da930110f60c5e",
+      "model": {
+        "disk": 61440,
+        "name": "lex-protected",
+        "nodes": 36,
+        "origin_digest": "d816e7213f903018837f9f775fd56b0c2c169bbede226fb6d5268b4c61c98a5c",
+        "pin": "20f069e093a60fc29b51d41e04895a24b8d809f4770e63b583583441eb800e95",
+        "receipt": "1f691e9a7b1134db8bc5498b6a6c89e8db6cec68d2a4c0fd5ea661d4b823334a",
+        "scope": [
+          "2be98dca32350360b21cd44b0046a81215f02762e38cd5dfeb73fe2dc7ff9d30/800/mean-v1",
+          "exact-next-1-v1"
+        ],
+        "tree": {
+          "Test": [
+            24,
+            4,
+            {
+              "Test": [
+                0,
+                3,
+                {
+                  "Plan": [
+                    3
+                  ]
+                },
+                {
+                  "Test": [
+                    18,
+                    3,
+                    {
+                      "Plan": [
+                        2
+                      ]
+                    },
+                    {
+                      "Plan": [
+                        0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "Test": [
+                30,
+                3,
+                {
+                  "Test": [
+                    9,
+                    2,
+                    {
+                      "Plan": [
+                        7
+                      ]
+                    },
+                    {
+                      "Plan": [
+                        4
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "Test": [
+                    58,
+                    3,
+                    {
+                      "Test": [
+                        0,
+                        1,
+                        {
+                          "Plan": [
+                            9
+                          ]
+                        },
+                        {
+                          "Plan": [
+                            8
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "Test": [
+                        0,
+                        3,
+                        {
+                          "Plan": [
+                            0
+                          ]
+                        },
+                        {
+                          "Plan": []
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "work": {
+          "cells": 1199676,
+          "leaves": 9,
+          "splits": 2310
+        }
+      },
+      "test": {
+        "invoked": 65,
+        "lost": 3,
+        "n": 160,
+        "net": -1,
+        "won": 2
+      },
+      "train": {
+        "invoked": 84,
+        "lost": 0,
+        "n": 320,
+        "net": 12,
+        "won": 12
+      }
+    }
+  },
+  "available": 41,
+  "fixed_comparisons": [
+    {
+      "invoked": 0,
+      "lost": 0,
+      "n": 160,
+      "net": 0,
+      "won": 0
+    },
+    {
+      "invoked": 149,
+      "lost": 5,
+      "n": 160,
+      "net": -2,
+      "won": 3
+    },
+    {
+      "invoked": 150,
+      "lost": 10,
+      "n": 160,
+      "net": -7,
+      "won": 3
+    },
+    {
+      "invoked": 149,
+      "lost": 13,
+      "n": 160,
+      "net": -6,
+      "won": 7
+    },
+    {
+      "invoked": 151,
+      "lost": 27,
+      "n": 160,
+      "net": -21,
+      "won": 6
+    },
+    {
+      "invoked": 151,
+      "lost": 25,
+      "n": 160,
+      "net": -20,
+      "won": 5
+    },
+    {
+      "invoked": 152,
+      "lost": 8,
+      "n": 160,
+      "net": -3,
+      "won": 5
+    },
+    {
+      "invoked": 160,
+      "lost": 3,
+      "n": 160,
+      "net": 2,
+      "won": 5
+    },
+    {
+      "invoked": 160,
+      "lost": 45,
+      "n": 160,
+      "net": -32,
+      "won": 13
+    },
+    {
+      "invoked": 160,
+      "lost": 45,
+      "n": 160,
+      "net": -35,
+      "won": 10
+    },
+    {
+      "invoked": 160,
+      "lost": 46,
+      "n": 160,
+      "net": -40,
+      "won": 6
+    },
+    {
+      "invoked": 160,
+      "lost": 45,
+      "n": 160,
+      "net": -42,
+      "won": 3
+    }
+  ]
+}

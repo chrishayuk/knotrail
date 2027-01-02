@@ -1,0 +1,376 @@
+{
+  "blocks": 7201286018,
+  "channels": 239,
+  "n": 128,
+  "nodes": 240,
+  "pin": "f7718834bfbfd2bd93647d32778a87c69f82c850fa65e1b243c1480ba91cd8e3",
+  "plan": [
+    {
+      "arg": 0,
+      "op": "Subtract"
+    },
+    {
+      "arg": 1,
+      "op": "Subtract"
+    }
+  ],
+  "probes": 35792495,
+  "sizes": [
+    16368,
+    2764,
+    0
+  ],
+  "source": "88921eafd3eb52ccf7c90dadb3bd12a298031bde68da958ff79e7e3099f7e3af",
+  "trials": [
+    {
+      "channels": 320,
+      "counts": [
+        {
+          "attempts": 320,
+          "blocks": 592,
+          "capped": false
+        },
+        {
+          "attempts": 51359,
+          "blocks": 6977495,
+          "capped": false
+        },
+        {
+          "attempts": 2846412,
+          "blocks": 530430043,
+          "capped": false
+        },
+        {
+          "attempts": 2000000,
+          "blocks": 447053929,
+          "capped": true
+        }
+      ],
+      "errors": 2,
+      "matched": 1006,
+      "plan": [
+        {
+          "arg": 0,
+          "op": "Subtract"
+        },
+        {
+          "arg": 1,
+          "op": "Multiply"
+        }
+      ],
+      "proposals": 128,
+      "stop": 44,
+      "tests": 248054,
+      "utility": 990
+    },
+    {
+      "channels": 251,
+      "counts": [
+        {
+          "attempts": 251,
+          "blocks": 475,
+          "capped": false
+        },
+        {
+          "attempts": 31625,
+          "blocks": 3478438,
+          "capped": false
+        },
+        {
+          "attempts": 1710973,
+          "blocks": 271737170,
+          "capped": false
+        },
+        {
+          "attempts": 2000000,
+          "blocks": 450232995,
+          "capped": true
+        }
+      ],
+      "errors": 0,
+      "matched": 278,
+      "plan": [
+        {
+          "arg": 0,
+          "op": "Subtract"
+        },
+        {
+          "arg": 1,
+          "op": "Add"
+        }
+      ],
+      "proposals": 128,
+      "stop": 5,
+      "tests": 315786,
+      "utility": 278
+    },
+    {
+      "channels": 239,
+      "counts": [
+        {
+          "attempts": 239,
+          "blocks": 458,
+          "capped": false
+        },
+        {
+          "attempts": 28679,
+          "blocks": 3046044,
+          "capped": false
+        },
+        {
+          "attempts": 1531348,
+          "blocks": 237837615,
+          "capped": false
+        },
+        {
+          "attempts": 2000000,
+          "blocks": 438651699,
+          "capped": true
+        }
+      ],
+      "errors": 0,
+      "matched": 1094,
+      "plan": [
+        {
+          "arg": 0,
+          "op": "Subtract"
+        },
+        {
+          "arg": 1,
+          "op": "Subtract"
+        }
+      ],
+      "proposals": 128,
+      "stop": 13,
+      "tests": 226980,
+      "utility": 1094
+    },
+    {
+      "channels": 253,
+      "counts": [
+        {
+          "attempts": 253,
+          "blocks": 482,
+          "capped": false
+        },
+        {
+          "attempts": 32130,
+          "blocks": 3459496,
+          "capped": false
+        },
+        {
+          "attempts": 1799814,
+          "blocks": 284868350,
+          "capped": false
+        },
+        {
+          "attempts": 2000000,
+          "blocks": 449997758,
+          "capped": true
+        }
+      ],
+      "errors": 10,
+      "matched": 166,
+      "plan": [
+        {
+          "arg": 1,
+          "op": "Add"
+        },
+        {
+          "arg": 0,
+          "op": "Add"
+        }
+      ],
+      "proposals": 128,
+      "stop": 84,
+      "tests": 341244,
+      "utility": 86
+    },
+    {
+      "channels": 320,
+      "counts": [
+        {
+          "attempts": 320,
+          "blocks": 1023,
+          "capped": false
+        },
+        {
+          "attempts": 51359,
+          "blocks": 7659517,
+          "capped": false
+        },
+        {
+          "attempts": 2243123,
+          "blocks": 436617343,
+          "capped": false
+        },
+        {
+          "attempts": 2000000,
+          "blocks": 452274335,
+          "capped": true
+        }
+      ],
+      "errors": 12,
+      "matched": 519,
+      "plan": [
+        {
+          "arg": 0,
+          "op": "Multiply"
+        },
+        {
+          "arg": 1,
+          "op": "Multiply"
+        }
+      ],
+      "proposals": 128,
+      "stop": 116,
+      "tests": 309233,
+      "utility": 423
+    },
+    {
+      "channels": 216,
+      "counts": [
+        {
+          "attempts": 216,
+          "blocks": 590,
+          "capped": false
+        },
+        {
+          "attempts": 23435,
+          "blocks": 2764843,
+          "capped": false
+        },
+        {
+          "attempts": 1021569,
+          "blocks": 170886208,
+          "capped": false
+        },
+        {
+          "attempts": 2000000,
+          "blocks": 417062823,
+          "capped": true
+        }
+      ],
+      "errors": 2,
+      "matched": 132,
+      "plan": [
+        {
+          "arg": 1,
+          "op": "Multiply"
+        },
+        {
+          "arg": 3,
+          "op": "Multiply"
+        }
+      ],
+      "proposals": 128,
+      "stop": 23,
+      "tests": 342449,
+      "utility": 116
+    },
+    {
+      "channels": 320,
+      "counts": [
+        {
+          "attempts": 320,
+          "blocks": 1118,
+          "capped": false
+        },
+        {
+          "attempts": 51359,
+          "blocks": 8327974,
+          "capped": false
+        },
+        {
+          "attempts": 2057190,
+          "blocks": 418802561,
+          "capped": false
+        },
+        {
+          "attempts": 2000000,
+          "blocks": 456453635,
+          "capped": true
+        }
+      ],
+      "errors": 16,
+      "matched": 456,
+      "plan": [
+        {
+          "arg": 1,
+          "op": "Multiply"
+        },
+        {
+          "arg": 0,
+          "op": "Multiply"
+        }
+      ],
+      "proposals": 128,
+      "stop": 121,
+      "tests": 317717,
+      "utility": 328
+    },
+    {
+      "channels": 320,
+      "counts": [
+        {
+          "attempts": 320,
+          "blocks": 491,
+          "capped": false
+        },
+        {
+          "attempts": 51359,
+          "blocks": 8061350,
+          "capped": false
+        },
+        {
+          "attempts": 2698256,
+          "blocks": 538032896,
+          "capped": false
+        },
+        {
+          "attempts": 2000000,
+          "blocks": 477030456,
+          "capped": true
+        }
+      ],
+      "errors": 0,
+      "matched": 42,
+      "plan": [
+        {
+          "arg": 0,
+          "op": "Multiply"
+        },
+        {
+          "arg": 2,
+          "op": "Add"
+        }
+      ],
+      "proposals": 128,
+      "stop": 8,
+      "tests": 375132,
+      "utility": 42
+    }
+  ],
+  "work": [
+    {
+      "attempts": 239,
+      "blocks": 458,
+      "capped": false
+    },
+    {
+      "attempts": 28679,
+      "blocks": 3046044,
+      "capped": false
+    },
+    {
+      "attempts": 1531348,
+      "blocks": 237837615,
+      "capped": false
+    },
+    {
+      "attempts": 2000000,
+      "blocks": 438651699,
+      "capped": true
+    }
+  ]
+}

@@ -1,0 +1,57 @@
+{
+  "guard.json": {
+    "wall": 0.19231320801191032,
+    "cpu": 0.18774,
+    "peak_bytes": 20725760
+  },
+  "correspondences.json": {
+    "wall": 0.12688337499275804,
+    "cpu": 0.12426399999999999,
+    "peak_bytes": 21430272
+  },
+  "composition.json": {
+    "wall": 0.34858745796373114,
+    "cpu": 0.09394,
+    "peak_bytes": 21970944
+  },
+  "product.json": {
+    "wall": 0.7058246250380762,
+    "cpu": 0.7023929999999999,
+    "peak_bytes": 46317568
+  },
+  "universal.json": {
+    "wall": 0.07161774998530746,
+    "cpu": 0.0028729999999999997,
+    "peak_bytes": 2228224
+  },
+  "controls.json": {
+    "wall": 0.3076979159959592,
+    "cpu": 0.30508799999999997,
+    "peak_bytes": 25739264
+  },
+  "control-bfs": {
+    "cpu_ns": 218322000
+  },
+  "control-bidirectional": {
+    "cpu_ns": 5193000
+  },
+  "control-sequence": {
+    "cpu_ns": 4291000
+  },
+  "control-lemma": {
+    "cpu_ns": 2568000
+  },
+  "control-normal": {
+    "cpu_ns": 1198000
+  },
+  "lean.txt": {
+    "wall": 1.1912207499844953,
+    "cpu": 0.36323099999999997,
+    "peak_bytes": 251019264
+  },
+  "rejected.log": {
+    "wall": 0.2961152080097236,
+    "cpu": 0.300223,
+    "peak_bytes": 251953152
+  }
+}

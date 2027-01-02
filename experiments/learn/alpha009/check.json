@@ -1,0 +1,20 @@
+{
+  "decision": "deny",
+  "grant": "a89904c9ef5ed60402cdd5eafc50188c584d7571e419519d00020d8b6f1e75c0",
+  "raw_before_and_after": {
+    "answers": [
+      [
+        0,
+        50
+      ]
+    ],
+    "ok": true,
+    "parent": "95a5e347832dc15a645dfa442e4b83b84da3a2d15342eeeb0dbfb154f8d5d937"
+  },
+  "refusal": {
+    "error": "Operation { node: 20000000, tick: 0, error: \"unknown op\" }",
+    "ok": false
+  },
+  "revoke": "c480b055c290b042490d471f9de3d65c5fe7a9026c410ee5e5c807de98d4e4d2",
+  "source": "95a5e347832dc15a645dfa442e4b83b84da3a2d15342eeeb0dbfb154f8d5d937"
+}

@@ -1,0 +1,570 @@
+{
+  "additional_training": {
+    "pin": "cdd8d334dfc63164d478a4ec34e53f3d1bc0070d7158f7a17339ebd1d09e4a6d",
+    "scores": {
+      "gains": 45,
+      "losses": 21,
+      "wins": 1457
+    },
+    "tests": 7426,
+    "work": {
+      "cells": 8232273,
+      "leaves": 10,
+      "splits": 1365
+    }
+  },
+  "challenge_scores": {
+    "all": {
+      "changed": 207,
+      "gains": 117,
+      "losses": 0,
+      "wins": 835
+    },
+    "centre": {
+      "changed": 282,
+      "gains": 35,
+      "losses": 97,
+      "wins": 656
+    },
+    "challenge_only": {
+      "changed": 208,
+      "gains": 117,
+      "losses": 0,
+      "wins": 835
+    },
+    "cut0": {
+      "changed": 172,
+      "gains": 78,
+      "losses": 0,
+      "wins": 796
+    },
+    "cut1": {
+      "changed": 193,
+      "gains": 106,
+      "losses": 0,
+      "wins": 824
+    },
+    "cut10": {
+      "changed": 207,
+      "gains": 116,
+      "losses": 0,
+      "wins": 834
+    },
+    "cut11": {
+      "changed": 208,
+      "gains": 115,
+      "losses": 0,
+      "wins": 833
+    },
+    "cut12": {
+      "changed": 209,
+      "gains": 117,
+      "losses": 0,
+      "wins": 835
+    },
+    "cut2": {
+      "changed": 189,
+      "gains": 106,
+      "losses": 0,
+      "wins": 824
+    },
+    "cut3": {
+      "changed": 205,
+      "gains": 113,
+      "losses": 0,
+      "wins": 831
+    },
+    "cut4": {
+      "changed": 199,
+      "gains": 111,
+      "losses": 0,
+      "wins": 829
+    },
+    "cut5": {
+      "changed": 202,
+      "gains": 110,
+      "losses": 0,
+      "wins": 828
+    },
+    "cut6": {
+      "changed": 211,
+      "gains": 116,
+      "losses": 0,
+      "wins": 834
+    },
+    "cut7": {
+      "changed": 208,
+      "gains": 112,
+      "losses": 0,
+      "wins": 830
+    },
+    "cut8": {
+      "changed": 213,
+      "gains": 116,
+      "losses": 0,
+      "wins": 834
+    },
+    "cut9": {
+      "changed": 203,
+      "gains": 113,
+      "losses": 0,
+      "wins": 831
+    },
+    "damaged": {
+      "changed": 149,
+      "gains": 65,
+      "losses": 0,
+      "wins": 783
+    },
+    "damaged_again": {
+      "changed": 172,
+      "gains": 78,
+      "losses": 0,
+      "wins": 796
+    },
+    "first": {
+      "changed": 145,
+      "gains": 49,
+      "losses": 0,
+      "wins": 767
+    },
+    "original": {
+      "changed": 0,
+      "gains": 0,
+      "losses": 0,
+      "wins": 718
+    },
+    "pair": {
+      "changed": 173,
+      "gains": 64,
+      "losses": 0,
+      "wins": 782
+    },
+    "raw": {
+      "changed": 210,
+      "gains": 117,
+      "losses": 0,
+      "wins": 835
+    },
+    "restored": {
+      "changed": 207,
+      "gains": 117,
+      "losses": 0,
+      "wins": 835
+    },
+    "support13": {
+      "changed": 207,
+      "gains": 117,
+      "losses": 0,
+      "wins": 835
+    },
+    "tactical": {
+      "changed": 207,
+      "gains": 117,
+      "losses": 0,
+      "wins": 835
+    }
+  },
+  "deadlines": {
+    "100000": 1,
+    "500000": 4,
+    "1000000": 11,
+    "1600000": 13,
+    "2000000": 13,
+    "4000000": 13
+  },
+  "decisions": "8676e9d8d4dcd7e0e6b8bfebdf9674a93a8dcebbcd1e69cc2879fd470ddec924",
+  "earlier": {
+    "actions": 12456,
+    "positives": 1517,
+    "roots": 2047
+  },
+  "five_invalidated": 13,
+  "latest_hit": 1269981,
+  "literal_upper": 214188,
+  "nominated": 98,
+  "obligations": {
+    "all": {
+      "first": {
+        "gains": 137,
+        "losses": 0,
+        "wins": 1675
+      },
+      "original": {
+        "gains": 242,
+        "losses": 0,
+        "wins": 1675
+      },
+      "pair": {
+        "gains": 103,
+        "losses": 0,
+        "wins": 1675
+      }
+    },
+    "damaged": {
+      "all": {
+        "gains": 0,
+        "losses": 110,
+        "wins": 1565
+      },
+      "first": {
+        "gains": 112,
+        "losses": 85,
+        "wins": 1565
+      },
+      "original": {
+        "gains": 132,
+        "losses": 0,
+        "wins": 1565
+      },
+      "pair": {
+        "gains": 103,
+        "losses": 110,
+        "wins": 1565
+      }
+    },
+    "damaged_again": {
+      "all": {
+        "gains": 0,
+        "losses": 78,
+        "wins": 1597
+      },
+      "damaged": {
+        "gains": 32,
+        "losses": 0,
+        "wins": 1597
+      },
+      "first": {
+        "gains": 137,
+        "losses": 78,
+        "wins": 1597
+      },
+      "original": {
+        "gains": 164,
+        "losses": 0,
+        "wins": 1597
+      },
+      "pair": {
+        "gains": 103,
+        "losses": 78,
+        "wins": 1597
+      }
+    },
+    "first": {
+      "original": {
+        "gains": 105,
+        "losses": 0,
+        "wins": 1538
+      }
+    },
+    "original": {},
+    "pair": {
+      "first": {
+        "gains": 34,
+        "losses": 0,
+        "wins": 1572
+      },
+      "original": {
+        "gains": 139,
+        "losses": 0,
+        "wins": 1572
+      }
+    },
+    "restored": {
+      "all": {
+        "gains": 0,
+        "losses": 0,
+        "wins": 1675
+      },
+      "damaged": {
+        "gains": 110,
+        "losses": 0,
+        "wins": 1675
+      },
+      "damaged_again": {
+        "gains": 78,
+        "losses": 0,
+        "wins": 1675
+      },
+      "first": {
+        "gains": 137,
+        "losses": 0,
+        "wins": 1675
+      },
+      "original": {
+        "gains": 242,
+        "losses": 0,
+        "wins": 1675
+      },
+      "pair": {
+        "gains": 103,
+        "losses": 0,
+        "wins": 1675
+      }
+    }
+  },
+  "offers": 5492,
+  "previous_exposed": {
+    "changed": 235,
+    "gains": 160,
+    "losses": 0,
+    "wins": 848
+  },
+  "refuted": 43,
+  "replay": {
+    "fallback_tests": 6779,
+    "tests": 194943
+  },
+  "scores": {
+    "all": {
+      "changed": 438,
+      "gains": 242,
+      "losses": 0,
+      "wins": 1675
+    },
+    "budget_100000": {
+      "changed": 61,
+      "gains": 18,
+      "losses": 0,
+      "wins": 1451
+    },
+    "budget_1000000": {
+      "changed": 393,
+      "gains": 205,
+      "losses": 0,
+      "wins": 1638
+    },
+    "budget_1600000": {
+      "changed": 438,
+      "gains": 242,
+      "losses": 0,
+      "wins": 1675
+    },
+    "budget_2000000": {
+      "changed": 438,
+      "gains": 242,
+      "losses": 0,
+      "wins": 1675
+    },
+    "budget_4000000": {
+      "changed": 438,
+      "gains": 242,
+      "losses": 0,
+      "wins": 1675
+    },
+    "budget_500000": {
+      "changed": 237,
+      "gains": 88,
+      "losses": 0,
+      "wins": 1521
+    },
+    "centre": {
+      "changed": 578,
+      "gains": 71,
+      "losses": 201,
+      "wins": 1303
+    },
+    "challenge_only": {
+      "changed": 433,
+      "gains": 238,
+      "losses": 0,
+      "wins": 1671
+    },
+    "cut0": {
+      "changed": 370,
+      "gains": 164,
+      "losses": 0,
+      "wins": 1597
+    },
+    "cut1": {
+      "changed": 415,
+      "gains": 217,
+      "losses": 0,
+      "wins": 1650
+    },
+    "cut10": {
+      "changed": 447,
+      "gains": 240,
+      "losses": 0,
+      "wins": 1673
+    },
+    "cut11": {
+      "changed": 440,
+      "gains": 242,
+      "losses": 0,
+      "wins": 1675
+    },
+    "cut12": {
+      "changed": 438,
+      "gains": 241,
+      "losses": 0,
+      "wins": 1674
+    },
+    "cut2": {
+      "changed": 399,
+      "gains": 209,
+      "losses": 0,
+      "wins": 1642
+    },
+    "cut3": {
+      "changed": 434,
+      "gains": 238,
+      "losses": 0,
+      "wins": 1671
+    },
+    "cut4": {
+      "changed": 440,
+      "gains": 231,
+      "losses": 0,
+      "wins": 1664
+    },
+    "cut5": {
+      "changed": 430,
+      "gains": 234,
+      "losses": 0,
+      "wins": 1667
+    },
+    "cut6": {
+      "changed": 435,
+      "gains": 233,
+      "losses": 0,
+      "wins": 1666
+    },
+    "cut7": {
+      "changed": 441,
+      "gains": 236,
+      "losses": 0,
+      "wins": 1669
+    },
+    "cut8": {
+      "changed": 445,
+      "gains": 240,
+      "losses": 0,
+      "wins": 1673
+    },
+    "cut9": {
+      "changed": 429,
+      "gains": 233,
+      "losses": 0,
+      "wins": 1666
+    },
+    "damaged": {
+      "changed": 316,
+      "gains": 132,
+      "losses": 0,
+      "wins": 1565
+    },
+    "damaged_again": {
+      "changed": 370,
+      "gains": 164,
+      "losses": 0,
+      "wins": 1597
+    },
+    "first": {
+      "changed": 301,
+      "gains": 105,
+      "losses": 0,
+      "wins": 1538
+    },
+    "original": {
+      "changed": 0,
+      "gains": 0,
+      "losses": 0,
+      "wins": 1433
+    },
+    "pair": {
+      "changed": 365,
+      "gains": 139,
+      "losses": 0,
+      "wins": 1572
+    },
+    "pair_cut_1354": {
+      "changed": 452,
+      "gains": 240,
+      "losses": 0,
+      "wins": 1673
+    },
+    "pair_cut_1664": {
+      "changed": 448,
+      "gains": 239,
+      "losses": 0,
+      "wins": 1672
+    },
+    "raw": {
+      "changed": 429,
+      "gains": 234,
+      "losses": 0,
+      "wins": 1667
+    },
+    "restored": {
+      "changed": 438,
+      "gains": 242,
+      "losses": 0,
+      "wins": 1675
+    },
+    "support13": {
+      "changed": 438,
+      "gains": 242,
+      "losses": 0,
+      "wins": 1675
+    },
+    "tactical": {
+      "changed": 438,
+      "gains": 242,
+      "losses": 0,
+      "wins": 1675
+    }
+  },
+  "training": {
+    "layers": [
+      {
+        "attempts": 284,
+        "blocks": 9392,
+        "capped": false,
+        "pure": 0,
+        "subsumed": 0
+      },
+      {
+        "attempts": 34425,
+        "blocks": 4425453,
+        "capped": false,
+        "pure": 0,
+        "subsumed": 0
+      },
+      {
+        "attempts": 1625113,
+        "blocks": 261045217,
+        "capped": false,
+        "pure": 41,
+        "subsumed": 0
+      },
+      {
+        "attempts": 2000000,
+        "blocks": 352011532,
+        "capped": true,
+        "pure": 222,
+        "subsumed": 165
+      }
+    ],
+    "rows": 16368,
+    "source": "7f3262fb013b668525d721df101b35073c3e2da69744f75225806465696a885d",
+    "wins": 7361
+  },
+  "versions": "9cc79c0fea73c706451ad3df287f14f317206c7ff24fa56b1a62721ba3a4e332",
+  "withdrawal_witness": [
+    [
+      "026435301232231304512200645053655141",
+      4,
+      6,
+      [
+        -2,
+        0,
+        -2,
+        -2,
+        -1,
+        -2,
+        1
+      ]
+    ]
+  ]
+}

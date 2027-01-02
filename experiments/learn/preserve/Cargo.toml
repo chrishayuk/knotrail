@@ -1,0 +1,15 @@
+[package]
+name = "learn-preserve"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.88"
+publish = false
+
+[dependencies]
+learn-invent-control = {path="../invent-control"}
+knotrail-learn = {path="../../../crates/knotrail-learn"}
+knotrail = { version = "=0.10.2", default-features = false, features = ["ordered2","sqlite"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+
+[workspace]

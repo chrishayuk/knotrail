@@ -1,0 +1,6548 @@
+{
+  "arms": {
+    "acquired": {
+      "adjusted": {
+        "attempt_two": 0,
+        "before": 58,
+        "cases": 512,
+        "decline": 101,
+        "examples": [
+          48,
+          223,
+          238,
+          359,
+          390
+        ],
+        "fuel": 1672,
+        "interior": 384,
+        "lost": 5,
+        "net": -673,
+        "plans": {
+          "2a035bdd8339": 133,
+          "37e74690fdc2": 1,
+          "4f53cda18c2b": 101,
+          "56a23d2cfdd9": 26,
+          "69b89c18d274": 251
+        },
+        "retained": 0,
+        "served": 227,
+        "tests": 1649,
+        "used_two": 0,
+        "won": 174
+      },
+      "candidates": 1601,
+      "changed": {
+        "attempt_two": 0,
+        "before": 0,
+        "cases": 512,
+        "decline": 96,
+        "examples": [],
+        "fuel": 1532,
+        "interior": 390,
+        "lost": 0,
+        "net": -2483,
+        "plans": {
+          "2a035bdd8339": 133,
+          "4f53cda18c2b": 96,
+          "56a23d2cfdd9": 26,
+          "69b89c18d274": 257
+        },
+        "retained": 0,
+        "served": 149,
+        "tests": 1649,
+        "used_two": 0,
+        "won": 149
+      },
+      "charged": 1353272,
+      "compound": {
+        "attempt_two": 0,
+        "before": 33,
+        "cases": 512,
+        "decline": 96,
+        "examples": [
+          1,
+          10,
+          48,
+          391
+        ],
+        "fuel": 1005,
+        "interior": 390,
+        "lost": 4,
+        "net": -2218,
+        "plans": {
+          "2a035bdd8339": 133,
+          "4f53cda18c2b": 96,
+          "56a23d2cfdd9": 26,
+          "69b89c18d274": 257
+        },
+        "retained": 0,
+        "served": 80,
+        "tests": 1649,
+        "used_two": 0,
+        "won": 51
+      },
+      "fit": {
+        "attempt_two": 0,
+        "before": 46,
+        "cases": 256,
+        "decline": 50,
+        "examples": [],
+        "fuel": 503,
+        "interior": 190,
+        "lost": 0,
+        "net": 1831,
+        "plans": {
+          "2a035bdd8339": 86,
+          "37e74690fdc2": 1,
+          "4f53cda18c2b": 50,
+          "56a23d2cfdd9": 15,
+          "69b89c18d274": 104
+        },
+        "retained": 0,
+        "served": 125,
+        "tests": 766,
+        "used_two": 0,
+        "won": 79
+      },
+      "model": {
+        "disk": 114688,
+        "name": "algebra-acquired",
+        "nodes": 293,
+        "origin_digest": "be66c2867e103fa00c88539675e5cd95f52ec5e38d9038e6d3710539f6c0aec1",
+        "pin": "f656bfd7ad972b8d23fb54122e758b3f6c3db8fbdd412a520fc539250b8b1cf0",
+        "receipt": "479e11fffc985ef7614a5fc64c960a70d5928c8703677f1e46fb660e071ec1ae",
+        "scope": "a9adc0feb7a83742350e81ee25bdb53df8797a9cb9df1e7c74139aac76814737",
+        "tree": {
+          "Test": [
+            20,
+            0,
+            {
+              "Test": [
+                11,
+                7,
+                {
+                  "Test": [
+                    6,
+                    0,
+                    {
+                      "Test": [
+                        13,
+                        0,
+                        {
+                          "Plan": [
+                            [
+                              "+",
+                              [
+                                "*",
+                                [
+                                  "*",
+                                  "c",
+                                  "a"
+                                ],
+                                "b"
+                              ],
+                              [
+                                "*",
+                                [
+                                  "*",
+                                  "a",
+                                  "b"
+                                ],
+                                "d"
+                              ]
+                            ]
+                          ]
+                        },
+                        {
+                          "Plan": []
+                        }
+                      ]
+                    },
+                    {
+                      "Test": [
+                        0,
+                        8,
+                        {
+                          "Plan": [
+                            [
+                              "*",
+                              "a",
+                              [
+                                "+",
+                                [
+                                  "*",
+                                  "b",
+                                  "d"
+                                ],
+                                [
+                                  "*",
+                                  "b",
+                                  "c"
+                                ]
+                              ]
+                            ]
+                          ]
+                        },
+                        {
+                          "Plan": [
+                            [
+                              "*",
+                              [
+                                "*",
+                                "a",
+                                "b"
+                              ],
+                              [
+                                "+",
+                                "d",
+                                "c"
+                              ]
+                            ]
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "Test": [
+                    8,
+                    5,
+                    {
+                      "Test": [
+                        0,
+                        4,
+                        {
+                          "Plan": [
+                            [
+                              "*",
+                              [
+                                "*",
+                                "a",
+                                "b"
+                              ],
+                              [
+                                "+",
+                                "d",
+                                "c"
+                              ]
+                            ]
+                          ]
+                        },
+                        {
+                          "Plan": []
+                        }
+                      ]
+                    },
+                    {
+                      "Test": [
+                        11,
+                        5,
+                        {
+                          "Plan": []
+                        },
+                        {
+                          "Plan": [
+                            [
+                              "*",
+                              [
+                                "*",
+                                "a",
+                                "b"
+                              ],
+                              [
+                                "+",
+                                "d",
+                                "c"
+                              ]
+                            ]
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "Plan": [
+                [
+                  "*",
+                  "a",
+                  [
+                    "*",
+                    "b",
+                    [
+                      "+",
+                      "d",
+                      "c"
+                    ]
+                  ]
+                ]
+              ]
+            }
+          ]
+        },
+        "work": {
+          "cells": 30281314,
+          "leaves": 9,
+          "splits": 507
+        }
+      },
+      "normal": {
+        "attempt_two": 0,
+        "before": 79,
+        "cases": 512,
+        "decline": 96,
+        "examples": [
+          48,
+          164,
+          223,
+          238,
+          359,
+          390
+        ],
+        "fuel": 987,
+        "interior": 390,
+        "lost": 6,
+        "net": 2638,
+        "plans": {
+          "2a035bdd8339": 133,
+          "4f53cda18c2b": 96,
+          "56a23d2cfdd9": 26,
+          "69b89c18d274": 257
+        },
+        "retained": 0,
+        "served": 229,
+        "tests": 1649,
+        "used_two": 0,
+        "won": 156
+      },
+      "screen": {
+        "attempt_two": 0,
+        "before": 0,
+        "cases": 128,
+        "decline": 25,
+        "examples": [],
+        "fuel": 384,
+        "interior": 95,
+        "lost": 0,
+        "net": -545,
+        "plans": {
+          "2a035bdd8339": 38,
+          "4f53cda18c2b": 25,
+          "56a23d2cfdd9": 8,
+          "69b89c18d274": 57
+        },
+        "retained": 0,
+        "served": 42,
+        "tests": 398,
+        "used_two": 0,
+        "won": 42
+      }
+    },
+    "all_review": {
+      "adjusted": {
+        "attempt_two": 0,
+        "before": 58,
+        "cases": 512,
+        "decline": 197,
+        "examples": [
+          21,
+          48,
+          50,
+          64,
+          133,
+          179,
+          208,
+          210,
+          234,
+          239,
+          277,
+          292,
+          307,
+          347,
+          399,
+          410,
+          445,
+          448,
+          483,
+          508
+        ],
+        "fuel": 1346,
+        "interior": 315,
+        "lost": 20,
+        "net": 2459,
+        "plans": {
+          "2a035bdd8339": 133,
+          "4f53cda18c2b": 197,
+          "69b89c18d274": 182
+        },
+        "retained": 0,
+        "served": 190,
+        "tests": 1452,
+        "used_two": 0,
+        "won": 152
+      },
+      "candidates": 1601,
+      "changed": {
+        "attempt_two": 0,
+        "before": 0,
+        "cases": 512,
+        "decline": 227,
+        "examples": [],
+        "fuel": 1138,
+        "interior": 285,
+        "lost": 0,
+        "net": 903,
+        "plans": {
+          "2a035bdd8339": 133,
+          "4f53cda18c2b": 227,
+          "69b89c18d274": 152
+        },
+        "retained": 0,
+        "served": 127,
+        "tests": 1452,
+        "used_two": 0,
+        "won": 127
+      },
+      "charged": 2338182,
+      "compound": {
+        "attempt_two": 2,
+        "before": 33,
+        "cases": 512,
+        "decline": 32,
+        "examples": [
+          1,
+          10,
+          48,
+          391
+        ],
+        "fuel": 1095,
+        "interior": 411,
+        "lost": 4,
+        "net": -2450,
+        "plans": {
+          "2a035bdd8339": 133,
+          "4f53cda18c2b": 32,
+          "56a23d2cfdd9": 69,
+          "69b89c18d274": 276,
+          "7d49e5810cef": 2
+        },
+        "retained": 0,
+        "served": 83,
+        "tests": 1649,
+        "used_two": 1,
+        "won": 54
+      },
+      "fit": {
+        "attempt_two": 3,
+        "before": 46,
+        "cases": 384,
+        "decline": 83,
+        "examples": [],
+        "fuel": 815,
+        "interior": 275,
+        "lost": 0,
+        "net": 1940,
+        "plans": {
+          "2a035bdd8339": 124,
+          "4f53cda18c2b": 83,
+          "56a23d2cfdd9": 26,
+          "69b89c18d274": 148,
+          "7d49e5810cef": 3
+        },
+        "retained": 0,
+        "served": 162,
+        "tests": 1113,
+        "used_two": 1,
+        "won": 116
+      },
+      "model": {
+        "disk": 143360,
+        "name": "algebra-all_review",
+        "nodes": 419,
+        "origin_digest": "840d973b77ba3026f92b3d00c535f4ba5734a60b04d14f25d8efe9a3befa9cc0",
+        "pin": "fab87bc020d30156be58872fa78531706429f5ff78c7efa08b227733b2819b73",
+        "receipt": "1e294e9c599883ad9aef6ae92e6fd1ced97fbab36c8e4dabab8af4ecb5cb4c10",
+        "scope": "a9adc0feb7a83742350e81ee25bdb53df8797a9cb9df1e7c74139aac76814737",
+        "tree": {
+          "Test": [
+            20,
+            0,
+            {
+              "Test": [
+                2,
+                1,
+                {
+                  "Test": [
+                    11,
+                    7,
+                    {
+                      "Test": [
+                        6,
+                        0,
+                        {
+                          "Plan": [
+                            [
+                              "+",
+                              [
+                                "*",
+                                [
+                                  "*",
+                                  "c",
+                                  "a"
+                                ],
+                                "b"
+                              ],
+                              [
+                                "*",
+                                [
+                                  "*",
+                                  "a",
+                                  "b"
+                                ],
+                                "d"
+                              ]
+                            ]
+                          ]
+                        },
+                        {
+                          "Plan": [
+                            [
+                              "*",
+                              "a",
+                              [
+                                "*",
+                                "b",
+                                [
+                                  "+",
+                                  "d",
+                                  "c"
+                                ]
+                              ]
+                            ],
+                            [
+                              "*",
+                              "a",
+                              [
+                                "+",
+                                [
+                                  "*",
+                                  "b",
+                                  "d"
+                                ],
+                                [
+                                  "*",
+                                  "b",
+                                  "c"
+                                ]
+                              ]
+                            ]
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "Test": [
+                        8,
+                        5,
+                        {
+                          "Plan": []
+                        },
+                        {
+                          "Plan": [
+                            [
+                              "*",
+                              [
+                                "*",
+                                "a",
+                                "b"
+                              ],
+                              [
+                                "+",
+                                "d",
+                                "c"
+                              ]
+                            ]
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "Test": [
+                    1,
+                    1,
+                    {
+                      "Test": [
+                        0,
+                        3,
+                        {
+                          "Plan": []
+                        },
+                        {
+                          "Plan": [
+                            [
+                              "*",
+                              [
+                                "*",
+                                "a",
+                                "b"
+                              ],
+                              [
+                                "+",
+                                "d",
+                                "c"
+                              ]
+                            ]
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "Plan": []
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "Plan": [
+                [
+                  "*",
+                  "a",
+                  [
+                    "*",
+                    "b",
+                    [
+                      "+",
+                      "d",
+                      "c"
+                    ]
+                  ]
+                ]
+              ]
+            }
+          ]
+        },
+        "work": {
+          "cells": 45700545,
+          "leaves": 8,
+          "splits": 590
+        }
+      },
+      "normal": {
+        "attempt_two": 2,
+        "before": 79,
+        "cases": 512,
+        "decline": 32,
+        "examples": [
+          48,
+          223,
+          238,
+          359,
+          390
+        ],
+        "fuel": 1096,
+        "interior": 411,
+        "lost": 5,
+        "net": 2405,
+        "plans": {
+          "2a035bdd8339": 133,
+          "4f53cda18c2b": 32,
+          "56a23d2cfdd9": 69,
+          "69b89c18d274": 276,
+          "7d49e5810cef": 2
+        },
+        "retained": 0,
+        "served": 233,
+        "tests": 1649,
+        "used_two": 0,
+        "won": 159
+      },
+      "screen": {
+        "attempt_two": 0,
+        "before": 0,
+        "cases": 128,
+        "decline": 60,
+        "examples": [],
+        "fuel": 268,
+        "interior": 68,
+        "lost": 0,
+        "net": 264,
+        "plans": {
+          "2a035bdd8339": 38,
+          "4f53cda18c2b": 60,
+          "69b89c18d274": 30
+        },
+        "retained": 0,
+        "served": 35,
+        "tests": 347,
+        "used_two": 0,
+        "won": 35
+      }
+    },
+    "endpoints": {
+      "adjusted": {
+        "attempt_two": 0,
+        "before": 58,
+        "cases": 512,
+        "decline": 45,
+        "examples": [
+          24,
+          223,
+          324,
+          370,
+          377,
+          399
+        ],
+        "fuel": 2101,
+        "interior": 0,
+        "lost": 6,
+        "net": -6018,
+        "plans": {
+          "37e74690fdc2": 312,
+          "4f53cda18c2b": 45,
+          "ebdefcae8407": 155
+        },
+        "retained": 155,
+        "served": 118,
+        "tests": 2006,
+        "used_two": 0,
+        "won": 66
+      },
+      "candidates": 5,
+      "changed": {
+        "attempt_two": 0,
+        "before": 0,
+        "cases": 512,
+        "decline": 119,
+        "examples": [],
+        "fuel": 1514,
+        "interior": 0,
+        "lost": 0,
+        "net": -5813,
+        "plans": {
+          "37e74690fdc2": 264,
+          "4f53cda18c2b": 119,
+          "ebdefcae8407": 129
+        },
+        "retained": 129,
+        "served": 40,
+        "tests": 1921,
+        "used_two": 0,
+        "won": 40
+      },
+      "charged": 2959,
+      "compound": {
+        "attempt_two": 0,
+        "before": 33,
+        "cases": 512,
+        "decline": 119,
+        "examples": [
+          1,
+          10,
+          274
+        ],
+        "fuel": 1040,
+        "interior": 0,
+        "lost": 3,
+        "net": -3322,
+        "plans": {
+          "37e74690fdc2": 264,
+          "4f53cda18c2b": 119,
+          "ebdefcae8407": 129
+        },
+        "retained": 129,
+        "served": 49,
+        "tests": 1921,
+        "used_two": 0,
+        "won": 19
+      },
+      "fit": {
+        "attempt_two": 0,
+        "before": 46,
+        "cases": 256,
+        "decline": 70,
+        "examples": [],
+        "fuel": 496,
+        "interior": 0,
+        "lost": 0,
+        "net": 540,
+        "plans": {
+          "37e74690fdc2": 118,
+          "4f53cda18c2b": 70,
+          "ebdefcae8407": 68
+        },
+        "retained": 68,
+        "served": 77,
+        "tests": 954,
+        "used_two": 0,
+        "won": 31
+      },
+      "model": {
+        "disk": 114688,
+        "name": "algebra-endpoints",
+        "nodes": 290,
+        "origin_digest": "be66c2867e103fa00c88539675e5cd95f52ec5e38d9038e6d3710539f6c0aec1",
+        "pin": "c1b6e88f82fd45d15afe8f916f4d1c925adfc8e8c03cd670ebae039545dacfa0",
+        "receipt": "f8ade5f0b4b6c381ce425439f74a87605c777fcb6de78fcb8d51bf3a7bb249ad",
+        "scope": "a9adc0feb7a83742350e81ee25bdb53df8797a9cb9df1e7c74139aac76814737",
+        "tree": {
+          "Test": [
+            20,
+            0,
+            {
+              "Test": [
+                0,
+                4,
+                {
+                  "Test": [
+                    14,
+                    3,
+                    {
+                      "Plan": [
+                        [
+                          "*",
+                          "a",
+                          [
+                            "+",
+                            [
+                              "*",
+                              "b",
+                              "d"
+                            ],
+                            [
+                              "*",
+                              "b",
+                              "c"
+                            ]
+                          ]
+                        ]
+                      ]
+                    },
+                    {
+                      "Plan": []
+                    }
+                  ]
+                },
+                {
+                  "Test": [
+                    11,
+                    5,
+                    {
+                      "Plan": []
+                    },
+                    {
+                      "Test": [
+                        13,
+                        0,
+                        {
+                          "Plan": [
+                            [
+                              "+",
+                              [
+                                "*",
+                                [
+                                  "*",
+                                  "a",
+                                  "b"
+                                ],
+                                "c"
+                              ],
+                              [
+                                "*",
+                                [
+                                  "*",
+                                  "a",
+                                  "b"
+                                ],
+                                "d"
+                              ]
+                            ]
+                          ]
+                        },
+                        {
+                          "Plan": [
+                            [
+                              "*",
+                              "a",
+                              [
+                                "+",
+                                [
+                                  "*",
+                                  "b",
+                                  "d"
+                                ],
+                                [
+                                  "*",
+                                  "b",
+                                  "c"
+                                ]
+                              ]
+                            ]
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "Test": [
+                8,
+                6,
+                {
+                  "Test": [
+                    0,
+                    7,
+                    {
+                      "Plan": [
+                        [
+                          "+",
+                          [
+                            "*",
+                            [
+                              "*",
+                              "a",
+                              "b"
+                            ],
+                            "c"
+                          ],
+                          [
+                            "*",
+                            [
+                              "*",
+                              "a",
+                              "b"
+                            ],
+                            "d"
+                          ]
+                        ]
+                      ]
+                    },
+                    {
+                      "Plan": []
+                    }
+                  ]
+                },
+                {
+                  "Test": [
+                    0,
+                    3,
+                    {
+                      "Plan": []
+                    },
+                    {
+                      "Test": [
+                        8,
+                        8,
+                        {
+                          "Plan": []
+                        },
+                        {
+                          "Plan": [
+                            [
+                              "*",
+                              "a",
+                              [
+                                "+",
+                                [
+                                  "*",
+                                  "b",
+                                  "d"
+                                ],
+                                [
+                                  "*",
+                                  "b",
+                                  "c"
+                                ]
+                              ]
+                            ]
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "work": {
+          "cells": 113570,
+          "leaves": 10,
+          "splits": 775
+        }
+      },
+      "normal": {
+        "attempt_two": 0,
+        "before": 79,
+        "cases": 512,
+        "decline": 119,
+        "examples": [
+          24,
+          164,
+          223,
+          324,
+          370,
+          377,
+          399,
+          503
+        ],
+        "fuel": 973,
+        "interior": 0,
+        "lost": 8,
+        "net": -717,
+        "plans": {
+          "37e74690fdc2": 264,
+          "4f53cda18c2b": 119,
+          "ebdefcae8407": 129
+        },
+        "retained": 129,
+        "served": 120,
+        "tests": 1921,
+        "used_two": 0,
+        "won": 49
+      },
+      "screen": {
+        "attempt_two": 0,
+        "before": 0,
+        "cases": 128,
+        "decline": 23,
+        "examples": [],
+        "fuel": 373,
+        "interior": 0,
+        "lost": 0,
+        "net": -1456,
+        "plans": {
+          "37e74690fdc2": 69,
+          "4f53cda18c2b": 23,
+          "ebdefcae8407": 36
+        },
+        "retained": 36,
+        "served": 11,
+        "tests": 489,
+        "used_two": 0,
+        "won": 11
+      }
+    },
+    "expanded": {
+      "adjusted": {
+        "attempt_two": 0,
+        "before": 58,
+        "cases": 512,
+        "decline": 58,
+        "examples": [
+          48,
+          223,
+          238,
+          359,
+          390
+        ],
+        "fuel": 1844,
+        "interior": 444,
+        "lost": 5,
+        "net": -962,
+        "plans": {
+          "2a035bdd8339": 133,
+          "37e74690fdc2": 1,
+          "4f53cda18c2b": 58,
+          "56a23d2cfdd9": 9,
+          "69b89c18d274": 311
+        },
+        "retained": 0,
+        "served": 238,
+        "tests": 1649,
+        "used_two": 0,
+        "won": 185
+      },
+      "candidates": 1601,
+      "changed": {
+        "attempt_two": 0,
+        "before": 0,
+        "cases": 512,
+        "decline": 53,
+        "examples": [],
+        "fuel": 1687,
+        "interior": 451,
+        "lost": 0,
+        "net": -2855,
+        "plans": {
+          "2a035bdd8339": 133,
+          "4f53cda18c2b": 53,
+          "56a23d2cfdd9": 8,
+          "69b89c18d274": 318
+        },
+        "retained": 0,
+        "served": 156,
+        "tests": 1649,
+        "used_two": 0,
+        "won": 156
+      },
+      "charged": 1366166,
+      "compound": {
+        "attempt_two": 0,
+        "before": 33,
+        "cases": 512,
+        "decline": 53,
+        "examples": [
+          1,
+          10,
+          48,
+          391
+        ],
+        "fuel": 1050,
+        "interior": 451,
+        "lost": 4,
+        "net": -2396,
+        "plans": {
+          "2a035bdd8339": 133,
+          "4f53cda18c2b": 53,
+          "56a23d2cfdd9": 8,
+          "69b89c18d274": 318
+        },
+        "retained": 0,
+        "served": 80,
+        "tests": 1649,
+        "used_two": 0,
+        "won": 51
+      },
+      "fit": {
+        "attempt_two": 0,
+        "before": 47,
+        "cases": 257,
+        "decline": 39,
+        "examples": [],
+        "fuel": 520,
+        "interior": 211,
+        "lost": 0,
+        "net": 1780,
+        "plans": {
+          "2a035bdd8339": 86,
+          "37e74690fdc2": 1,
+          "4f53cda18c2b": 39,
+          "56a23d2cfdd9": 6,
+          "69b89c18d274": 125
+        },
+        "retained": 0,
+        "served": 127,
+        "tests": 770,
+        "used_two": 0,
+        "won": 80
+      },
+      "model": {
+        "disk": 188416,
+        "name": "algebra-expanded",
+        "nodes": 294,
+        "origin_digest": "a99fd75a3ecc7f211ed09d57fd67fb572118ba051bd387ca06fb4e2d0b8c753c",
+        "pin": "850212b0f70909af375f1720178cd66da57966fed46444f85f4635055d31f646",
+        "receipt": "75dded33b41e7904bdb84543763562fd889d2019f20364107291960dc5aa9ade",
+        "scope": "a9adc0feb7a83742350e81ee25bdb53df8797a9cb9df1e7c74139aac76814737",
+        "tree": {
+          "Test": [
+            20,
+            0,
+            {
+              "Test": [
+                11,
+                7,
+                {
+                  "Test": [
+                    6,
+                    0,
+                    {
+                      "Test": [
+                        0,
+                        6,
+                        {
+                          "Plan": [
+                            [
+                              "+",
+                              [
+                                "*",
+                                [
+                                  "*",
+                                  "c",
+                                  "a"
+                                ],
+                                "b"
+                              ],
+                              [
+                                "*",
+                                [
+                                  "*",
+                                  "a",
+                                  "b"
+                                ],
+                                "d"
+                              ]
+                            ]
+                          ]
+                        },
+                        {
+                          "Plan": [
+                            [
+                              "*",
+                              [
+                                "*",
+                                "a",
+                                "b"
+                              ],
+                              [
+                                "+",
+                                "d",
+                                "c"
+                              ]
+                            ]
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "Test": [
+                        0,
+                        8,
+                        {
+                          "Plan": [
+                            [
+                              "*",
+                              "a",
+                              [
+                                "+",
+                                [
+                                  "*",
+                                  "b",
+                                  "d"
+                                ],
+                                [
+                                  "*",
+                                  "b",
+                                  "c"
+                                ]
+                              ]
+                            ]
+                          ]
+                        },
+                        {
+                          "Plan": [
+                            [
+                              "*",
+                              [
+                                "*",
+                                "a",
+                                "b"
+                              ],
+                              [
+                                "+",
+                                "d",
+                                "c"
+                              ]
+                            ]
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "Test": [
+                    8,
+                    5,
+                    {
+                      "Test": [
+                        0,
+                        4,
+                        {
+                          "Plan": [
+                            [
+                              "*",
+                              [
+                                "*",
+                                "a",
+                                "b"
+                              ],
+                              [
+                                "+",
+                                "d",
+                                "c"
+                              ]
+                            ]
+                          ]
+                        },
+                        {
+                          "Plan": []
+                        }
+                      ]
+                    },
+                    {
+                      "Test": [
+                        11,
+                        5,
+                        {
+                          "Plan": []
+                        },
+                        {
+                          "Plan": [
+                            [
+                              "*",
+                              [
+                                "*",
+                                "a",
+                                "b"
+                              ],
+                              [
+                                "+",
+                                "d",
+                                "c"
+                              ]
+                            ]
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "Plan": [
+                [
+                  "*",
+                  "a",
+                  [
+                    "*",
+                    "b",
+                    [
+                      "+",
+                      "d",
+                      "c"
+                    ]
+                  ]
+                ]
+              ]
+            }
+          ]
+        },
+        "work": {
+          "cells": 30423803,
+          "leaves": 9,
+          "splits": 519
+        }
+      },
+      "normal": {
+        "attempt_two": 0,
+        "before": 79,
+        "cases": 512,
+        "decline": 53,
+        "examples": [
+          48,
+          164,
+          223,
+          238,
+          359,
+          390
+        ],
+        "fuel": 1086,
+        "interior": 451,
+        "lost": 6,
+        "net": 2643,
+        "plans": {
+          "2a035bdd8339": 133,
+          "4f53cda18c2b": 53,
+          "56a23d2cfdd9": 8,
+          "69b89c18d274": 318
+        },
+        "retained": 0,
+        "served": 241,
+        "tests": 1649,
+        "used_two": 0,
+        "won": 168
+      },
+      "screen": {
+        "attempt_two": 0,
+        "before": 0,
+        "cases": 128,
+        "decline": 17,
+        "examples": [],
+        "fuel": 419,
+        "interior": 109,
+        "lost": 0,
+        "net": -663,
+        "plans": {
+          "2a035bdd8339": 38,
+          "4f53cda18c2b": 17,
+          "56a23d2cfdd9": 2,
+          "69b89c18d274": 71
+        },
+        "retained": 0,
+        "served": 44,
+        "tests": 398,
+        "used_two": 0,
+        "won": 44
+      }
+    },
+    "fixed": {
+      "adjusted": {
+        "attempt_two": 512,
+        "before": 58,
+        "cases": 512,
+        "decline": 0,
+        "examples": [],
+        "fuel": 2807,
+        "interior": 0,
+        "lost": 0,
+        "net": -6317,
+        "plans": {
+          "a4220756f63c": 512
+        },
+        "retained": 512,
+        "served": 204,
+        "tests": 0,
+        "used_two": 308,
+        "won": 146
+      },
+      "candidates": 1601,
+      "changed": {
+        "attempt_two": 512,
+        "before": 0,
+        "cases": 512,
+        "decline": 0,
+        "examples": [],
+        "fuel": 2378,
+        "interior": 0,
+        "lost": 0,
+        "net": -6648,
+        "plans": {
+          "a4220756f63c": 512
+        },
+        "retained": 512,
+        "served": 133,
+        "tests": 0,
+        "used_two": 238,
+        "won": 133
+      },
+      "charged": 1353272,
+      "compound": {
+        "attempt_two": 512,
+        "before": 33,
+        "cases": 512,
+        "decline": 0,
+        "examples": [],
+        "fuel": 1926,
+        "interior": 0,
+        "lost": 0,
+        "net": -6000,
+        "plans": {
+          "a4220756f63c": 512
+        },
+        "retained": 512,
+        "served": 91,
+        "tests": 0,
+        "used_two": 361,
+        "won": 58
+      },
+      "fit": {
+        "attempt_two": 256,
+        "before": 46,
+        "cases": 256,
+        "decline": 0,
+        "examples": [],
+        "fuel": 829,
+        "interior": 0,
+        "lost": 0,
+        "net": -658,
+        "plans": {
+          "a4220756f63c": 256
+        },
+        "retained": 256,
+        "served": 97,
+        "tests": 0,
+        "used_two": 157,
+        "won": 51
+      },
+      "model": {
+        "disk": 110592,
+        "name": "algebra-fixed",
+        "nodes": 270,
+        "origin_digest": "be66c2867e103fa00c88539675e5cd95f52ec5e38d9038e6d3710539f6c0aec1",
+        "pin": "263c2669f86141a82be9029b25f7b89526cd5ab6c84e53b85eca6b544744344c",
+        "receipt": "759c3632764cc1f7cf84df0f95d1061c7966b13d97872a3bbf2709d28834d25b",
+        "scope": "a9adc0feb7a83742350e81ee25bdb53df8797a9cb9df1e7c74139aac76814737",
+        "tree": {
+          "Plan": [
+            [
+              "*",
+              [
+                "+",
+                "c",
+                "d"
+              ],
+              [
+                "*",
+                "a",
+                "b"
+              ]
+            ],
+            [
+              "+",
+              [
+                "*",
+                [
+                  "*",
+                  "a",
+                  "b"
+                ],
+                "c"
+              ],
+              [
+                "*",
+                [
+                  "*",
+                  "a",
+                  "b"
+                ],
+                "d"
+              ]
+            ]
+          ]
+        },
+        "work": {
+          "cells": 409856,
+          "leaves": 1,
+          "splits": 0
+        }
+      },
+      "normal": {
+        "attempt_two": 512,
+        "before": 79,
+        "cases": 512,
+        "decline": 0,
+        "examples": [],
+        "fuel": 1672,
+        "interior": 0,
+        "lost": 0,
+        "net": -1150,
+        "plans": {
+          "a4220756f63c": 512
+        },
+        "retained": 512,
+        "served": 204,
+        "tests": 0,
+        "used_two": 290,
+        "won": 125
+      },
+      "screen": {
+        "attempt_two": 128,
+        "before": 0,
+        "cases": 128,
+        "decline": 0,
+        "examples": [],
+        "fuel": 589,
+        "interior": 0,
+        "lost": 0,
+        "net": -1737,
+        "plans": {
+          "a4220756f63c": 128
+        },
+        "retained": 128,
+        "served": 35,
+        "tests": 0,
+        "used_two": 62,
+        "won": 35
+      }
+    },
+    "fresh": {
+      "adjusted": {
+        "attempt_two": 0,
+        "before": 58,
+        "cases": 512,
+        "decline": 101,
+        "examples": [
+          48,
+          223,
+          238,
+          359,
+          390
+        ],
+        "fuel": 1673,
+        "interior": 0,
+        "lost": 5,
+        "net": -713,
+        "plans": {
+          "4f53cda18c2b": 101,
+          "56a23d2cfdd9": 26,
+          "6c0d86157876": 251,
+          "ebdefcae8407": 1,
+          "f17f4ed3f2b3": 133
+        },
+        "retained": 1,
+        "served": 226,
+        "tests": 1649,
+        "used_two": 0,
+        "won": 173
+      },
+      "candidates": 1445,
+      "changed": {
+        "attempt_two": 0,
+        "before": 0,
+        "cases": 512,
+        "decline": 96,
+        "examples": [],
+        "fuel": 1532,
+        "interior": 0,
+        "lost": 0,
+        "net": -2483,
+        "plans": {
+          "4f53cda18c2b": 96,
+          "56a23d2cfdd9": 26,
+          "6c0d86157876": 257,
+          "f17f4ed3f2b3": 133
+        },
+        "retained": 0,
+        "served": 149,
+        "tests": 1649,
+        "used_two": 0,
+        "won": 149
+      },
+      "charged": 1213682,
+      "compound": {
+        "attempt_two": 0,
+        "before": 33,
+        "cases": 512,
+        "decline": 96,
+        "examples": [
+          1,
+          10,
+          48,
+          391
+        ],
+        "fuel": 1005,
+        "interior": 0,
+        "lost": 4,
+        "net": -2218,
+        "plans": {
+          "4f53cda18c2b": 96,
+          "56a23d2cfdd9": 26,
+          "6c0d86157876": 257,
+          "f17f4ed3f2b3": 133
+        },
+        "retained": 0,
+        "served": 80,
+        "tests": 1649,
+        "used_two": 0,
+        "won": 51
+      },
+      "fit": {
+        "attempt_two": 0,
+        "before": 46,
+        "cases": 256,
+        "decline": 50,
+        "examples": [],
+        "fuel": 504,
+        "interior": 0,
+        "lost": 0,
+        "net": 1830,
+        "plans": {
+          "4f53cda18c2b": 50,
+          "56a23d2cfdd9": 15,
+          "6c0d86157876": 104,
+          "ebdefcae8407": 1,
+          "f17f4ed3f2b3": 86
+        },
+        "retained": 1,
+        "served": 125,
+        "tests": 766,
+        "used_two": 0,
+        "won": 79
+      },
+      "model": {
+        "disk": 118784,
+        "name": "algebra-fresh",
+        "nodes": 291,
+        "origin_digest": "be66c2867e103fa00c88539675e5cd95f52ec5e38d9038e6d3710539f6c0aec1",
+        "pin": "2e2faa955576025cba352589b9f1e353ad26347b4703903109372282b5205746",
+        "receipt": "3f6dea1c88b06582ce0aaa23fd61cf92c426de92675993eca7e273a8524894e8",
+        "scope": "a9adc0feb7a83742350e81ee25bdb53df8797a9cb9df1e7c74139aac76814737",
+        "tree": {
+          "Test": [
+            20,
+            0,
+            {
+              "Test": [
+                11,
+                7,
+                {
+                  "Test": [
+                    6,
+                    0,
+                    {
+                      "Test": [
+                        13,
+                        0,
+                        {
+                          "Plan": [
+                            [
+                              "+",
+                              [
+                                "*",
+                                [
+                                  "*",
+                                  "c",
+                                  "a"
+                                ],
+                                "b"
+                              ],
+                              [
+                                "*",
+                                [
+                                  "*",
+                                  "a",
+                                  "b"
+                                ],
+                                "d"
+                              ]
+                            ]
+                          ]
+                        },
+                        {
+                          "Plan": []
+                        }
+                      ]
+                    },
+                    {
+                      "Test": [
+                        0,
+                        8,
+                        {
+                          "Plan": [
+                            [
+                              "+",
+                              [
+                                "*",
+                                [
+                                  "*",
+                                  "a",
+                                  "b"
+                                ],
+                                "c"
+                              ],
+                              [
+                                "*",
+                                [
+                                  "*",
+                                  "a",
+                                  "b"
+                                ],
+                                "d"
+                              ]
+                            ]
+                          ]
+                        },
+                        {
+                          "Plan": [
+                            [
+                              "*",
+                              [
+                                "*",
+                                "a",
+                                "b"
+                              ],
+                              [
+                                "+",
+                                "c",
+                                "d"
+                              ]
+                            ]
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "Test": [
+                    8,
+                    5,
+                    {
+                      "Test": [
+                        0,
+                        4,
+                        {
+                          "Plan": [
+                            [
+                              "*",
+                              [
+                                "*",
+                                "a",
+                                "b"
+                              ],
+                              [
+                                "+",
+                                "c",
+                                "d"
+                              ]
+                            ]
+                          ]
+                        },
+                        {
+                          "Plan": []
+                        }
+                      ]
+                    },
+                    {
+                      "Test": [
+                        11,
+                        5,
+                        {
+                          "Plan": []
+                        },
+                        {
+                          "Plan": [
+                            [
+                              "*",
+                              [
+                                "*",
+                                "a",
+                                "b"
+                              ],
+                              [
+                                "+",
+                                "c",
+                                "d"
+                              ]
+                            ]
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "Plan": [
+                [
+                  "*",
+                  "a",
+                  [
+                    "*",
+                    "b",
+                    [
+                      "+",
+                      "c",
+                      "d"
+                    ]
+                  ]
+                ]
+              ]
+            }
+          ]
+        },
+        "work": {
+          "cells": 27330730,
+          "leaves": 9,
+          "splits": 507
+        }
+      },
+      "normal": {
+        "attempt_two": 0,
+        "before": 79,
+        "cases": 512,
+        "decline": 96,
+        "examples": [
+          48,
+          164,
+          223,
+          238,
+          359,
+          390
+        ],
+        "fuel": 987,
+        "interior": 0,
+        "lost": 6,
+        "net": 2638,
+        "plans": {
+          "4f53cda18c2b": 96,
+          "56a23d2cfdd9": 26,
+          "6c0d86157876": 257,
+          "f17f4ed3f2b3": 133
+        },
+        "retained": 0,
+        "served": 229,
+        "tests": 1649,
+        "used_two": 0,
+        "won": 156
+      },
+      "screen": {
+        "attempt_two": 0,
+        "before": 0,
+        "cases": 128,
+        "decline": 25,
+        "examples": [],
+        "fuel": 384,
+        "interior": 0,
+        "lost": 0,
+        "net": -545,
+        "plans": {
+          "4f53cda18c2b": 25,
+          "56a23d2cfdd9": 8,
+          "6c0d86157876": 57,
+          "f17f4ed3f2b3": 38
+        },
+        "retained": 0,
+        "served": 42,
+        "tests": 398,
+        "used_two": 0,
+        "won": 42
+      }
+    },
+    "no_interior": {
+      "adjusted": {
+        "attempt_two": 0,
+        "before": 58,
+        "cases": 512,
+        "decline": 101,
+        "examples": [
+          48,
+          223,
+          238,
+          359,
+          390
+        ],
+        "fuel": 1672,
+        "interior": 0,
+        "lost": 5,
+        "net": -673,
+        "plans": {
+          "37e74690fdc2": 1,
+          "4f53cda18c2b": 101,
+          "56a23d2cfdd9": 26,
+          "6c0d86157876": 251,
+          "f17f4ed3f2b3": 133
+        },
+        "retained": 0,
+        "served": 227,
+        "tests": 1649,
+        "used_two": 0,
+        "won": 174
+      },
+      "candidates": 1370,
+      "changed": {
+        "attempt_two": 0,
+        "before": 0,
+        "cases": 512,
+        "decline": 96,
+        "examples": [],
+        "fuel": 1532,
+        "interior": 0,
+        "lost": 0,
+        "net": -2483,
+        "plans": {
+          "4f53cda18c2b": 96,
+          "56a23d2cfdd9": 26,
+          "6c0d86157876": 257,
+          "f17f4ed3f2b3": 133
+        },
+        "retained": 0,
+        "served": 149,
+        "tests": 1649,
+        "used_two": 0,
+        "won": 149
+      },
+      "charged": 1155854,
+      "compound": {
+        "attempt_two": 0,
+        "before": 33,
+        "cases": 512,
+        "decline": 96,
+        "examples": [
+          1,
+          10,
+          48,
+          391
+        ],
+        "fuel": 1005,
+        "interior": 0,
+        "lost": 4,
+        "net": -2218,
+        "plans": {
+          "4f53cda18c2b": 96,
+          "56a23d2cfdd9": 26,
+          "6c0d86157876": 257,
+          "f17f4ed3f2b3": 133
+        },
+        "retained": 0,
+        "served": 80,
+        "tests": 1649,
+        "used_two": 0,
+        "won": 51
+      },
+      "fit": {
+        "attempt_two": 0,
+        "before": 46,
+        "cases": 256,
+        "decline": 50,
+        "examples": [],
+        "fuel": 503,
+        "interior": 0,
+        "lost": 0,
+        "net": 1831,
+        "plans": {
+          "37e74690fdc2": 1,
+          "4f53cda18c2b": 50,
+          "56a23d2cfdd9": 15,
+          "6c0d86157876": 104,
+          "f17f4ed3f2b3": 86
+        },
+        "retained": 0,
+        "served": 125,
+        "tests": 766,
+        "used_two": 0,
+        "won": 79
+      },
+      "model": {
+        "disk": 114688,
+        "name": "algebra-nointerior",
+        "nodes": 293,
+        "origin_digest": "be66c2867e103fa00c88539675e5cd95f52ec5e38d9038e6d3710539f6c0aec1",
+        "pin": "a2ed9c3823ffc2c9446493b49259384dc3044760efd4ec613aaa9dcc1d620288",
+        "receipt": "32f64da1bd7df0455bbe8e43c6bec03f8080b02b5650e72c28b6104d87d4b614",
+        "scope": "a9adc0feb7a83742350e81ee25bdb53df8797a9cb9df1e7c74139aac76814737",
+        "tree": {
+          "Test": [
+            20,
+            0,
+            {
+              "Test": [
+                11,
+                7,
+                {
+                  "Test": [
+                    6,
+                    0,
+                    {
+                      "Test": [
+                        13,
+                        0,
+                        {
+                          "Plan": [
+                            [
+                              "+",
+                              [
+                                "*",
+                                [
+                                  "*",
+                                  "c",
+                                  "a"
+                                ],
+                                "b"
+                              ],
+                              [
+                                "*",
+                                [
+                                  "*",
+                                  "a",
+                                  "b"
+                                ],
+                                "d"
+                              ]
+                            ]
+                          ]
+                        },
+                        {
+                          "Plan": []
+                        }
+                      ]
+                    },
+                    {
+                      "Test": [
+                        0,
+                        8,
+                        {
+                          "Plan": [
+                            [
+                              "*",
+                              "a",
+                              [
+                                "+",
+                                [
+                                  "*",
+                                  "b",
+                                  "d"
+                                ],
+                                [
+                                  "*",
+                                  "b",
+                                  "c"
+                                ]
+                              ]
+                            ]
+                          ]
+                        },
+                        {
+                          "Plan": [
+                            [
+                              "*",
+                              [
+                                "*",
+                                "a",
+                                "b"
+                              ],
+                              [
+                                "+",
+                                "c",
+                                "d"
+                              ]
+                            ]
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "Test": [
+                    8,
+                    5,
+                    {
+                      "Test": [
+                        0,
+                        4,
+                        {
+                          "Plan": [
+                            [
+                              "*",
+                              [
+                                "*",
+                                "a",
+                                "b"
+                              ],
+                              [
+                                "+",
+                                "c",
+                                "d"
+                              ]
+                            ]
+                          ]
+                        },
+                        {
+                          "Plan": []
+                        }
+                      ]
+                    },
+                    {
+                      "Test": [
+                        11,
+                        5,
+                        {
+                          "Plan": []
+                        },
+                        {
+                          "Plan": [
+                            [
+                              "*",
+                              [
+                                "*",
+                                "a",
+                                "b"
+                              ],
+                              [
+                                "+",
+                                "c",
+                                "d"
+                              ]
+                            ]
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "Plan": [
+                [
+                  "*",
+                  "a",
+                  [
+                    "*",
+                    "b",
+                    [
+                      "+",
+                      "c",
+                      "d"
+                    ]
+                  ]
+                ]
+              ]
+            }
+          ]
+        },
+        "work": {
+          "cells": 25912180,
+          "leaves": 9,
+          "splits": 507
+        }
+      },
+      "normal": {
+        "attempt_two": 0,
+        "before": 79,
+        "cases": 512,
+        "decline": 96,
+        "examples": [
+          48,
+          164,
+          223,
+          238,
+          359,
+          390
+        ],
+        "fuel": 987,
+        "interior": 0,
+        "lost": 6,
+        "net": 2638,
+        "plans": {
+          "4f53cda18c2b": 96,
+          "56a23d2cfdd9": 26,
+          "6c0d86157876": 257,
+          "f17f4ed3f2b3": 133
+        },
+        "retained": 0,
+        "served": 229,
+        "tests": 1649,
+        "used_two": 0,
+        "won": 156
+      },
+      "screen": {
+        "attempt_two": 0,
+        "before": 0,
+        "cases": 128,
+        "decline": 25,
+        "examples": [],
+        "fuel": 384,
+        "interior": 0,
+        "lost": 0,
+        "net": -545,
+        "plans": {
+          "4f53cda18c2b": 25,
+          "56a23d2cfdd9": 8,
+          "6c0d86157876": 57,
+          "f17f4ed3f2b3": 38
+        },
+        "retained": 0,
+        "served": 42,
+        "tests": 398,
+        "used_two": 0,
+        "won": 42
+      }
+    },
+    "no_relations": {
+      "adjusted": {
+        "attempt_two": 0,
+        "before": 58,
+        "cases": 512,
+        "decline": 23,
+        "examples": [
+          21,
+          223,
+          238,
+          324,
+          370,
+          377,
+          390
+        ],
+        "fuel": 2074,
+        "interior": 477,
+        "lost": 7,
+        "net": -2094,
+        "plans": {
+          "2a035bdd8339": 411,
+          "37e74690fdc2": 11,
+          "4f53cda18c2b": 23,
+          "69b89c18d274": 66,
+          "ebdefcae8407": 1
+        },
+        "retained": 1,
+        "served": 233,
+        "tests": 2022,
+        "used_two": 0,
+        "won": 182
+      },
+      "candidates": 1601,
+      "changed": {
+        "attempt_two": 0,
+        "before": 0,
+        "cases": 512,
+        "decline": 24,
+        "examples": [],
+        "fuel": 1908,
+        "interior": 477,
+        "lost": 0,
+        "net": -3869,
+        "plans": {
+          "2a035bdd8339": 413,
+          "37e74690fdc2": 11,
+          "4f53cda18c2b": 24,
+          "69b89c18d274": 64
+        },
+        "retained": 0,
+        "served": 152,
+        "tests": 2022,
+        "used_two": 0,
+        "won": 152
+      },
+      "charged": 1353272,
+      "compound": {
+        "attempt_two": 0,
+        "before": 33,
+        "cases": 512,
+        "decline": 24,
+        "examples": [
+          1,
+          10,
+          274,
+          283
+        ],
+        "fuel": 1198,
+        "interior": 477,
+        "lost": 4,
+        "net": -2878,
+        "plans": {
+          "2a035bdd8339": 413,
+          "37e74690fdc2": 11,
+          "4f53cda18c2b": 24,
+          "69b89c18d274": 64
+        },
+        "retained": 0,
+        "served": 84,
+        "tests": 2022,
+        "used_two": 0,
+        "won": 55
+      },
+      "fit": {
+        "attempt_two": 0,
+        "before": 46,
+        "cases": 256,
+        "decline": 16,
+        "examples": [],
+        "fuel": 615,
+        "interior": 234,
+        "lost": 0,
+        "net": 1561,
+        "plans": {
+          "2a035bdd8339": 200,
+          "37e74690fdc2": 5,
+          "4f53cda18c2b": 16,
+          "69b89c18d274": 34,
+          "ebdefcae8407": 1
+        },
+        "retained": 1,
+        "served": 131,
+        "tests": 1012,
+        "used_two": 0,
+        "won": 85
+      },
+      "model": {
+        "disk": 118784,
+        "name": "algebra-norelations",
+        "nodes": 300,
+        "origin_digest": "be66c2867e103fa00c88539675e5cd95f52ec5e38d9038e6d3710539f6c0aec1",
+        "pin": "ceed2dd89a2ccab8540bf3df32c74f54e7709c282be426a7291591b04405dd0c",
+        "receipt": "1505e14fd3d21239fd1479a969ba6d74db5fde05678ea5a0104aaaa1f4f1fff4",
+        "scope": "a9adc0feb7a83742350e81ee25bdb53df8797a9cb9df1e7c74139aac76814737",
+        "tree": {
+          "Test": [
+            8,
+            4,
+            {
+              "Test": [
+                3,
+                0,
+                {
+                  "Test": [
+                    14,
+                    5,
+                    {
+                      "Test": [
+                        0,
+                        6,
+                        {
+                          "Plan": []
+                        },
+                        {
+                          "Plan": [
+                            [
+                              "*",
+                              [
+                                "*",
+                                "a",
+                                "b"
+                              ],
+                              [
+                                "+",
+                                "d",
+                                "c"
+                              ]
+                            ]
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "Test": [
+                        14,
+                        8,
+                        {
+                          "Plan": []
+                        },
+                        {
+                          "Plan": [
+                            [
+                              "*",
+                              "a",
+                              [
+                                "*",
+                                "b",
+                                [
+                                  "+",
+                                  "d",
+                                  "c"
+                                ]
+                              ]
+                            ]
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "Plan": [
+                    [
+                      "*",
+                      [
+                        "*",
+                        "a",
+                        "b"
+                      ],
+                      [
+                        "+",
+                        "d",
+                        "c"
+                      ]
+                    ]
+                  ]
+                }
+              ]
+            },
+            {
+              "Test": [
+                11,
+                7,
+                {
+                  "Test": [
+                    8,
+                    5,
+                    {
+                      "Test": [
+                        0,
+                        6,
+                        {
+                          "Plan": [
+                            [
+                              "+",
+                              [
+                                "*",
+                                [
+                                  "*",
+                                  "a",
+                                  "b"
+                                ],
+                                "c"
+                              ],
+                              [
+                                "*",
+                                [
+                                  "*",
+                                  "a",
+                                  "b"
+                                ],
+                                "d"
+                              ]
+                            ]
+                          ]
+                        },
+                        {
+                          "Plan": []
+                        }
+                      ]
+                    },
+                    {
+                      "Test": [
+                        14,
+                        6,
+                        {
+                          "Plan": [
+                            [
+                              "*",
+                              "a",
+                              [
+                                "+",
+                                [
+                                  "*",
+                                  "b",
+                                  "d"
+                                ],
+                                [
+                                  "*",
+                                  "b",
+                                  "c"
+                                ]
+                              ]
+                            ]
+                          ]
+                        },
+                        {
+                          "Plan": [
+                            [
+                              "*",
+                              "a",
+                              [
+                                "*",
+                                "b",
+                                [
+                                  "+",
+                                  "d",
+                                  "c"
+                                ]
+                              ]
+                            ]
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "Test": [
+                    5,
+                    8,
+                    {
+                      "Test": [
+                        0,
+                        6,
+                        {
+                          "Plan": [
+                            [
+                              "*",
+                              "a",
+                              [
+                                "*",
+                                "b",
+                                [
+                                  "+",
+                                  "d",
+                                  "c"
+                                ]
+                              ]
+                            ]
+                          ]
+                        },
+                        {
+                          "Plan": []
+                        }
+                      ]
+                    },
+                    {
+                      "Test": [
+                        14,
+                        2,
+                        {
+                          "Plan": [
+                            [
+                              "*",
+                              [
+                                "*",
+                                "a",
+                                "b"
+                              ],
+                              [
+                                "+",
+                                "d",
+                                "c"
+                              ]
+                            ]
+                          ]
+                        },
+                        {
+                          "Plan": [
+                            [
+                              "*",
+                              "a",
+                              [
+                                "*",
+                                "b",
+                                [
+                                  "+",
+                                  "d",
+                                  "c"
+                                ]
+                              ]
+                            ]
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "work": {
+          "cells": 36256246,
+          "leaves": 13,
+          "splits": 551
+        }
+      },
+      "normal": {
+        "attempt_two": 0,
+        "before": 79,
+        "cases": 512,
+        "decline": 24,
+        "examples": [
+          21,
+          223,
+          238,
+          324,
+          370,
+          377,
+          390
+        ],
+        "fuel": 1269,
+        "interior": 477,
+        "lost": 7,
+        "net": 1630,
+        "plans": {
+          "2a035bdd8339": 413,
+          "37e74690fdc2": 11,
+          "4f53cda18c2b": 24,
+          "69b89c18d274": 64
+        },
+        "retained": 0,
+        "served": 233,
+        "tests": 2022,
+        "used_two": 0,
+        "won": 161
+      },
+      "screen": {
+        "attempt_two": 0,
+        "before": 0,
+        "cases": 128,
+        "decline": 15,
+        "examples": [],
+        "fuel": 435,
+        "interior": 111,
+        "lost": 0,
+        "net": -775,
+        "plans": {
+          "2a035bdd8339": 98,
+          "37e74690fdc2": 2,
+          "4f53cda18c2b": 15,
+          "69b89c18d274": 13
+        },
+        "retained": 0,
+        "served": 41,
+        "tests": 508,
+        "used_two": 0,
+        "won": 41
+      }
+    },
+    "one": {
+      "adjusted": {
+        "attempt_two": 0,
+        "before": 58,
+        "cases": 512,
+        "decline": 76,
+        "examples": [
+          48,
+          133,
+          223,
+          238,
+          322,
+          359,
+          390
+        ],
+        "fuel": 1771,
+        "interior": 392,
+        "lost": 7,
+        "net": -982,
+        "plans": {
+          "2a035bdd8339": 133,
+          "4f53cda18c2b": 76,
+          "69b89c18d274": 259,
+          "ebdefcae8407": 44
+        },
+        "retained": 44,
+        "served": 227,
+        "tests": 1649,
+        "used_two": 0,
+        "won": 176
+      },
+      "candidates": 41,
+      "changed": {
+        "attempt_two": 0,
+        "before": 0,
+        "cases": 512,
+        "decline": 71,
+        "examples": [],
+        "fuel": 1627,
+        "interior": 397,
+        "lost": 0,
+        "net": -2795,
+        "plans": {
+          "2a035bdd8339": 133,
+          "4f53cda18c2b": 71,
+          "69b89c18d274": 264,
+          "ebdefcae8407": 44
+        },
+        "retained": 44,
+        "served": 149,
+        "tests": 1649,
+        "used_two": 0,
+        "won": 149
+      },
+      "charged": 23213,
+      "compound": {
+        "attempt_two": 0,
+        "before": 33,
+        "cases": 512,
+        "decline": 71,
+        "examples": [
+          1,
+          10,
+          48,
+          322,
+          391
+        ],
+        "fuel": 1026,
+        "interior": 397,
+        "lost": 5,
+        "net": -2313,
+        "plans": {
+          "2a035bdd8339": 133,
+          "4f53cda18c2b": 71,
+          "69b89c18d274": 264,
+          "ebdefcae8407": 44
+        },
+        "retained": 44,
+        "served": 79,
+        "tests": 1649,
+        "used_two": 0,
+        "won": 51
+      },
+      "fit": {
+        "attempt_two": 0,
+        "before": 46,
+        "cases": 256,
+        "decline": 48,
+        "examples": [],
+        "fuel": 509,
+        "interior": 194,
+        "lost": 0,
+        "net": 1843,
+        "plans": {
+          "2a035bdd8339": 86,
+          "4f53cda18c2b": 48,
+          "69b89c18d274": 108,
+          "ebdefcae8407": 14
+        },
+        "retained": 14,
+        "served": 126,
+        "tests": 766,
+        "used_two": 0,
+        "won": 80
+      },
+      "model": {
+        "disk": 114688,
+        "name": "algebra-one",
+        "nodes": 288,
+        "origin_digest": "be66c2867e103fa00c88539675e5cd95f52ec5e38d9038e6d3710539f6c0aec1",
+        "pin": "0ccca522b960315edf1488da7ef412b525f0e5dac0ffabe821cf963082fc68b8",
+        "receipt": "da8dd6eda7c3ea0b7aa8a984216567b00b56cc74f980e812b6f92328447d3412",
+        "scope": "a9adc0feb7a83742350e81ee25bdb53df8797a9cb9df1e7c74139aac76814737",
+        "tree": {
+          "Test": [
+            20,
+            0,
+            {
+              "Test": [
+                11,
+                7,
+                {
+                  "Test": [
+                    10,
+                    0,
+                    {
+                      "Test": [
+                        5,
+                        6,
+                        {
+                          "Plan": []
+                        },
+                        {
+                          "Plan": [
+                            [
+                              "+",
+                              [
+                                "*",
+                                [
+                                  "*",
+                                  "a",
+                                  "b"
+                                ],
+                                "c"
+                              ],
+                              [
+                                "*",
+                                [
+                                  "*",
+                                  "a",
+                                  "b"
+                                ],
+                                "d"
+                              ]
+                            ]
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "Test": [
+                        4,
+                        0,
+                        {
+                          "Plan": []
+                        },
+                        {
+                          "Plan": [
+                            [
+                              "*",
+                              [
+                                "*",
+                                "a",
+                                "b"
+                              ],
+                              [
+                                "+",
+                                "d",
+                                "c"
+                              ]
+                            ]
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "Test": [
+                    8,
+                    5,
+                    {
+                      "Test": [
+                        0,
+                        4,
+                        {
+                          "Plan": [
+                            [
+                              "*",
+                              [
+                                "*",
+                                "a",
+                                "b"
+                              ],
+                              [
+                                "+",
+                                "d",
+                                "c"
+                              ]
+                            ]
+                          ]
+                        },
+                        {
+                          "Plan": []
+                        }
+                      ]
+                    },
+                    {
+                      "Test": [
+                        11,
+                        5,
+                        {
+                          "Plan": []
+                        },
+                        {
+                          "Plan": [
+                            [
+                              "*",
+                              [
+                                "*",
+                                "a",
+                                "b"
+                              ],
+                              [
+                                "+",
+                                "d",
+                                "c"
+                              ]
+                            ]
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "Plan": [
+                [
+                  "*",
+                  "a",
+                  [
+                    "*",
+                    "b",
+                    [
+                      "+",
+                      "d",
+                      "c"
+                    ]
+                  ]
+                ]
+              ]
+            }
+          ]
+        },
+        "work": {
+          "cells": 775474,
+          "leaves": 9,
+          "splits": 528
+        }
+      },
+      "normal": {
+        "attempt_two": 0,
+        "before": 79,
+        "cases": 512,
+        "decline": 71,
+        "examples": [
+          48,
+          133,
+          164,
+          223,
+          238,
+          322,
+          359,
+          390
+        ],
+        "fuel": 1040,
+        "interior": 397,
+        "lost": 8,
+        "net": 2466,
+        "plans": {
+          "2a035bdd8339": 133,
+          "4f53cda18c2b": 71,
+          "69b89c18d274": 264,
+          "ebdefcae8407": 44
+        },
+        "retained": 44,
+        "served": 229,
+        "tests": 1649,
+        "used_two": 0,
+        "won": 158
+      },
+      "screen": {
+        "attempt_two": 0,
+        "before": 0,
+        "cases": 128,
+        "decline": 24,
+        "examples": [],
+        "fuel": 396,
+        "interior": 95,
+        "lost": 0,
+        "net": -599,
+        "plans": {
+          "2a035bdd8339": 38,
+          "4f53cda18c2b": 24,
+          "69b89c18d274": 57,
+          "ebdefcae8407": 9
+        },
+        "retained": 9,
+        "served": 42,
+        "tests": 398,
+        "used_two": 0,
+        "won": 42
+      }
+    },
+    "permissive": {
+      "adjusted": {
+        "attempt_two": 9,
+        "before": 58,
+        "cases": 512,
+        "decline": 178,
+        "examples": [
+          21,
+          48,
+          50,
+          64,
+          133,
+          179,
+          208,
+          210,
+          239,
+          277,
+          307,
+          399,
+          445,
+          448,
+          483,
+          508
+        ],
+        "fuel": 1505,
+        "interior": 334,
+        "lost": 16,
+        "net": 1922,
+        "plans": {
+          "2a035bdd8339": 268,
+          "4f53cda18c2b": 178,
+          "69b89c18d274": 57,
+          "7d49e5810cef": 9
+        },
+        "retained": 0,
+        "served": 204,
+        "tests": 1847,
+        "used_two": 0,
+        "won": 162
+      },
+      "candidates": 1601,
+      "changed": {
+        "attempt_two": 9,
+        "before": 0,
+        "cases": 512,
+        "decline": 178,
+        "examples": [],
+        "fuel": 1374,
+        "interior": 334,
+        "lost": 0,
+        "net": 188,
+        "plans": {
+          "2a035bdd8339": 268,
+          "4f53cda18c2b": 178,
+          "69b89c18d274": 57,
+          "7d49e5810cef": 9
+        },
+        "retained": 0,
+        "served": 135,
+        "tests": 1847,
+        "used_two": 0,
+        "won": 135
+      },
+      "charged": 1353272,
+      "compound": {
+        "attempt_two": 9,
+        "before": 33,
+        "cases": 512,
+        "decline": 178,
+        "examples": [
+          1,
+          10,
+          48,
+          274,
+          276,
+          277,
+          283,
+          307,
+          391,
+          445,
+          508
+        ],
+        "fuel": 847,
+        "interior": 334,
+        "lost": 11,
+        "net": -576,
+        "plans": {
+          "2a035bdd8339": 268,
+          "4f53cda18c2b": 178,
+          "69b89c18d274": 57,
+          "7d49e5810cef": 9
+        },
+        "retained": 0,
+        "served": 66,
+        "tests": 1847,
+        "used_two": 5,
+        "won": 44
+      },
+      "fit": {
+        "attempt_two": 10,
+        "before": 46,
+        "cases": 256,
+        "decline": 76,
+        "examples": [
+          127,
+          172,
+          222
+        ],
+        "fuel": 503,
+        "interior": 180,
+        "lost": 3,
+        "net": 2391,
+        "plans": {
+          "2a035bdd8339": 148,
+          "4f53cda18c2b": 76,
+          "69b89c18d274": 22,
+          "7d49e5810cef": 10
+        },
+        "retained": 0,
+        "served": 125,
+        "tests": 906,
+        "used_two": 1,
+        "won": 82
+      },
+      "model": {
+        "disk": 114688,
+        "name": "algebra-permissive",
+        "nodes": 287,
+        "origin_digest": "be66c2867e103fa00c88539675e5cd95f52ec5e38d9038e6d3710539f6c0aec1",
+        "pin": "2e180d1e25b220a96b5d009ba0bd62c9a67088cfc068dc51912937af4d857d02",
+        "receipt": "d27abdb20a35653eb85335f6f694768f7f945011178737318f5fcc4256afe29d",
+        "scope": "a9adc0feb7a83742350e81ee25bdb53df8797a9cb9df1e7c74139aac76814737",
+        "tree": {
+          "Test": [
+            1,
+            1,
+            {
+              "Test": [
+                3,
+                0,
+                {
+                  "Test": [
+                    6,
+                    0,
+                    {
+                      "Test": [
+                        14,
+                        8,
+                        {
+                          "Plan": []
+                        },
+                        {
+                          "Plan": [
+                            [
+                              "*",
+                              "a",
+                              [
+                                "*",
+                                "b",
+                                [
+                                  "+",
+                                  "d",
+                                  "c"
+                                ]
+                              ]
+                            ]
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "Plan": [
+                        [
+                          "*",
+                          "a",
+                          [
+                            "*",
+                            "b",
+                            [
+                              "+",
+                              "d",
+                              "c"
+                            ]
+                          ]
+                        ],
+                        [
+                          "*",
+                          "a",
+                          [
+                            "+",
+                            [
+                              "*",
+                              "b",
+                              "d"
+                            ],
+                            [
+                              "*",
+                              "b",
+                              "c"
+                            ]
+                          ]
+                        ]
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "Plan": [
+                    [
+                      "*",
+                      [
+                        "*",
+                        "a",
+                        "b"
+                      ],
+                      [
+                        "+",
+                        "d",
+                        "c"
+                      ]
+                    ]
+                  ]
+                }
+              ]
+            },
+            {
+              "Test": [
+                20,
+                0,
+                {
+                  "Test": [
+                    6,
+                    0,
+                    {
+                      "Test": [
+                        11,
+                        2,
+                        {
+                          "Plan": [
+                            [
+                              "*",
+                              [
+                                "*",
+                                "a",
+                                "b"
+                              ],
+                              [
+                                "+",
+                                "d",
+                                "c"
+                              ]
+                            ]
+                          ]
+                        },
+                        {
+                          "Plan": []
+                        }
+                      ]
+                    },
+                    {
+                      "Plan": [
+                        [
+                          "*",
+                          [
+                            "*",
+                            "a",
+                            "b"
+                          ],
+                          [
+                            "+",
+                            "d",
+                            "c"
+                          ]
+                        ]
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "Plan": [
+                    [
+                      "*",
+                      "a",
+                      [
+                        "*",
+                        "b",
+                        [
+                          "+",
+                          "d",
+                          "c"
+                        ]
+                      ]
+                    ]
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "work": {
+          "cells": 34539974,
+          "leaves": 8,
+          "splits": 611
+        }
+      },
+      "normal": {
+        "attempt_two": 9,
+        "before": 79,
+        "cases": 512,
+        "decline": 178,
+        "examples": [
+          21,
+          48,
+          50,
+          64,
+          133,
+          179,
+          208,
+          210,
+          239,
+          244,
+          277,
+          307,
+          385,
+          399,
+          445,
+          448,
+          483,
+          508
+        ],
+        "fuel": 915,
+        "interior": 334,
+        "lost": 18,
+        "net": 3765,
+        "plans": {
+          "2a035bdd8339": 268,
+          "4f53cda18c2b": 178,
+          "69b89c18d274": 57,
+          "7d49e5810cef": 9
+        },
+        "retained": 0,
+        "served": 204,
+        "tests": 1847,
+        "used_two": 0,
+        "won": 143
+      },
+      "screen": {
+        "attempt_two": 4,
+        "before": 0,
+        "cases": 128,
+        "decline": 45,
+        "examples": [],
+        "fuel": 328,
+        "interior": 83,
+        "lost": 0,
+        "net": 101,
+        "plans": {
+          "2a035bdd8339": 70,
+          "4f53cda18c2b": 45,
+          "69b89c18d274": 9,
+          "7d49e5810cef": 4
+        },
+        "retained": 0,
+        "served": 39,
+        "tests": 466,
+        "used_two": 0,
+        "won": 39
+      }
+    },
+    "revision": {
+      "adjusted": {
+        "attempt_two": 0,
+        "before": 58,
+        "cases": 512,
+        "decline": 101,
+        "examples": [
+          48,
+          223,
+          238,
+          359,
+          390
+        ],
+        "fuel": 1672,
+        "interior": 384,
+        "lost": 5,
+        "net": -673,
+        "plans": {
+          "2a035bdd8339": 133,
+          "37e74690fdc2": 1,
+          "4f53cda18c2b": 101,
+          "56a23d2cfdd9": 26,
+          "69b89c18d274": 251
+        },
+        "retained": 0,
+        "served": 227,
+        "tests": 1649,
+        "used_two": 0,
+        "won": 174
+      },
+      "candidates": 1601,
+      "changed": {
+        "attempt_two": 0,
+        "before": 0,
+        "cases": 512,
+        "decline": 96,
+        "examples": [],
+        "fuel": 1532,
+        "interior": 390,
+        "lost": 0,
+        "net": -2483,
+        "plans": {
+          "2a035bdd8339": 133,
+          "4f53cda18c2b": 96,
+          "56a23d2cfdd9": 26,
+          "69b89c18d274": 257
+        },
+        "retained": 0,
+        "served": 149,
+        "tests": 1649,
+        "used_two": 0,
+        "won": 149
+      },
+      "charged": 1353272,
+      "compound": {
+        "attempt_two": 0,
+        "before": 33,
+        "cases": 512,
+        "decline": 96,
+        "examples": [
+          1,
+          10,
+          48,
+          391
+        ],
+        "fuel": 1005,
+        "interior": 390,
+        "lost": 4,
+        "net": -2218,
+        "plans": {
+          "2a035bdd8339": 133,
+          "4f53cda18c2b": 96,
+          "56a23d2cfdd9": 26,
+          "69b89c18d274": 257
+        },
+        "retained": 0,
+        "served": 80,
+        "tests": 1649,
+        "used_two": 0,
+        "won": 51
+      },
+      "fit": {
+        "attempt_two": 0,
+        "before": 46,
+        "cases": 256,
+        "decline": 50,
+        "examples": [],
+        "fuel": 503,
+        "interior": 190,
+        "lost": 0,
+        "net": 1831,
+        "plans": {
+          "2a035bdd8339": 86,
+          "37e74690fdc2": 1,
+          "4f53cda18c2b": 50,
+          "56a23d2cfdd9": 15,
+          "69b89c18d274": 104
+        },
+        "retained": 0,
+        "served": 125,
+        "tests": 766,
+        "used_two": 0,
+        "won": 79
+      },
+      "model": {
+        "disk": 188416,
+        "name": "algebra-acquired",
+        "nodes": 293,
+        "origin_digest": "be66c2867e103fa00c88539675e5cd95f52ec5e38d9038e6d3710539f6c0aec1",
+        "pin": "287eaec6ab5e4c25ccbff38e3b77647b8e64270d9e6be206e93b472205a8dc94",
+        "receipt": "479e11fffc985ef7614a5fc64c960a70d5928c8703677f1e46fb660e071ec1ae",
+        "scope": "a9adc0feb7a83742350e81ee25bdb53df8797a9cb9df1e7c74139aac76814737",
+        "tree": {
+          "Test": [
+            20,
+            0,
+            {
+              "Test": [
+                11,
+                7,
+                {
+                  "Test": [
+                    6,
+                    0,
+                    {
+                      "Test": [
+                        13,
+                        0,
+                        {
+                          "Plan": [
+                            [
+                              "+",
+                              [
+                                "*",
+                                [
+                                  "*",
+                                  "c",
+                                  "a"
+                                ],
+                                "b"
+                              ],
+                              [
+                                "*",
+                                [
+                                  "*",
+                                  "a",
+                                  "b"
+                                ],
+                                "d"
+                              ]
+                            ]
+                          ]
+                        },
+                        {
+                          "Plan": []
+                        }
+                      ]
+                    },
+                    {
+                      "Test": [
+                        0,
+                        8,
+                        {
+                          "Plan": [
+                            [
+                              "*",
+                              "a",
+                              [
+                                "+",
+                                [
+                                  "*",
+                                  "b",
+                                  "d"
+                                ],
+                                [
+                                  "*",
+                                  "b",
+                                  "c"
+                                ]
+                              ]
+                            ]
+                          ]
+                        },
+                        {
+                          "Plan": [
+                            [
+                              "*",
+                              [
+                                "*",
+                                "a",
+                                "b"
+                              ],
+                              [
+                                "+",
+                                "d",
+                                "c"
+                              ]
+                            ]
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "Test": [
+                    8,
+                    5,
+                    {
+                      "Test": [
+                        0,
+                        4,
+                        {
+                          "Plan": [
+                            [
+                              "*",
+                              [
+                                "*",
+                                "a",
+                                "b"
+                              ],
+                              [
+                                "+",
+                                "d",
+                                "c"
+                              ]
+                            ]
+                          ]
+                        },
+                        {
+                          "Plan": []
+                        }
+                      ]
+                    },
+                    {
+                      "Test": [
+                        11,
+                        5,
+                        {
+                          "Plan": []
+                        },
+                        {
+                          "Plan": [
+                            [
+                              "*",
+                              [
+                                "*",
+                                "a",
+                                "b"
+                              ],
+                              [
+                                "+",
+                                "d",
+                                "c"
+                              ]
+                            ]
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "Plan": [
+                [
+                  "*",
+                  "a",
+                  [
+                    "*",
+                    "b",
+                    [
+                      "+",
+                      "d",
+                      "c"
+                    ]
+                  ]
+                ]
+              ]
+            }
+          ]
+        },
+        "work": {
+          "cells": 30281314,
+          "leaves": 9,
+          "splits": 507
+        }
+      },
+      "normal": {
+        "attempt_two": 0,
+        "before": 79,
+        "cases": 512,
+        "decline": 96,
+        "examples": [
+          48,
+          164,
+          223,
+          238,
+          359,
+          390
+        ],
+        "fuel": 987,
+        "interior": 390,
+        "lost": 6,
+        "net": 2638,
+        "plans": {
+          "2a035bdd8339": 133,
+          "4f53cda18c2b": 96,
+          "56a23d2cfdd9": 26,
+          "69b89c18d274": 257
+        },
+        "retained": 0,
+        "served": 229,
+        "tests": 1649,
+        "used_two": 0,
+        "won": 156
+      },
+      "screen": {
+        "attempt_two": 0,
+        "before": 0,
+        "cases": 128,
+        "decline": 25,
+        "examples": [],
+        "fuel": 384,
+        "interior": 95,
+        "lost": 0,
+        "net": -545,
+        "plans": {
+          "2a035bdd8339": 38,
+          "4f53cda18c2b": 25,
+          "56a23d2cfdd9": 8,
+          "69b89c18d274": 57
+        },
+        "retained": 0,
+        "served": 42,
+        "tests": 398,
+        "used_two": 0,
+        "won": 42
+      }
+    },
+    "trace": {
+      "adjusted": {
+        "attempt_two": 0,
+        "before": 58,
+        "cases": 512,
+        "decline": 76,
+        "examples": [
+          48,
+          133,
+          223,
+          238,
+          322,
+          359,
+          390
+        ],
+        "fuel": 1771,
+        "interior": 392,
+        "lost": 7,
+        "net": -982,
+        "plans": {
+          "2a035bdd8339": 133,
+          "4f53cda18c2b": 76,
+          "69b89c18d274": 259,
+          "ebdefcae8407": 44
+        },
+        "retained": 44,
+        "served": 227,
+        "tests": 1649,
+        "used_two": 0,
+        "won": 176
+      },
+      "candidates": 26,
+      "changed": {
+        "attempt_two": 0,
+        "before": 0,
+        "cases": 512,
+        "decline": 71,
+        "examples": [],
+        "fuel": 1627,
+        "interior": 397,
+        "lost": 0,
+        "net": -2795,
+        "plans": {
+          "2a035bdd8339": 133,
+          "4f53cda18c2b": 71,
+          "69b89c18d274": 264,
+          "ebdefcae8407": 44
+        },
+        "retained": 44,
+        "served": 149,
+        "tests": 1649,
+        "used_two": 0,
+        "won": 149
+      },
+      "charged": 20247,
+      "compound": {
+        "attempt_two": 0,
+        "before": 33,
+        "cases": 512,
+        "decline": 71,
+        "examples": [
+          1,
+          10,
+          48,
+          322,
+          391
+        ],
+        "fuel": 1026,
+        "interior": 397,
+        "lost": 5,
+        "net": -2313,
+        "plans": {
+          "2a035bdd8339": 133,
+          "4f53cda18c2b": 71,
+          "69b89c18d274": 264,
+          "ebdefcae8407": 44
+        },
+        "retained": 44,
+        "served": 79,
+        "tests": 1649,
+        "used_two": 0,
+        "won": 51
+      },
+      "fit": {
+        "attempt_two": 0,
+        "before": 46,
+        "cases": 256,
+        "decline": 48,
+        "examples": [],
+        "fuel": 509,
+        "interior": 194,
+        "lost": 0,
+        "net": 1843,
+        "plans": {
+          "2a035bdd8339": 86,
+          "4f53cda18c2b": 48,
+          "69b89c18d274": 108,
+          "ebdefcae8407": 14
+        },
+        "retained": 14,
+        "served": 126,
+        "tests": 766,
+        "used_two": 0,
+        "won": 80
+      },
+      "model": {
+        "disk": 114688,
+        "name": "algebra-trace",
+        "nodes": 288,
+        "origin_digest": "be66c2867e103fa00c88539675e5cd95f52ec5e38d9038e6d3710539f6c0aec1",
+        "pin": "89d923c1d246f8dfc84dcc74ebeb61ab2c0a751815194fd4de3e2574d8279ca1",
+        "receipt": "1a3135a6c9bc7aa4ea99b3b1261cf6f18aee73e4a746410ad543c40e640e2832",
+        "scope": "a9adc0feb7a83742350e81ee25bdb53df8797a9cb9df1e7c74139aac76814737",
+        "tree": {
+          "Test": [
+            20,
+            0,
+            {
+              "Test": [
+                11,
+                7,
+                {
+                  "Test": [
+                    10,
+                    0,
+                    {
+                      "Test": [
+                        5,
+                        6,
+                        {
+                          "Plan": []
+                        },
+                        {
+                          "Plan": [
+                            [
+                              "+",
+                              [
+                                "*",
+                                [
+                                  "*",
+                                  "a",
+                                  "b"
+                                ],
+                                "c"
+                              ],
+                              [
+                                "*",
+                                [
+                                  "*",
+                                  "a",
+                                  "b"
+                                ],
+                                "d"
+                              ]
+                            ]
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "Test": [
+                        4,
+                        0,
+                        {
+                          "Plan": []
+                        },
+                        {
+                          "Plan": [
+                            [
+                              "*",
+                              [
+                                "*",
+                                "a",
+                                "b"
+                              ],
+                              [
+                                "+",
+                                "d",
+                                "c"
+                              ]
+                            ]
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "Test": [
+                    8,
+                    5,
+                    {
+                      "Test": [
+                        0,
+                        4,
+                        {
+                          "Plan": [
+                            [
+                              "*",
+                              [
+                                "*",
+                                "a",
+                                "b"
+                              ],
+                              [
+                                "+",
+                                "d",
+                                "c"
+                              ]
+                            ]
+                          ]
+                        },
+                        {
+                          "Plan": []
+                        }
+                      ]
+                    },
+                    {
+                      "Test": [
+                        11,
+                        5,
+                        {
+                          "Plan": []
+                        },
+                        {
+                          "Plan": [
+                            [
+                              "*",
+                              [
+                                "*",
+                                "a",
+                                "b"
+                              ],
+                              [
+                                "+",
+                                "d",
+                                "c"
+                              ]
+                            ]
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "Plan": [
+                [
+                  "*",
+                  "a",
+                  [
+                    "*",
+                    "b",
+                    [
+                      "+",
+                      "d",
+                      "c"
+                    ]
+                  ]
+                ]
+              ]
+            }
+          ]
+        },
+        "work": {
+          "cells": 491764,
+          "leaves": 9,
+          "splits": 528
+        }
+      },
+      "normal": {
+        "attempt_two": 0,
+        "before": 79,
+        "cases": 512,
+        "decline": 71,
+        "examples": [
+          48,
+          133,
+          164,
+          223,
+          238,
+          322,
+          359,
+          390
+        ],
+        "fuel": 1040,
+        "interior": 397,
+        "lost": 8,
+        "net": 2466,
+        "plans": {
+          "2a035bdd8339": 133,
+          "4f53cda18c2b": 71,
+          "69b89c18d274": 264,
+          "ebdefcae8407": 44
+        },
+        "retained": 44,
+        "served": 229,
+        "tests": 1649,
+        "used_two": 0,
+        "won": 158
+      },
+      "screen": {
+        "attempt_two": 0,
+        "before": 0,
+        "cases": 128,
+        "decline": 24,
+        "examples": [],
+        "fuel": 396,
+        "interior": 95,
+        "lost": 0,
+        "net": -599,
+        "plans": {
+          "2a035bdd8339": 38,
+          "4f53cda18c2b": 24,
+          "69b89c18d274": 57,
+          "ebdefcae8407": 9
+        },
+        "retained": 9,
+        "served": 42,
+        "tests": 398,
+        "used_two": 0,
+        "won": 42
+      }
+    },
+    "unpriced": {
+      "adjusted": {
+        "attempt_two": 0,
+        "before": 58,
+        "cases": 512,
+        "decline": 101,
+        "examples": [
+          48,
+          223,
+          238,
+          359,
+          390
+        ],
+        "fuel": 1672,
+        "interior": 384,
+        "lost": 5,
+        "net": -673,
+        "plans": {
+          "2a035bdd8339": 133,
+          "37e74690fdc2": 1,
+          "4f53cda18c2b": 101,
+          "56a23d2cfdd9": 26,
+          "69b89c18d274": 251
+        },
+        "retained": 0,
+        "served": 227,
+        "tests": 1649,
+        "used_two": 0,
+        "won": 174
+      },
+      "candidates": 1601,
+      "changed": {
+        "attempt_two": 0,
+        "before": 0,
+        "cases": 512,
+        "decline": 96,
+        "examples": [],
+        "fuel": 1532,
+        "interior": 390,
+        "lost": 0,
+        "net": -2483,
+        "plans": {
+          "2a035bdd8339": 133,
+          "4f53cda18c2b": 96,
+          "56a23d2cfdd9": 26,
+          "69b89c18d274": 257
+        },
+        "retained": 0,
+        "served": 149,
+        "tests": 1649,
+        "used_two": 0,
+        "won": 149
+      },
+      "charged": 1353272,
+      "compound": {
+        "attempt_two": 0,
+        "before": 33,
+        "cases": 512,
+        "decline": 96,
+        "examples": [
+          1,
+          10,
+          48,
+          391
+        ],
+        "fuel": 1005,
+        "interior": 390,
+        "lost": 4,
+        "net": -2218,
+        "plans": {
+          "2a035bdd8339": 133,
+          "4f53cda18c2b": 96,
+          "56a23d2cfdd9": 26,
+          "69b89c18d274": 257
+        },
+        "retained": 0,
+        "served": 80,
+        "tests": 1649,
+        "used_two": 0,
+        "won": 51
+      },
+      "fit": {
+        "attempt_two": 0,
+        "before": 46,
+        "cases": 256,
+        "decline": 50,
+        "examples": [],
+        "fuel": 503,
+        "interior": 190,
+        "lost": 0,
+        "net": 1831,
+        "plans": {
+          "2a035bdd8339": 86,
+          "37e74690fdc2": 1,
+          "4f53cda18c2b": 50,
+          "56a23d2cfdd9": 15,
+          "69b89c18d274": 104
+        },
+        "retained": 0,
+        "served": 125,
+        "tests": 766,
+        "used_two": 0,
+        "won": 79
+      },
+      "model": {
+        "disk": 114688,
+        "name": "algebra-unpriced",
+        "nodes": 293,
+        "origin_digest": "be66c2867e103fa00c88539675e5cd95f52ec5e38d9038e6d3710539f6c0aec1",
+        "pin": "e5686fd268773a8143c9e09b56c9654cd693a9baa7b23f53c79afb3ef7fc16eb",
+        "receipt": "ff77add08e8ec25908f3a157e7bdd05b6f6f1e09c884f631b9904848e57d4d14",
+        "scope": "a9adc0feb7a83742350e81ee25bdb53df8797a9cb9df1e7c74139aac76814737",
+        "tree": {
+          "Test": [
+            20,
+            0,
+            {
+              "Test": [
+                11,
+                7,
+                {
+                  "Test": [
+                    6,
+                    0,
+                    {
+                      "Test": [
+                        13,
+                        0,
+                        {
+                          "Plan": [
+                            [
+                              "+",
+                              [
+                                "*",
+                                [
+                                  "*",
+                                  "c",
+                                  "a"
+                                ],
+                                "b"
+                              ],
+                              [
+                                "*",
+                                [
+                                  "*",
+                                  "a",
+                                  "b"
+                                ],
+                                "d"
+                              ]
+                            ]
+                          ]
+                        },
+                        {
+                          "Plan": []
+                        }
+                      ]
+                    },
+                    {
+                      "Test": [
+                        0,
+                        8,
+                        {
+                          "Plan": [
+                            [
+                              "*",
+                              "a",
+                              [
+                                "+",
+                                [
+                                  "*",
+                                  "b",
+                                  "d"
+                                ],
+                                [
+                                  "*",
+                                  "b",
+                                  "c"
+                                ]
+                              ]
+                            ]
+                          ]
+                        },
+                        {
+                          "Plan": [
+                            [
+                              "*",
+                              [
+                                "*",
+                                "a",
+                                "b"
+                              ],
+                              [
+                                "+",
+                                "d",
+                                "c"
+                              ]
+                            ]
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "Test": [
+                    8,
+                    5,
+                    {
+                      "Test": [
+                        0,
+                        4,
+                        {
+                          "Plan": [
+                            [
+                              "*",
+                              [
+                                "*",
+                                "a",
+                                "b"
+                              ],
+                              [
+                                "+",
+                                "d",
+                                "c"
+                              ]
+                            ]
+                          ]
+                        },
+                        {
+                          "Plan": []
+                        }
+                      ]
+                    },
+                    {
+                      "Test": [
+                        11,
+                        5,
+                        {
+                          "Plan": []
+                        },
+                        {
+                          "Plan": [
+                            [
+                              "*",
+                              [
+                                "*",
+                                "a",
+                                "b"
+                              ],
+                              [
+                                "+",
+                                "d",
+                                "c"
+                              ]
+                            ]
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "Plan": [
+                [
+                  "*",
+                  "a",
+                  [
+                    "*",
+                    "b",
+                    [
+                      "+",
+                      "d",
+                      "c"
+                    ]
+                  ]
+                ]
+              ]
+            }
+          ]
+        },
+        "work": {
+          "cells": 30281314,
+          "leaves": 9,
+          "splits": 489
+        }
+      },
+      "normal": {
+        "attempt_two": 0,
+        "before": 79,
+        "cases": 512,
+        "decline": 96,
+        "examples": [
+          48,
+          164,
+          223,
+          238,
+          359,
+          390
+        ],
+        "fuel": 987,
+        "interior": 390,
+        "lost": 6,
+        "net": 2638,
+        "plans": {
+          "2a035bdd8339": 133,
+          "4f53cda18c2b": 96,
+          "56a23d2cfdd9": 26,
+          "69b89c18d274": 257
+        },
+        "retained": 0,
+        "served": 229,
+        "tests": 1649,
+        "used_two": 0,
+        "won": 156
+      },
+      "screen": {
+        "attempt_two": 0,
+        "before": 0,
+        "cases": 128,
+        "decline": 25,
+        "examples": [],
+        "fuel": 384,
+        "interior": 95,
+        "lost": 0,
+        "net": -545,
+        "plans": {
+          "2a035bdd8339": 38,
+          "4f53cda18c2b": 25,
+          "56a23d2cfdd9": 8,
+          "69b89c18d274": 57
+        },
+        "retained": 0,
+        "served": 42,
+        "tests": 398,
+        "used_two": 0,
+        "won": 42
+      }
+    }
+  },
+  "controls": {
+    "adjusted": {
+      "baseline": {
+        "attempt_two": 0,
+        "before": 58,
+        "cases": 512,
+        "decline": 0,
+        "examples": [],
+        "fuel": 2241,
+        "interior": 0,
+        "lost": 0,
+        "net": -8225,
+        "plans": {
+          "ebdefcae8407": 512
+        },
+        "retained": 512,
+        "served": 58,
+        "tests": 0,
+        "used_two": 0,
+        "won": 0
+      },
+      "minimum_size": {
+        "attempt_two": 512,
+        "before": 58,
+        "cases": 512,
+        "decline": 0,
+        "examples": [],
+        "fuel": 2648,
+        "interior": 0,
+        "lost": 0,
+        "net": -5563,
+        "plans": {
+          "3365dd5c1e1f": 512
+        },
+        "retained": 512,
+        "served": 204,
+        "tests": 0,
+        "used_two": 308,
+        "won": 146
+      },
+      "oracle": {
+        "attempt_two": 0,
+        "before": 58,
+        "cases": 512,
+        "decline": 361,
+        "examples": [],
+        "fuel": 755,
+        "interior": 151,
+        "lost": 0,
+        "net": 3167,
+        "plans": {
+          "2a035bdd8339": 21,
+          "4f53cda18c2b": 361,
+          "69b89c18d274": 130
+        },
+        "retained": 0,
+        "served": 151,
+        "tests": 0,
+        "used_two": 0,
+        "won": 93
+      },
+      "remembered": {
+        "attempt_two": 512,
+        "before": 58,
+        "cases": 512,
+        "decline": 0,
+        "examples": [
+          21,
+          223,
+          238,
+          370,
+          377,
+          390,
+          399
+        ],
+        "fuel": 2955,
+        "interior": 512,
+        "lost": 7,
+        "net": -5757,
+        "plans": {
+          "8292a9c15219": 512
+        },
+        "retained": 512,
+        "served": 241,
+        "tests": 0,
+        "used_two": 271,
+        "won": 190
+      }
+    },
+    "changed": {
+      "baseline": {
+        "attempt_two": 0,
+        "before": 0,
+        "cases": 512,
+        "decline": 0,
+        "examples": [],
+        "fuel": 1828,
+        "interior": 0,
+        "lost": 0,
+        "net": -8254,
+        "plans": {
+          "ebdefcae8407": 512
+        },
+        "retained": 512,
+        "served": 0,
+        "tests": 0,
+        "used_two": 0,
+        "won": 0
+      },
+      "minimum_size": {
+        "attempt_two": 512,
+        "before": 0,
+        "cases": 512,
+        "decline": 0,
+        "examples": [],
+        "fuel": 2265,
+        "interior": 0,
+        "lost": 0,
+        "net": -6108,
+        "plans": {
+          "3365dd5c1e1f": 512
+        },
+        "retained": 512,
+        "served": 133,
+        "tests": 0,
+        "used_two": 257,
+        "won": 133
+      },
+      "oracle": {
+        "attempt_two": 0,
+        "before": 0,
+        "cases": 512,
+        "decline": 426,
+        "examples": [],
+        "fuel": 430,
+        "interior": 86,
+        "lost": 0,
+        "net": 2322,
+        "plans": {
+          "2a035bdd8339": 13,
+          "4f53cda18c2b": 426,
+          "69b89c18d274": 73
+        },
+        "retained": 0,
+        "served": 86,
+        "tests": 0,
+        "used_two": 0,
+        "won": 86
+      },
+      "remembered": {
+        "attempt_two": 512,
+        "before": 0,
+        "cases": 512,
+        "decline": 0,
+        "examples": [],
+        "fuel": 2454,
+        "interior": 512,
+        "lost": 0,
+        "net": -6193,
+        "plans": {
+          "8292a9c15219": 512
+        },
+        "retained": 512,
+        "served": 159,
+        "tests": 0,
+        "used_two": 191,
+        "won": 159
+      }
+    },
+    "compound": {
+      "baseline": {
+        "attempt_two": 0,
+        "before": 33,
+        "cases": 512,
+        "decline": 0,
+        "examples": [],
+        "fuel": 1242,
+        "interior": 0,
+        "lost": 0,
+        "net": -4603,
+        "plans": {
+          "ebdefcae8407": 512
+        },
+        "retained": 512,
+        "served": 33,
+        "tests": 0,
+        "used_two": 0,
+        "won": 0
+      },
+      "minimum_size": {
+        "attempt_two": 512,
+        "before": 33,
+        "cases": 512,
+        "decline": 0,
+        "examples": [
+          10
+        ],
+        "fuel": 1662,
+        "interior": 0,
+        "lost": 1,
+        "net": -4872,
+        "plans": {
+          "3365dd5c1e1f": 512
+        },
+        "retained": 512,
+        "served": 90,
+        "tests": 0,
+        "used_two": 382,
+        "won": 58
+      },
+      "oracle": {
+        "attempt_two": 0,
+        "before": 33,
+        "cases": 512,
+        "decline": 415,
+        "examples": [],
+        "fuel": 391,
+        "interior": 96,
+        "lost": 0,
+        "net": 1509,
+        "plans": {
+          "2a035bdd8339": 6,
+          "4f53cda18c2b": 415,
+          "69b89c18d274": 90,
+          "ebdefcae8407": 1
+        },
+        "retained": 1,
+        "served": 97,
+        "tests": 0,
+        "used_two": 0,
+        "won": 64
+      },
+      "remembered": {
+        "attempt_two": 512,
+        "before": 33,
+        "cases": 512,
+        "decline": 0,
+        "examples": [
+          1,
+          10,
+          274,
+          283
+        ],
+        "fuel": 1769,
+        "interior": 512,
+        "lost": 4,
+        "net": -5531,
+        "plans": {
+          "8292a9c15219": 512
+        },
+        "retained": 512,
+        "served": 85,
+        "tests": 0,
+        "used_two": 361,
+        "won": 56
+      }
+    },
+    "normal": {
+      "baseline": {
+        "attempt_two": 0,
+        "before": 79,
+        "cases": 512,
+        "decline": 0,
+        "examples": [],
+        "fuel": 1185,
+        "interior": 0,
+        "lost": 0,
+        "net": -2780,
+        "plans": {
+          "ebdefcae8407": 512
+        },
+        "retained": 512,
+        "served": 79,
+        "tests": 0,
+        "used_two": 0,
+        "won": 0
+      },
+      "minimum_size": {
+        "attempt_two": 512,
+        "before": 79,
+        "cases": 512,
+        "decline": 0,
+        "examples": [],
+        "fuel": 1489,
+        "interior": 0,
+        "lost": 0,
+        "net": -281,
+        "plans": {
+          "3365dd5c1e1f": 512
+        },
+        "retained": 512,
+        "served": 204,
+        "tests": 0,
+        "used_two": 290,
+        "won": 125
+      },
+      "oracle": {
+        "attempt_two": 0,
+        "before": 79,
+        "cases": 512,
+        "decline": 258,
+        "examples": [],
+        "fuel": 762,
+        "interior": 254,
+        "lost": 0,
+        "net": 4657,
+        "plans": {
+          "2a035bdd8339": 50,
+          "4f53cda18c2b": 258,
+          "69b89c18d274": 204
+        },
+        "retained": 0,
+        "served": 254,
+        "tests": 0,
+        "used_two": 0,
+        "won": 175
+      },
+      "remembered": {
+        "attempt_two": 512,
+        "before": 79,
+        "cases": 512,
+        "decline": 0,
+        "examples": [],
+        "fuel": 1745,
+        "interior": 512,
+        "lost": 0,
+        "net": -39,
+        "plans": {
+          "8292a9c15219": 512
+        },
+        "retained": 512,
+        "served": 248,
+        "tests": 0,
+        "used_two": 256,
+        "won": 169
+      }
+    }
+  },
+  "expanded_errors": [
+    112
+  ],
+  "expanded_source": {
+    "disk": 114688,
+    "name": "algebra-expanded",
+    "nodes": 293,
+    "origin_digest": "be66c2867e103fa00c88539675e5cd95f52ec5e38d9038e6d3710539f6c0aec1",
+    "pin": "f656bfd7ad972b8d23fb54122e758b3f6c3db8fbdd412a520fc539250b8b1cf0",
+    "receipt": "479e11fffc985ef7614a5fc64c960a70d5928c8703677f1e46fb660e071ec1ae",
+    "scope": "a9adc0feb7a83742350e81ee25bdb53df8797a9cb9df1e7c74139aac76814737",
+    "tree": {
+      "Test": [
+        20,
+        0,
+        {
+          "Test": [
+            11,
+            7,
+            {
+              "Test": [
+                6,
+                0,
+                {
+                  "Test": [
+                    13,
+                    0,
+                    {
+                      "Plan": [
+                        [
+                          "+",
+                          [
+                            "*",
+                            [
+                              "*",
+                              "c",
+                              "a"
+                            ],
+                            "b"
+                          ],
+                          [
+                            "*",
+                            [
+                              "*",
+                              "a",
+                              "b"
+                            ],
+                            "d"
+                          ]
+                        ]
+                      ]
+                    },
+                    {
+                      "Plan": []
+                    }
+                  ]
+                },
+                {
+                  "Test": [
+                    0,
+                    8,
+                    {
+                      "Plan": [
+                        [
+                          "*",
+                          "a",
+                          [
+                            "+",
+                            [
+                              "*",
+                              "b",
+                              "d"
+                            ],
+                            [
+                              "*",
+                              "b",
+                              "c"
+                            ]
+                          ]
+                        ]
+                      ]
+                    },
+                    {
+                      "Plan": [
+                        [
+                          "*",
+                          [
+                            "*",
+                            "a",
+                            "b"
+                          ],
+                          [
+                            "+",
+                            "d",
+                            "c"
+                          ]
+                        ]
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "Test": [
+                8,
+                5,
+                {
+                  "Test": [
+                    0,
+                    4,
+                    {
+                      "Plan": [
+                        [
+                          "*",
+                          [
+                            "*",
+                            "a",
+                            "b"
+                          ],
+                          [
+                            "+",
+                            "d",
+                            "c"
+                          ]
+                        ]
+                      ]
+                    },
+                    {
+                      "Plan": []
+                    }
+                  ]
+                },
+                {
+                  "Test": [
+                    11,
+                    5,
+                    {
+                      "Plan": []
+                    },
+                    {
+                      "Plan": [
+                        [
+                          "*",
+                          [
+                            "*",
+                            "a",
+                            "b"
+                          ],
+                          [
+                            "+",
+                            "d",
+                            "c"
+                          ]
+                        ]
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "Plan": [
+            [
+              "*",
+              "a",
+              [
+                "*",
+                "b",
+                [
+                  "+",
+                  "d",
+                  "c"
+                ]
+              ]
+            ]
+          ]
+        }
+      ]
+    },
+    "work": {
+      "cells": 30281314,
+      "leaves": 9,
+      "splits": 507
+    }
+  },
+  "fresh": 38,
+  "matched": {
+    "adjusted": {
+      "flip_price": {
+        "distinct": 0,
+        "learn_only": 0,
+        "net": 0,
+        "op_change": 0,
+        "other_only": 0
+      },
+      "fresh": {
+        "distinct": 385,
+        "learn_only": 1,
+        "net": 40,
+        "op_change": 1,
+        "other_only": 0
+      },
+      "no_interior": {
+        "distinct": 384,
+        "learn_only": 0,
+        "net": 0,
+        "op_change": 0,
+        "other_only": 0
+      },
+      "one": {
+        "distinct": 62,
+        "learn_only": 2,
+        "net": 309,
+        "op_change": 52,
+        "other_only": 2
+      },
+      "trace": {
+        "distinct": 62,
+        "learn_only": 2,
+        "net": 309,
+        "op_change": 52,
+        "other_only": 2
+      },
+      "unpriced": {
+        "distinct": 0,
+        "learn_only": 0,
+        "net": 0,
+        "op_change": 0,
+        "other_only": 0
+      }
+    },
+    "changed": {
+      "flip_price": {
+        "distinct": 0,
+        "learn_only": 0,
+        "net": 0,
+        "op_change": 0,
+        "other_only": 0
+      },
+      "fresh": {
+        "distinct": 390,
+        "learn_only": 0,
+        "net": 0,
+        "op_change": 0,
+        "other_only": 0
+      },
+      "no_interior": {
+        "distinct": 390,
+        "learn_only": 0,
+        "net": 0,
+        "op_change": 0,
+        "other_only": 0
+      },
+      "one": {
+        "distinct": 61,
+        "learn_only": 1,
+        "net": 312,
+        "op_change": 51,
+        "other_only": 1
+      },
+      "trace": {
+        "distinct": 61,
+        "learn_only": 1,
+        "net": 312,
+        "op_change": 51,
+        "other_only": 1
+      },
+      "unpriced": {
+        "distinct": 0,
+        "learn_only": 0,
+        "net": 0,
+        "op_change": 0,
+        "other_only": 0
+      }
+    },
+    "compound": {
+      "flip_price": {
+        "distinct": 0,
+        "learn_only": 0,
+        "net": 0,
+        "op_change": 0,
+        "other_only": 0
+      },
+      "fresh": {
+        "distinct": 390,
+        "learn_only": 0,
+        "net": 0,
+        "op_change": 0,
+        "other_only": 0
+      },
+      "no_interior": {
+        "distinct": 390,
+        "learn_only": 0,
+        "net": 0,
+        "op_change": 0,
+        "other_only": 0
+      },
+      "one": {
+        "distinct": 61,
+        "learn_only": 1,
+        "net": 95,
+        "op_change": 43,
+        "other_only": 0
+      },
+      "trace": {
+        "distinct": 61,
+        "learn_only": 1,
+        "net": 95,
+        "op_change": 43,
+        "other_only": 0
+      },
+      "unpriced": {
+        "distinct": 0,
+        "learn_only": 0,
+        "net": 0,
+        "op_change": 0,
+        "other_only": 0
+      }
+    },
+    "normal": {
+      "flip_price": {
+        "distinct": 0,
+        "learn_only": 0,
+        "net": 0,
+        "op_change": 0,
+        "other_only": 0
+      },
+      "fresh": {
+        "distinct": 390,
+        "learn_only": 0,
+        "net": 0,
+        "op_change": 0,
+        "other_only": 0
+      },
+      "no_interior": {
+        "distinct": 390,
+        "learn_only": 0,
+        "net": 0,
+        "op_change": 0,
+        "other_only": 0
+      },
+      "one": {
+        "distinct": 61,
+        "learn_only": 2,
+        "net": 172,
+        "op_change": 51,
+        "other_only": 2
+      },
+      "trace": {
+        "distinct": 61,
+        "learn_only": 2,
+        "net": 172,
+        "op_change": 51,
+        "other_only": 2
+      },
+      "unpriced": {
+        "distinct": 0,
+        "learn_only": 0,
+        "net": 0,
+        "op_change": 0,
+        "other_only": 0
+      }
+    }
+  },
+  "moves": 63,
+  "pin": "a9adc0feb7a83742350e81ee25bdb53df8797a9cb9df1e7c74139aac76814737",
+  "proof": [
+    [
+      "+",
+      [
+        "*",
+        [
+          "*",
+          "a",
+          "b"
+        ],
+        "c"
+      ],
+      [
+        "*",
+        [
+          "*",
+          "a",
+          "b"
+        ],
+        "d"
+      ]
+    ],
+    [
+      "+",
+      [
+        "*",
+        [
+          "*",
+          "a",
+          "b"
+        ],
+        "d"
+      ],
+      [
+        "*",
+        [
+          "*",
+          "a",
+          "b"
+        ],
+        "c"
+      ]
+    ],
+    [
+      "*",
+      [
+        "*",
+        "a",
+        "b"
+      ],
+      [
+        "+",
+        "d",
+        "c"
+      ]
+    ],
+    [
+      "*",
+      "a",
+      [
+        "*",
+        "b",
+        [
+          "+",
+          "d",
+          "c"
+        ]
+      ]
+    ],
+    [
+      "*",
+      "a",
+      [
+        "+",
+        [
+          "*",
+          "b",
+          "d"
+        ],
+        [
+          "*",
+          "b",
+          "c"
+        ]
+      ]
+    ]
+  ],
+  "review_rows": [],
+  "revision_effects": {
+    "adjusted": {
+      "gained": 11,
+      "lost": 0,
+      "switched": 66
+    },
+    "changed": {
+      "gained": 7,
+      "lost": 0,
+      "switched": 65
+    },
+    "compound": {
+      "gained": 0,
+      "lost": 0,
+      "switched": 65
+    },
+    "normal": {
+      "gained": 12,
+      "lost": 0,
+      "switched": 65
+    }
+  },
+  "terms": [
+    {
+      "path": [],
+      "term": [
+        "+",
+        [
+          "*",
+          [
+            "*",
+            "a",
+            "b"
+          ],
+          "c"
+        ],
+        [
+          "*",
+          [
+            "*",
+            "a",
+            "b"
+          ],
+          "d"
+        ]
+      ]
+    },
+    {
+      "path": [
+        {
+          "path": [],
+          "rule": 0
+        }
+      ],
+      "term": [
+        "+",
+        [
+          "*",
+          [
+            "*",
+            "a",
+            "b"
+          ],
+          "d"
+        ],
+        [
+          "*",
+          [
+            "*",
+            "a",
+            "b"
+          ],
+          "c"
+        ]
+      ]
+    },
+    {
+      "path": [
+        {
+          "path": [],
+          "rule": 0
+        },
+        {
+          "path": [],
+          "rule": 4
+        }
+      ],
+      "term": [
+        "*",
+        [
+          "*",
+          "a",
+          "b"
+        ],
+        [
+          "+",
+          "d",
+          "c"
+        ]
+      ]
+    },
+    {
+      "path": [
+        {
+          "path": [],
+          "rule": 0
+        },
+        {
+          "path": [],
+          "rule": 4
+        },
+        {
+          "path": [],
+          "rule": 1
+        }
+      ],
+      "term": [
+        "*",
+        "a",
+        [
+          "*",
+          "b",
+          [
+            "+",
+            "d",
+            "c"
+          ]
+        ]
+      ]
+    },
+    {
+      "path": [
+        {
+          "path": [],
+          "rule": 0
+        },
+        {
+          "path": [],
+          "rule": 4
+        },
+        {
+          "path": [],
+          "rule": 1
+        },
+        {
+          "path": [
+            1
+          ],
+          "rule": 3
+        }
+      ],
+      "term": [
+        "*",
+        "a",
+        [
+          "+",
+          [
+            "*",
+            "b",
+            "d"
+          ],
+          [
+            "*",
+            "b",
+            "c"
+          ]
+        ]
+      ]
+    },
+    {
+      "path": [
+        {
+          "path": [],
+          "rule": 4
+        }
+      ],
+      "term": [
+        "*",
+        [
+          "*",
+          "a",
+          "b"
+        ],
+        [
+          "+",
+          "c",
+          "d"
+        ]
+      ]
+    },
+    {
+      "path": [
+        {
+          "path": [
+            0
+          ],
+          "rule": 0
+        }
+      ],
+      "term": [
+        "+",
+        [
+          "*",
+          "c",
+          [
+            "*",
+            "a",
+            "b"
+          ]
+        ],
+        [
+          "*",
+          [
+            "*",
+            "a",
+            "b"
+          ],
+          "d"
+        ]
+      ]
+    },
+    {
+      "path": [
+        {
+          "path": [
+            0
+          ],
+          "rule": 1
+        }
+      ],
+      "term": [
+        "+",
+        [
+          "*",
+          "a",
+          [
+            "*",
+            "b",
+            "c"
+          ]
+        ],
+        [
+          "*",
+          [
+            "*",
+            "a",
+            "b"
+          ],
+          "d"
+        ]
+      ]
+    },
+    {
+      "path": [
+        {
+          "path": [
+            0,
+            0
+          ],
+          "rule": 0
+        }
+      ],
+      "term": [
+        "+",
+        [
+          "*",
+          [
+            "*",
+            "b",
+            "a"
+          ],
+          "c"
+        ],
+        [
+          "*",
+          [
+            "*",
+            "a",
+            "b"
+          ],
+          "d"
+        ]
+      ]
+    },
+    {
+      "path": [
+        {
+          "path": [
+            1
+          ],
+          "rule": 0
+        }
+      ],
+      "term": [
+        "+",
+        [
+          "*",
+          [
+            "*",
+            "a",
+            "b"
+          ],
+          "c"
+        ],
+        [
+          "*",
+          "d",
+          [
+            "*",
+            "a",
+            "b"
+          ]
+        ]
+      ]
+    },
+    {
+      "path": [
+        {
+          "path": [
+            1
+          ],
+          "rule": 1
+        }
+      ],
+      "term": [
+        "+",
+        [
+          "*",
+          [
+            "*",
+            "a",
+            "b"
+          ],
+          "c"
+        ],
+        [
+          "*",
+          "a",
+          [
+            "*",
+            "b",
+            "d"
+          ]
+        ]
+      ]
+    },
+    {
+      "path": [
+        {
+          "path": [
+            1,
+            0
+          ],
+          "rule": 0
+        }
+      ],
+      "term": [
+        "+",
+        [
+          "*",
+          [
+            "*",
+            "a",
+            "b"
+          ],
+          "c"
+        ],
+        [
+          "*",
+          [
+            "*",
+            "b",
+            "a"
+          ],
+          "d"
+        ]
+      ]
+    },
+    {
+      "path": [
+        {
+          "path": [],
+          "rule": 0
+        },
+        {
+          "path": [
+            0
+          ],
+          "rule": 0
+        }
+      ],
+      "term": [
+        "+",
+        [
+          "*",
+          "d",
+          [
+            "*",
+            "a",
+            "b"
+          ]
+        ],
+        [
+          "*",
+          [
+            "*",
+            "a",
+            "b"
+          ],
+          "c"
+        ]
+      ]
+    },
+    {
+      "path": [
+        {
+          "path": [],
+          "rule": 0
+        },
+        {
+          "path": [
+            0
+          ],
+          "rule": 1
+        }
+      ],
+      "term": [
+        "+",
+        [
+          "*",
+          "a",
+          [
+            "*",
+            "b",
+            "d"
+          ]
+        ],
+        [
+          "*",
+          [
+            "*",
+            "a",
+            "b"
+          ],
+          "c"
+        ]
+      ]
+    },
+    {
+      "path": [
+        {
+          "path": [],
+          "rule": 0
+        },
+        {
+          "path": [
+            0,
+            0
+          ],
+          "rule": 0
+        }
+      ],
+      "term": [
+        "+",
+        [
+          "*",
+          [
+            "*",
+            "b",
+            "a"
+          ],
+          "d"
+        ],
+        [
+          "*",
+          [
+            "*",
+            "a",
+            "b"
+          ],
+          "c"
+        ]
+      ]
+    },
+    {
+      "path": [
+        {
+          "path": [],
+          "rule": 0
+        },
+        {
+          "path": [
+            1
+          ],
+          "rule": 0
+        }
+      ],
+      "term": [
+        "+",
+        [
+          "*",
+          [
+            "*",
+            "a",
+            "b"
+          ],
+          "d"
+        ],
+        [
+          "*",
+          "c",
+          [
+            "*",
+            "a",
+            "b"
+          ]
+        ]
+      ]
+    },
+    {
+      "path": [
+        {
+          "path": [],
+          "rule": 0
+        },
+        {
+          "path": [
+            1
+          ],
+          "rule": 1
+        }
+      ],
+      "term": [
+        "+",
+        [
+          "*",
+          [
+            "*",
+            "a",
+            "b"
+          ],
+          "d"
+        ],
+        [
+          "*",
+          "a",
+          [
+            "*",
+            "b",
+            "c"
+          ]
+        ]
+      ]
+    },
+    {
+      "path": [
+        {
+          "path": [],
+          "rule": 0
+        },
+        {
+          "path": [
+            1,
+            0
+          ],
+          "rule": 0
+        }
+      ],
+      "term": [
+        "+",
+        [
+          "*",
+          [
+            "*",
+            "a",
+            "b"
+          ],
+          "d"
+        ],
+        [
+          "*",
+          [
+            "*",
+            "b",
+            "a"
+          ],
+          "c"
+        ]
+      ]
+    },
+    {
+      "path": [
+        {
+          "path": [],
+          "rule": 4
+        },
+        {
+          "path": [],
+          "rule": 0
+        }
+      ],
+      "term": [
+        "*",
+        [
+          "+",
+          "c",
+          "d"
+        ],
+        [
+          "*",
+          "a",
+          "b"
+        ]
+      ]
+    },
+    {
+      "path": [
+        {
+          "path": [],
+          "rule": 4
+        },
+        {
+          "path": [],
+          "rule": 1
+        }
+      ],
+      "term": [
+        "*",
+        "a",
+        [
+          "*",
+          "b",
+          [
+            "+",
+            "c",
+            "d"
+          ]
+        ]
+      ]
+    },
+    {
+      "path": [
+        {
+          "path": [],
+          "rule": 4
+        },
+        {
+          "path": [
+            0
+          ],
+          "rule": 0
+        }
+      ],
+      "term": [
+        "*",
+        [
+          "*",
+          "b",
+          "a"
+        ],
+        [
+          "+",
+          "c",
+          "d"
+        ]
+      ]
+    },
+    {
+      "path": [
+        {
+          "path": [
+            0
+          ],
+          "rule": 0
+        },
+        {
+          "path": [
+            0
+          ],
+          "rule": 2
+        }
+      ],
+      "term": [
+        "+",
+        [
+          "*",
+          [
+            "*",
+            "c",
+            "a"
+          ],
+          "b"
+        ],
+        [
+          "*",
+          [
+            "*",
+            "a",
+            "b"
+          ],
+          "d"
+        ]
+      ]
+    },
+    {
+      "path": [
+        {
+          "path": [
+            0
+          ],
+          "rule": 0
+        },
+        {
+          "path": [
+            0,
+            1
+          ],
+          "rule": 0
+        }
+      ],
+      "term": [
+        "+",
+        [
+          "*",
+          "c",
+          [
+            "*",
+            "b",
+            "a"
+          ]
+        ],
+        [
+          "*",
+          [
+            "*",
+            "a",
+            "b"
+          ],
+          "d"
+        ]
+      ]
+    },
+    {
+      "path": [
+        {
+          "path": [
+            0
+          ],
+          "rule": 0
+        },
+        {
+          "path": [
+            1
+          ],
+          "rule": 0
+        }
+      ],
+      "term": [
+        "+",
+        [
+          "*",
+          "c",
+          [
+            "*",
+            "a",
+            "b"
+          ]
+        ],
+        [
+          "*",
+          "d",
+          [
+            "*",
+            "a",
+            "b"
+          ]
+        ]
+      ]
+    },
+    {
+      "path": [
+        {
+          "path": [
+            0
+          ],
+          "rule": 0
+        },
+        {
+          "path": [
+            1
+          ],
+          "rule": 1
+        }
+      ],
+      "term": [
+        "+",
+        [
+          "*",
+          "c",
+          [
+            "*",
+            "a",
+            "b"
+          ]
+        ],
+        [
+          "*",
+          "a",
+          [
+            "*",
+            "b",
+            "d"
+          ]
+        ]
+      ]
+    },
+    {
+      "path": [
+        {
+          "path": [
+            0
+          ],
+          "rule": 0
+        },
+        {
+          "path": [
+            1,
+            0
+          ],
+          "rule": 0
+        }
+      ],
+      "term": [
+        "+",
+        [
+          "*",
+          "c",
+          [
+            "*",
+            "a",
+            "b"
+          ]
+        ],
+        [
+          "*",
+          [
+            "*",
+            "b",
+            "a"
+          ],
+          "d"
+        ]
+      ]
+    },
+    {
+      "path": [
+        {
+          "path": [
+            0
+          ],
+          "rule": 1
+        },
+        {
+          "path": [
+            0
+          ],
+          "rule": 0
+        }
+      ],
+      "term": [
+        "+",
+        [
+          "*",
+          [
+            "*",
+            "b",
+            "c"
+          ],
+          "a"
+        ],
+        [
+          "*",
+          [
+            "*",
+            "a",
+            "b"
+          ],
+          "d"
+        ]
+      ]
+    },
+    {
+      "path": [
+        {
+          "path": [
+            0
+          ],
+          "rule": 1
+        },
+        {
+          "path": [
+            0,
+            1
+          ],
+          "rule": 0
+        }
+      ],
+      "term": [
+        "+",
+        [
+          "*",
+          "a",
+          [
+            "*",
+            "c",
+            "b"
+          ]
+        ],
+        [
+          "*",
+          [
+            "*",
+            "a",
+            "b"
+          ],
+          "d"
+        ]
+      ]
+    },
+    {
+      "path": [
+        {
+          "path": [
+            0
+          ],
+          "rule": 1
+        },
+        {
+          "path": [
+            1
+          ],
+          "rule": 0
+        }
+      ],
+      "term": [
+        "+",
+        [
+          "*",
+          "a",
+          [
+            "*",
+            "b",
+            "c"
+          ]
+        ],
+        [
+          "*",
+          "d",
+          [
+            "*",
+            "a",
+            "b"
+          ]
+        ]
+      ]
+    },
+    {
+      "path": [
+        {
+          "path": [
+            0
+          ],
+          "rule": 1
+        },
+        {
+          "path": [
+            1
+          ],
+          "rule": 1
+        }
+      ],
+      "term": [
+        "+",
+        [
+          "*",
+          "a",
+          [
+            "*",
+            "b",
+            "c"
+          ]
+        ],
+        [
+          "*",
+          "a",
+          [
+            "*",
+            "b",
+            "d"
+          ]
+        ]
+      ]
+    },
+    {
+      "path": [
+        {
+          "path": [
+            0
+          ],
+          "rule": 1
+        },
+        {
+          "path": [
+            1,
+            0
+          ],
+          "rule": 0
+        }
+      ],
+      "term": [
+        "+",
+        [
+          "*",
+          "a",
+          [
+            "*",
+            "b",
+            "c"
+          ]
+        ],
+        [
+          "*",
+          [
+            "*",
+            "b",
+            "a"
+          ],
+          "d"
+        ]
+      ]
+    },
+    {
+      "path": [
+        {
+          "path": [
+            0,
+            0
+          ],
+          "rule": 0
+        },
+        {
+          "path": [
+            0
+          ],
+          "rule": 1
+        }
+      ],
+      "term": [
+        "+",
+        [
+          "*",
+          "b",
+          [
+            "*",
+            "a",
+            "c"
+          ]
+        ],
+        [
+          "*",
+          [
+            "*",
+            "a",
+            "b"
+          ],
+          "d"
+        ]
+      ]
+    },
+    {
+      "path": [
+        {
+          "path": [
+            0,
+            0
+          ],
+          "rule": 0
+        },
+        {
+          "path": [
+            1
+          ],
+          "rule": 0
+        }
+      ],
+      "term": [
+        "+",
+        [
+          "*",
+          [
+            "*",
+            "b",
+            "a"
+          ],
+          "c"
+        ],
+        [
+          "*",
+          "d",
+          [
+            "*",
+            "a",
+            "b"
+          ]
+        ]
+      ]
+    },
+    {
+      "path": [
+        {
+          "path": [
+            0,
+            0
+          ],
+          "rule": 0
+        },
+        {
+          "path": [
+            1
+          ],
+          "rule": 1
+        }
+      ],
+      "term": [
+        "+",
+        [
+          "*",
+          [
+            "*",
+            "b",
+            "a"
+          ],
+          "c"
+        ],
+        [
+          "*",
+          "a",
+          [
+            "*",
+            "b",
+            "d"
+          ]
+        ]
+      ]
+    },
+    {
+      "path": [
+        {
+          "path": [
+            0,
+            0
+          ],
+          "rule": 0
+        },
+        {
+          "path": [
+            1,
+            0
+          ],
+          "rule": 0
+        }
+      ],
+      "term": [
+        "+",
+        [
+          "*",
+          [
+            "*",
+            "b",
+            "a"
+          ],
+          "c"
+        ],
+        [
+          "*",
+          [
+            "*",
+            "b",
+            "a"
+          ],
+          "d"
+        ]
+      ]
+    },
+    {
+      "path": [
+        {
+          "path": [
+            1
+          ],
+          "rule": 0
+        },
+        {
+          "path": [
+            1
+          ],
+          "rule": 2
+        }
+      ],
+      "term": [
+        "+",
+        [
+          "*",
+          [
+            "*",
+            "a",
+            "b"
+          ],
+          "c"
+        ],
+        [
+          "*",
+          [
+            "*",
+            "d",
+            "a"
+          ],
+          "b"
+        ]
+      ]
+    },
+    {
+      "path": [
+        {
+          "path": [
+            1
+          ],
+          "rule": 0
+        },
+        {
+          "path": [
+            1,
+            1
+          ],
+          "rule": 0
+        }
+      ],
+      "term": [
+        "+",
+        [
+          "*",
+          [
+            "*",
+            "a",
+            "b"
+          ],
+          "c"
+        ],
+        [
+          "*",
+          "d",
+          [
+            "*",
+            "b",
+            "a"
+          ]
+        ]
+      ]
+    },
+    {
+      "path": [
+        {
+          "path": [
+            1
+          ],
+          "rule": 1
+        },
+        {
+          "path": [
+            1
+          ],
+          "rule": 0
+        }
+      ],
+      "term": [
+        "+",
+        [
+          "*",
+          [
+            "*",
+            "a",
+            "b"
+          ],
+          "c"
+        ],
+        [
+          "*",
+          [
+            "*",
+            "b",
+            "d"
+          ],
+          "a"
+        ]
+      ]
+    },
+    {
+      "path": [
+        {
+          "path": [
+            1
+          ],
+          "rule": 1
+        },
+        {
+          "path": [
+            1,
+            1
+          ],
+          "rule": 0
+        }
+      ],
+      "term": [
+        "+",
+        [
+          "*",
+          [
+            "*",
+            "a",
+            "b"
+          ],
+          "c"
+        ],
+        [
+          "*",
+          "a",
+          [
+            "*",
+            "d",
+            "b"
+          ]
+        ]
+      ]
+    },
+    {
+      "path": [
+        {
+          "path": [
+            1,
+            0
+          ],
+          "rule": 0
+        },
+        {
+          "path": [
+            1
+          ],
+          "rule": 1
+        }
+      ],
+      "term": [
+        "+",
+        [
+          "*",
+          [
+            "*",
+            "a",
+            "b"
+          ],
+          "c"
+        ],
+        [
+          "*",
+          "b",
+          [
+            "*",
+            "a",
+            "d"
+          ]
+        ]
+      ]
+    }
+  ]
+}

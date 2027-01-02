@@ -1,0 +1,126 @@
+{
+  "delayed": {
+    "better": 145,
+    "fees": 166,
+    "free_abstain": 157,
+    "gross": 468,
+    "net": 302,
+    "same": 5,
+    "unchanged": 5,
+    "worse": 16
+  },
+  "drift": {
+    "better": 134,
+    "fees": 156,
+    "free_abstain": 148,
+    "gross": 416,
+    "net": 260,
+    "same": 6,
+    "unchanged": 6,
+    "worse": 16
+  },
+  "noise": {
+    "better": 77,
+    "fees": 171,
+    "free_abstain": 159,
+    "gross": -372,
+    "net": -543,
+    "same": 6,
+    "unchanged": 6,
+    "worse": 88
+  },
+  "novel_sensor": {
+    "better": 8,
+    "fees": 60,
+    "free_abstain": 53,
+    "gross": -356,
+    "net": -416,
+    "same": 0,
+    "unchanged": 0,
+    "worse": 52
+  },
+  "ordinary": {
+    "better": 676,
+    "fees": 888,
+    "free_abstain": 832,
+    "gross": 1384,
+    "net": 496,
+    "same": 38,
+    "unchanged": 38,
+    "worse": 174
+  },
+  "persistent": {
+    "better": 96,
+    "fees": 99,
+    "free_abstain": 99,
+    "gross": 360,
+    "net": 261,
+    "same": 0,
+    "unchanged": 0,
+    "worse": 3
+  },
+  "return": {
+    "better": 119,
+    "fees": 141,
+    "free_abstain": 131,
+    "gross": 364,
+    "net": 223,
+    "same": 6,
+    "unchanged": 6,
+    "worse": 16
+  },
+  "return_adaptive": {
+    "all_three_phases": 48,
+    "all_three_without_delay": 15,
+    "correct_at_return": 15,
+    "final_six_correct": 173,
+    "initial": 48,
+    "intervening": 48
+  },
+  "return_immediate": {
+    "all_three_phases": 48,
+    "all_three_without_delay": 44,
+    "correct_at_return": 44,
+    "final_six_correct": 251,
+    "initial": 48,
+    "intervening": 48
+  },
+  "return_never": {
+    "all_three_phases": 47,
+    "all_three_without_delay": 4,
+    "correct_at_return": 4,
+    "final_six_correct": 123,
+    "initial": 48,
+    "intervening": 48
+  },
+  "reversed_sensor": {
+    "better": 8,
+    "fees": 60,
+    "free_abstain": 53,
+    "gross": -356,
+    "net": -416,
+    "same": 0,
+    "unchanged": 0,
+    "worse": 52
+  },
+  "stable": {
+    "better": 65,
+    "fees": 90,
+    "free_abstain": 73,
+    "gross": 188,
+    "net": 98,
+    "same": 15,
+    "unchanged": 15,
+    "worse": 10
+  },
+  "temporary": {
+    "better": 40,
+    "fees": 65,
+    "free_abstain": 65,
+    "gross": -40,
+    "net": -105,
+    "same": 0,
+    "unchanged": 0,
+    "worse": 25
+  }
+}

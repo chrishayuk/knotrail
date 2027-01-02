@@ -1,12 +1,12 @@
 [package]
 name = "knotrail-learn"
-version = "0.1.0"
+version = "0.2.0-alpha.1"
 edition = "2021"
 rust-version = "1.88"
 description = "Controlled discovery experiments and matched behavioural qualification for Knotrail"
 license = "Apache-2.0"
 readme = "README.md"
-include = ["src/**", "tests/**", "examples/**", "Cargo.toml", "Cargo.lock", "README.md", "LICENSE"]
+include = ["src/**", "tests/**", "examples/**", "Cargo.toml", "Cargo.lock", "README.md", "HISTORY.md", "DIVERSITY.md", "LICENSE"]
 repository = "https://github.com/chrishayuk/knotrail"
 
 [dependencies]

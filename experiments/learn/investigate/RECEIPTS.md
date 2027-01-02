@@ -1,0 +1,19 @@
+# Reading results/study.json
+
+The bundled native.json is the unchanged INVENT-006 price record with SHA-256 `723222ed062ecb5ff56137ddc50e0688dc5667801f1ca23036340afc52ab2261`. The event generator, receipt state and source price checks in src/world.rs are copied from INVENT-007 investment/src/main.rs with source SHA-256 `18447781ad177e4dac4c7a50f8023b4c75fba1af6106c63e90ef197fc740658e`. The archived 007-reference.json contains twelve fields per policy and panel from lag1-selected, all, in the original investment/results/ledger.json with SHA-256 `8c539582df57abd5b2d62b74a725b1ca6ee7d998d29ba4d902b9e48ae7871953`.
+
+## Settings and populations
+
+Zero, Regular, Dear, Variable, Delayed and Outage follow the README table in order. Within each setting, fit records the screening, both teaching ledgers, trial counts and the learned group table. Direct and later values are sums of paired savings. Tuning records every scheduled control and locks the lowest-cost arm. The nine choices are no trials, first available, every second, fourth or eighth opportunity, random half, quarter or eighth, and suspension only. Ties resolve in source order. The treatment estimates come from randomized continuations, so their values need not hold under the learned deployment policy.
+
+Known and replication each contain all, individual panels, and policy records. All totals span seven panels of 32 streams. Each stream has 72 decisions, divided equally across three phases. Divide visits by 224 million to obtain mean millions per stream, or by 32 million for one panel. Static names the original deterministic prior and Suspended the strategy buying only on withheld votes. Adapt is the ordinary selected-feedback rule with no trials. Future includes up to sixteen further decisions when estimating trial value. Zero also records all nine original controls, including the supplied advance-signal controls Conditional and Probe. Their prices and results are distinct from forced trials.
+
+## Counts and arrays
+
+- Each policy ledger reports actual totals and paired gross changes against never investing. Missed savings and trial wins use underlying replacement profit before fees. The net score includes all fees. Rejected trials challenge a negative vote. Suspended trials challenge an unresolved vote. Declines count eligible opportunities passed before exhausting the quota.
+- Each phases row gives net savings, investments, trials, missed savings and unprofitable investments. The vs_static tuple gives improved, degraded, equal streams, gross savings and gross added visits relative to the locked winner. Stream_net lists net savings in seed order for detailed arms.
+- Trace covers the first reversal replication stream under Future. Each row gives the two-bit context, pre-trial vote, recent challenge flag if eligible, final commitment, trial flag, extra price paid, receipt release time or null, cost and saving. Time indices start at zero. A receipt due beyond the run is late.
+- Stress contains eight exploratory refits, the focal training group and results on a shared exam. Fit costs are separate from all individual evaluation costs. The single hand-written control was developed after viewing the primary result.
+- Receipt_intervention rows give panel, seed, time, receipt availability, immediate savings, later savings attributable to returning the receipt, other later savings, total purchase savings, and three complete bills in deployed, suppressed and declined order. The other later component compares suppressed and declined after the first action. It includes quota effects. Additional visits count the two extra histories.
+
+Results use integer interpreter visits. The policies never observe the evaluation ledger. Their only delayed evidence is the selected receipt sign. Teaching compares final bills on completed paired runs, including outcomes whose release fell beyond the action horizon. No extra decisions can use those late observations.

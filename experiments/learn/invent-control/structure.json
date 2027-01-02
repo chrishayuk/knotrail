@@ -1,0 +1,989 @@
+{
+  "base": {
+    "banks": [
+      {
+        "acquired": 1011,
+        "audits": 3072,
+        "failures": 925,
+        "lessons": 24684,
+        "net": 88264,
+        "recovered": 1014,
+        "uses": 25609,
+        "verified": 2022
+      },
+      {
+        "acquired": 964,
+        "audits": 3072,
+        "failures": 1665,
+        "lessons": 7566,
+        "net": 13872,
+        "recovered": 988,
+        "uses": 9231,
+        "verified": 1928
+      },
+      {
+        "acquired": 0,
+        "audits": 3072,
+        "failures": 0,
+        "lessons": 0,
+        "net": -3072,
+        "recovered": 0,
+        "uses": 0,
+        "verified": 0
+      }
+    ],
+    "net": 99064,
+    "policy": [
+      28,
+      32,
+      40,
+      36,
+      48,
+      44,
+      52
+    ]
+  },
+  "check": [
+    {
+      "banks": [
+        {
+          "acquired": 2007,
+          "audits": 6144,
+          "failures": 1731,
+          "lessons": 49195,
+          "net": 176788,
+          "recovered": 2023,
+          "uses": 50926,
+          "verified": 4014
+        },
+        {
+          "acquired": 1931,
+          "audits": 6144,
+          "failures": 3334,
+          "lessons": 15191,
+          "net": 27948,
+          "recovered": 1973,
+          "uses": 18525,
+          "verified": 3862
+        },
+        {
+          "acquired": 0,
+          "audits": 6144,
+          "failures": 0,
+          "lessons": 0,
+          "net": -6144,
+          "recovered": 0,
+          "uses": 0,
+          "verified": 0
+        }
+      ],
+      "net": 198592,
+      "policy": [
+        28,
+        32,
+        40,
+        36,
+        48,
+        44,
+        52
+      ]
+    },
+    {
+      "banks": [
+        {
+          "acquired": 2000,
+          "audits": 6144,
+          "failures": 1636,
+          "lessons": 46498,
+          "net": 166760,
+          "recovered": 2019,
+          "uses": 48134,
+          "verified": 4000
+        },
+        {
+          "acquired": 1931,
+          "audits": 6144,
+          "failures": 3332,
+          "lessons": 15199,
+          "net": 27996,
+          "recovered": 1970,
+          "uses": 18531,
+          "verified": 3862
+        },
+        {
+          "acquired": 1016,
+          "audits": 6144,
+          "failures": 373,
+          "lessons": 9602,
+          "net": 29280,
+          "recovered": 1052,
+          "uses": 9975,
+          "verified": 2032
+        }
+      ],
+      "net": 224036,
+      "policy": [
+        28,
+        32,
+        40,
+        52,
+        48,
+        44,
+        52
+      ]
+    }
+  ],
+  "detection": {
+    "base": {
+      "acquired": 0,
+      "audits": 384,
+      "failures": 0,
+      "lessons": 0,
+      "net": -384,
+      "recovered": 0,
+      "uses": 0,
+      "verified": 0
+    },
+    "checks": [
+      [
+        0,
+        0,
+        0
+      ],
+      [
+        4,
+        4,
+        0
+      ],
+      [
+        8,
+        8,
+        0
+      ],
+      [
+        12,
+        12,
+        0
+      ],
+      [
+        16,
+        16,
+        0
+      ],
+      [
+        20,
+        20,
+        0
+      ],
+      [
+        24,
+        24,
+        0
+      ],
+      [
+        28,
+        40,
+        0
+      ],
+      [
+        32,
+        44,
+        0
+      ],
+      [
+        36,
+        48,
+        0
+      ],
+      [
+        40,
+        52,
+        0
+      ],
+      [
+        44,
+        56,
+        0
+      ],
+      [
+        48,
+        60,
+        0
+      ],
+      [
+        52,
+        0,
+        0
+      ],
+      [
+        56,
+        4,
+        0
+      ],
+      [
+        60,
+        8,
+        0
+      ],
+      [
+        64,
+        12,
+        0
+      ],
+      [
+        68,
+        16,
+        0
+      ],
+      [
+        72,
+        20,
+        0
+      ],
+      [
+        76,
+        24,
+        0
+      ],
+      [
+        80,
+        40,
+        0
+      ],
+      [
+        84,
+        44,
+        1
+      ],
+      [
+        88,
+        48,
+        0
+      ],
+      [
+        92,
+        52,
+        1
+      ],
+      [
+        96,
+        56,
+        1
+      ],
+      [
+        100,
+        60,
+        0
+      ],
+      [
+        104,
+        0,
+        0
+      ],
+      [
+        108,
+        4,
+        0
+      ],
+      [
+        112,
+        8,
+        0
+      ],
+      [
+        116,
+        12,
+        0
+      ],
+      [
+        120,
+        16,
+        0
+      ],
+      [
+        124,
+        20,
+        0
+      ]
+    ],
+    "extra": 32,
+    "opened": true,
+    "positive": 3,
+    "steps": 8192
+  },
+  "head": "e6c9bc5ad6a914fa152137f1e5c39cf7d6303530f3e4781545e4a77ca400624d",
+  "invalid": 2,
+  "permitted": false,
+  "proposal": [
+    3,
+    6
+  ],
+  "qualified_fit": false,
+  "review": {
+    "histories": 12288,
+    "outcomes": {
+      "acquired": 8885,
+      "audits": 36864,
+      "failures": 10406,
+      "lessons": 135685,
+      "net": 422628,
+      "recovered": 9037,
+      "uses": 146091,
+      "verified": 17770
+    },
+    "steps": 786432,
+    "trials": 2
+  },
+  "simple": {
+    "banks": [
+      {
+        "acquired": 1023,
+        "audits": 3072,
+        "failures": 899,
+        "lessons": 25018,
+        "net": 89808,
+        "recovered": 1023,
+        "uses": 25917,
+        "verified": 2046
+      },
+      {
+        "acquired": 638,
+        "audits": 3072,
+        "failures": 1590,
+        "lessons": 5046,
+        "net": 4392,
+        "recovered": 731,
+        "uses": 6636,
+        "verified": 1276
+      },
+      {
+        "acquired": 504,
+        "audits": 3072,
+        "failures": 170,
+        "lessons": 4857,
+        "net": 14996,
+        "recovered": 528,
+        "uses": 5027,
+        "verified": 1008
+      }
+    ],
+    "net": 109196,
+    "policy": [
+      24,
+      36,
+      36,
+      52,
+      52,
+      52,
+      52
+    ]
+  },
+  "simple_work": {
+    "histories": 1720320,
+    "outcomes": {
+      "acquired": 1056949,
+      "audits": 5160960,
+      "failures": 874892,
+      "lessons": 12724275,
+      "net": 38737004,
+      "recovered": 1116055,
+      "uses": 13599167,
+      "verified": 2113898
+    },
+    "steps": 110100480,
+    "trials": 560
+  },
+  "trials": [
+    [
+      1,
+      2,
+      {
+        "banks": [
+          {
+            "acquired": 1022,
+            "audits": 3072,
+            "failures": 909,
+            "lessons": 23921,
+            "net": 85340,
+            "recovered": 1023,
+            "uses": 24830,
+            "verified": 2044
+          },
+          {
+            "acquired": 641,
+            "audits": 3072,
+            "failures": 1324,
+            "lessons": 4809,
+            "net": 5572,
+            "recovered": 665,
+            "uses": 6133,
+            "verified": 1282
+          },
+          {
+            "acquired": 46,
+            "audits": 3072,
+            "failures": 27,
+            "lessons": 645,
+            "net": -708,
+            "recovered": 48,
+            "uses": 672,
+            "verified": 92
+          }
+        ],
+        "net": 90204,
+        "policy": [
+          28,
+          40,
+          40,
+          44,
+          52,
+          44,
+          52
+        ]
+      }
+    ],
+    [
+      2,
+      1,
+      {
+        "banks": [
+          {
+            "acquired": 1010,
+            "audits": 3072,
+            "failures": 891,
+            "lessons": 23869,
+            "net": 85276,
+            "recovered": 1014,
+            "uses": 24760,
+            "verified": 2020
+          },
+          {
+            "acquired": 888,
+            "audits": 3072,
+            "failures": 1476,
+            "lessons": 6109,
+            "net": 9556,
+            "recovered": 949,
+            "uses": 7585,
+            "verified": 1776
+          },
+          {
+            "acquired": 0,
+            "audits": 3072,
+            "failures": 0,
+            "lessons": 0,
+            "net": -3072,
+            "recovered": 0,
+            "uses": 0,
+            "verified": 0
+          }
+        ],
+        "net": 91760,
+        "policy": [
+          28,
+          32,
+          32,
+          36,
+          48,
+          36,
+          48
+        ]
+      }
+    ],
+    [
+      3,
+      4,
+      {
+        "banks": [
+          {
+            "acquired": 1001,
+            "audits": 3072,
+            "failures": 890,
+            "lessons": 23517,
+            "net": 83876,
+            "recovered": 1010,
+            "uses": 24407,
+            "verified": 2002
+          },
+          {
+            "acquired": 671,
+            "audits": 3072,
+            "failures": 1348,
+            "lessons": 5998,
+            "net": 10136,
+            "recovered": 680,
+            "uses": 7346,
+            "verified": 1342
+          },
+          {
+            "acquired": 258,
+            "audits": 3072,
+            "failures": 116,
+            "lessons": 3129,
+            "net": 8516,
+            "recovered": 269,
+            "uses": 3245,
+            "verified": 516
+          }
+        ],
+        "net": 102528,
+        "policy": [
+          28,
+          32,
+          40,
+          48,
+          48,
+          44,
+          52
+        ]
+      }
+    ],
+    [
+      3,
+      5,
+      {
+        "banks": [
+          {
+            "acquired": 1004,
+            "audits": 3072,
+            "failures": 905,
+            "lessons": 23889,
+            "net": 85244,
+            "recovered": 1010,
+            "uses": 24794,
+            "verified": 2008
+          },
+          {
+            "acquired": 663,
+            "audits": 3072,
+            "failures": 1342,
+            "lessons": 5953,
+            "net": 10004,
+            "recovered": 673,
+            "uses": 7295,
+            "verified": 1326
+          },
+          {
+            "acquired": 46,
+            "audits": 3072,
+            "failures": 27,
+            "lessons": 645,
+            "net": -708,
+            "recovered": 48,
+            "uses": 672,
+            "verified": 92
+          }
+        ],
+        "net": 94540,
+        "policy": [
+          28,
+          32,
+          40,
+          44,
+          48,
+          44,
+          52
+        ]
+      }
+    ],
+    [
+      3,
+      6,
+      {
+        "banks": [
+          {
+            "acquired": 1003,
+            "audits": 3072,
+            "failures": 868,
+            "lessons": 23145,
+            "net": 82564,
+            "recovered": 1008,
+            "uses": 24013,
+            "verified": 2006
+          },
+          {
+            "acquired": 949,
+            "audits": 3072,
+            "failures": 1661,
+            "lessons": 7450,
+            "net": 13440,
+            "recovered": 977,
+            "uses": 9111,
+            "verified": 1898
+          },
+          {
+            "acquired": 504,
+            "audits": 3072,
+            "failures": 170,
+            "lessons": 4857,
+            "net": 14996,
+            "recovered": 528,
+            "uses": 5027,
+            "verified": 1008
+          }
+        ],
+        "net": 111000,
+        "policy": [
+          28,
+          32,
+          40,
+          52,
+          48,
+          44,
+          52
+        ]
+      }
+    ],
+    [
+      4,
+      3,
+      {
+        "banks": [
+          {
+            "acquired": 1012,
+            "audits": 3072,
+            "failures": 913,
+            "lessons": 24136,
+            "net": 86168,
+            "recovered": 1014,
+            "uses": 25049,
+            "verified": 2024
+          },
+          {
+            "acquired": 953,
+            "audits": 3072,
+            "failures": 1358,
+            "lessons": 5807,
+            "net": 9292,
+            "recovered": 988,
+            "uses": 7165,
+            "verified": 1906
+          },
+          {
+            "acquired": 0,
+            "audits": 3072,
+            "failures": 0,
+            "lessons": 0,
+            "net": -3072,
+            "recovered": 0,
+            "uses": 0,
+            "verified": 0
+          }
+        ],
+        "net": 92388,
+        "policy": [
+          28,
+          32,
+          40,
+          36,
+          36,
+          44,
+          52
+        ]
+      }
+    ],
+    [
+      4,
+      5,
+      {
+        "banks": [
+          {
+            "acquired": 1011,
+            "audits": 3072,
+            "failures": 921,
+            "lessons": 24509,
+            "net": 87596,
+            "recovered": 1014,
+            "uses": 25430,
+            "verified": 2022
+          },
+          {
+            "acquired": 947,
+            "audits": 3072,
+            "failures": 1353,
+            "lessons": 6078,
+            "net": 10416,
+            "recovered": 977,
+            "uses": 7431,
+            "verified": 1894
+          },
+          {
+            "acquired": 0,
+            "audits": 3072,
+            "failures": 0,
+            "lessons": 0,
+            "net": -3072,
+            "recovered": 0,
+            "uses": 0,
+            "verified": 0
+          }
+        ],
+        "net": 94940,
+        "policy": [
+          28,
+          32,
+          40,
+          36,
+          44,
+          44,
+          52
+        ]
+      }
+    ],
+    [
+      4,
+      6,
+      {
+        "banks": [
+          {
+            "acquired": 1010,
+            "audits": 3072,
+            "failures": 931,
+            "lessons": 24664,
+            "net": 88136,
+            "recovered": 1014,
+            "uses": 25595,
+            "verified": 2020
+          },
+          {
+            "acquired": 953,
+            "audits": 3072,
+            "failures": 1658,
+            "lessons": 6487,
+            "net": 9612,
+            "recovered": 988,
+            "uses": 8145,
+            "verified": 1906
+          },
+          {
+            "acquired": 0,
+            "audits": 3072,
+            "failures": 0,
+            "lessons": 0,
+            "net": -3072,
+            "recovered": 0,
+            "uses": 0,
+            "verified": 0
+          }
+        ],
+        "net": 94676,
+        "policy": [
+          28,
+          32,
+          40,
+          36,
+          52,
+          44,
+          52
+        ]
+      }
+    ],
+    [
+      5,
+      4,
+      {
+        "banks": [
+          {
+            "acquired": 1011,
+            "audits": 3072,
+            "failures": 924,
+            "lessons": 24649,
+            "net": 88132,
+            "recovered": 1014,
+            "uses": 25573,
+            "verified": 2022
+          },
+          {
+            "acquired": 958,
+            "audits": 3072,
+            "failures": 1659,
+            "lessons": 6965,
+            "net": 11516,
+            "recovered": 987,
+            "uses": 8624,
+            "verified": 1916
+          },
+          {
+            "acquired": 0,
+            "audits": 3072,
+            "failures": 0,
+            "lessons": 0,
+            "net": -3072,
+            "recovered": 0,
+            "uses": 0,
+            "verified": 0
+          }
+        ],
+        "net": 96576,
+        "policy": [
+          28,
+          32,
+          40,
+          36,
+          48,
+          48,
+          52
+        ]
+      }
+    ],
+    [
+      5,
+      6,
+      {
+        "banks": [
+          {
+            "acquired": 1011,
+            "audits": 3072,
+            "failures": 924,
+            "lessons": 24606,
+            "net": 87960,
+            "recovered": 1014,
+            "uses": 25530,
+            "verified": 2022
+          },
+          {
+            "acquired": 948,
+            "audits": 3072,
+            "failures": 1483,
+            "lessons": 6653,
+            "net": 11676,
+            "recovered": 982,
+            "uses": 8136,
+            "verified": 1896
+          },
+          {
+            "acquired": 0,
+            "audits": 3072,
+            "failures": 0,
+            "lessons": 0,
+            "net": -3072,
+            "recovered": 0,
+            "uses": 0,
+            "verified": 0
+          }
+        ],
+        "net": 96564,
+        "policy": [
+          28,
+          32,
+          40,
+          36,
+          48,
+          52,
+          52
+        ]
+      }
+    ],
+    [
+      6,
+      4,
+      {
+        "banks": [
+          {
+            "acquired": 1011,
+            "audits": 3072,
+            "failures": 915,
+            "lessons": 24286,
+            "net": 86752,
+            "recovered": 1014,
+            "uses": 25201,
+            "verified": 2022
+          },
+          {
+            "acquired": 964,
+            "audits": 3072,
+            "failures": 1638,
+            "lessons": 7566,
+            "net": 14088,
+            "recovered": 988,
+            "uses": 9204,
+            "verified": 1928
+          },
+          {
+            "acquired": 0,
+            "audits": 3072,
+            "failures": 0,
+            "lessons": 0,
+            "net": -3072,
+            "recovered": 0,
+            "uses": 0,
+            "verified": 0
+          }
+        ],
+        "net": 97768,
+        "policy": [
+          28,
+          32,
+          40,
+          36,
+          48,
+          44,
+          48
+        ]
+      }
+    ],
+    [
+      6,
+      5,
+      {
+        "banks": [
+          {
+            "acquired": 1010,
+            "audits": 3072,
+            "failures": 876,
+            "lessons": 23626,
+            "net": 84424,
+            "recovered": 1013,
+            "uses": 24502,
+            "verified": 2020
+          },
+          {
+            "acquired": 964,
+            "audits": 3072,
+            "failures": 1680,
+            "lessons": 7465,
+            "net": 13348,
+            "recovered": 989,
+            "uses": 9145,
+            "verified": 1928
+          },
+          {
+            "acquired": 0,
+            "audits": 3072,
+            "failures": 0,
+            "lessons": 0,
+            "net": -3072,
+            "recovered": 0,
+            "uses": 0,
+            "verified": 0
+          }
+        ],
+        "net": 94700,
+        "policy": [
+          28,
+          32,
+          40,
+          36,
+          48,
+          44,
+          44
+        ]
+      }
+    ]
+  ],
+  "work": {
+    "histories": 39936,
+    "outcomes": {
+      "acquired": 25444,
+      "audits": 119808,
+      "failures": 31777,
+      "lessons": 407683,
+      "net": 1256708,
+      "recovered": 25900,
+      "uses": 439460,
+      "verified": 50888
+    },
+    "steps": 2555904,
+    "trials": 13
+  }
+}

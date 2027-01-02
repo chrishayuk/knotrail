@@ -1,0 +1,3131 @@
+{
+  "acquisition": {
+    "measured": {
+      "after": "offered",
+      "before": "denied",
+      "contrast": "acquisition",
+      "coverage": {
+        "both_absent": 0,
+        "degraded": 1,
+        "equal": 1,
+        "gained_coverage": 0,
+        "gross_gain": 2.0,
+        "gross_loss": 1.0,
+        "improved": 2,
+        "lost_coverage": 0,
+        "net": 1.0,
+        "scored_pairs": 4
+      },
+      "deltas": [
+        [
+          "add-1",
+          -1.0
+        ],
+        [
+          "add-2",
+          0.0
+        ],
+        [
+          "add-3",
+          1.0
+        ],
+        [
+          "add-4",
+          1.0
+        ]
+      ],
+      "effect": 1.0,
+      "excluded": 0,
+      "paired_totals": [
+        2.0,
+        3.0
+      ],
+      "plan_pin": "2749f31b198a87d070dd03948a7bb9cc8a4a3890f51e77d74a82042c30104b30",
+      "receipts": [
+        "a83fc09aa1a2b573d0b2ec516374b2956824c8d14b11117be78ed1920e556e56",
+        "12b70ce5acd1783913616b770dafe77b0454685fcfe38de58082d94a4f7e42c0"
+      ]
+    },
+    "plan": {
+      "assumptions": "Search two-instruction programs. Replace increment zero with increment two. All four ordered pairs are tested. Held input 7 is for scoring only.",
+      "budget": "four candidates per task, two increments per candidate",
+      "cases": [
+        "add-1",
+        "add-2",
+        "add-3",
+        "add-4"
+      ],
+      "consumer": "integer search",
+      "evidence_pin": "19a907a37838befdf420fcc50c74339470d84703f4f1a7e781b0476c0fde42ab",
+      "interventions": {
+        "denied": "21de9530f59b2afad155a87aa98d243d72062e4a0f738702b28e88e8566db60a",
+        "offered": "757638331961a7e3e6c3536f52e802dd50f0fdf6056c58c49bab79d69d13fe9a"
+      },
+      "origin_pin": "588e4c33c229d0e93cd7bf11190e865b12873c5caff99d3a97715edca1ea75b6",
+      "producer": "synthetic/1",
+      "protocol": "LEARN-CREDIT/1",
+      "seed": null,
+      "unit": "solved task",
+      "use_id": "integer search/slot-0"
+    },
+    "receipts": [
+      {
+        "arm": "denied",
+        "digest": "a83fc09aa1a2b573d0b2ec516374b2956824c8d14b11117be78ed1920e556e56",
+        "intervention_pin": "21de9530f59b2afad155a87aa98d243d72062e4a0f738702b28e88e8566db60a",
+        "plan_pin": "2749f31b198a87d070dd03948a7bb9cc8a4a3890f51e77d74a82042c30104b30",
+        "rows": [
+          [
+            "add-1",
+            1.0
+          ],
+          [
+            "add-2",
+            1.0
+          ],
+          [
+            "add-3",
+            0.0
+          ],
+          [
+            "add-4",
+            0.0
+          ]
+        ]
+      },
+      {
+        "arm": "offered",
+        "digest": "12b70ce5acd1783913616b770dafe77b0454685fcfe38de58082d94a4f7e42c0",
+        "intervention_pin": "757638331961a7e3e6c3536f52e802dd50f0fdf6056c58c49bab79d69d13fe9a",
+        "plan_pin": "2749f31b198a87d070dd03948a7bb9cc8a4a3890f51e77d74a82042c30104b30",
+        "rows": [
+          [
+            "add-1",
+            0.0
+          ],
+          [
+            "add-2",
+            1.0
+          ],
+          [
+            "add-3",
+            1.0
+          ],
+          [
+            "add-4",
+            1.0
+          ]
+        ]
+      }
+    ]
+  },
+  "computational": {
+    "measured": {
+      "after": "alternative",
+      "before": "reference",
+      "contrast": "computational",
+      "coverage": {
+        "both_absent": 0,
+        "degraded": 0,
+        "equal": 4,
+        "gained_coverage": 0,
+        "gross_gain": 3.0,
+        "gross_loss": 0.0,
+        "improved": 3,
+        "lost_coverage": 0,
+        "net": 3.0,
+        "scored_pairs": 7
+      },
+      "deltas": [
+        [
+          "root-0",
+          0.0
+        ],
+        [
+          "root-1",
+          0.0
+        ],
+        [
+          "root-2",
+          0.0
+        ],
+        [
+          "root-3",
+          0.0
+        ],
+        [
+          "root-4",
+          1.0
+        ],
+        [
+          "root-5",
+          1.0
+        ],
+        [
+          "root-6",
+          1.0
+        ]
+      ],
+      "effect": 3.0,
+      "excluded": 0,
+      "paired_totals": [
+        4.0,
+        7.0
+      ],
+      "plan_pin": "7887912c9d9054edbf7029209536cf63042dd2d407316d637fa7cb2fd26856fe",
+      "receipts": [
+        "43cda9bccf44db49e36b64f10dfe6d7c33120656cea3e82eb37d99de4a46fdc8",
+        "845ad0b463baf7a085a4b7dbc681f37af659563de2da309526eb196011e3781b"
+      ]
+    },
+    "plan": {
+      "assumptions": "Same counter target. Choose unit decrement or saturating decrement by two.",
+      "budget": "three decrements",
+      "cases": [
+        "root-0",
+        "root-1",
+        "root-2",
+        "root-3",
+        "root-4",
+        "root-5",
+        "root-6"
+      ],
+      "consumer": "counter",
+      "evidence_pin": "dc94aead9d6f13017d713eb091f3e2f260df30182422ad897c1a5adeb1ce259d",
+      "interventions": {
+        "alternative": "880fa6b09376938da56493917250341f2e2aaedfe5342e9beba78b6fee4bddc8",
+        "reference": "230735e5011976aced5d58b79235c365b729dfa8ad18d67a75d7d2c34d5b5be8"
+      },
+      "origin_pin": "588e4c33c229d0e93cd7bf11190e865b12873c5caff99d3a97715edca1ea75b6",
+      "producer": "synthetic/1",
+      "protocol": "LEARN-CREDIT/1",
+      "seed": null,
+      "unit": "finished within budget",
+      "use_id": "counter/slot-0"
+    },
+    "receipts": [
+      {
+        "arm": "reference",
+        "digest": "43cda9bccf44db49e36b64f10dfe6d7c33120656cea3e82eb37d99de4a46fdc8",
+        "intervention_pin": "230735e5011976aced5d58b79235c365b729dfa8ad18d67a75d7d2c34d5b5be8",
+        "plan_pin": "7887912c9d9054edbf7029209536cf63042dd2d407316d637fa7cb2fd26856fe",
+        "rows": [
+          [
+            "root-0",
+            1.0
+          ],
+          [
+            "root-1",
+            1.0
+          ],
+          [
+            "root-2",
+            1.0
+          ],
+          [
+            "root-3",
+            1.0
+          ],
+          [
+            "root-4",
+            0.0
+          ],
+          [
+            "root-5",
+            0.0
+          ],
+          [
+            "root-6",
+            0.0
+          ]
+        ]
+      },
+      {
+        "arm": "alternative",
+        "digest": "845ad0b463baf7a085a4b7dbc681f37af659563de2da309526eb196011e3781b",
+        "intervention_pin": "880fa6b09376938da56493917250341f2e2aaedfe5342e9beba78b6fee4bddc8",
+        "plan_pin": "7887912c9d9054edbf7029209536cf63042dd2d407316d637fa7cb2fd26856fe",
+        "rows": [
+          [
+            "root-0",
+            1.0
+          ],
+          [
+            "root-1",
+            1.0
+          ],
+          [
+            "root-2",
+            1.0
+          ],
+          [
+            "root-3",
+            1.0
+          ],
+          [
+            "root-4",
+            1.0
+          ],
+          [
+            "root-5",
+            1.0
+          ],
+          [
+            "root-6",
+            1.0
+          ]
+        ]
+      }
+    ]
+  },
+  "continuation": {
+    "measured": {
+      "after": "repeat",
+      "before": "once",
+      "contrast": "continuation",
+      "coverage": {
+        "both_absent": 0,
+        "degraded": 3,
+        "equal": 0,
+        "gained_coverage": 0,
+        "gross_gain": 2.0,
+        "gross_loss": 3.0,
+        "improved": 2,
+        "lost_coverage": 0,
+        "net": -1.0,
+        "scored_pairs": 5
+      },
+      "deltas": [
+        [
+          "root-0",
+          1.0
+        ],
+        [
+          "root-1",
+          1.0
+        ],
+        [
+          "root-2",
+          -1.0
+        ],
+        [
+          "root-3",
+          -1.0
+        ],
+        [
+          "root-4",
+          -1.0
+        ]
+      ],
+      "effect": -1.0,
+      "excluded": 0,
+      "paired_totals": [
+        -6.0,
+        -7.0
+      ],
+      "plan_pin": "6aa41323948de13071d379630f08753c614a0dbf4c1d2d8e0b617d149c8181b6",
+      "receipts": [
+        "ded6826b3721ee91c60f2438f5b7d7d47284b16ae5f0fc5dc2292e62d0ee1362",
+        "877db31b45e8bff1c0e2806a91c48b4f2122aca38c2dccd8021437636cd32a4c"
+      ]
+    },
+    "plan": {
+      "assumptions": "Common first move +1. The policy then holds or repeats +1, with a fixed final horizon.",
+      "budget": "two transitions per root",
+      "cases": [
+        "root-0",
+        "root-1",
+        "root-2",
+        "root-3",
+        "root-4"
+      ],
+      "consumer": "walk",
+      "evidence_pin": "4c33e6ddde338dfc449b6bb0a28d3455b6b9e5e95004478c6c8dc3fd57ea93f1",
+      "interventions": {
+        "once": "6b05e34ff169d179b49f1a6967a4047ce2576ea70557a27599ff26b6e24a6eb3",
+        "repeat": "d9dc6726427462262de243cf7b3c51955c9353ffb3d5fa7d6afddcf97aad8352"
+      },
+      "origin_pin": "588e4c33c229d0e93cd7bf11190e865b12873c5caff99d3a97715edca1ea75b6",
+      "producer": "synthetic/1",
+      "protocol": "LEARN-CREDIT/1",
+      "seed": null,
+      "unit": "negative terminal distance to 3",
+      "use_id": "walk/slot-0"
+    },
+    "receipts": [
+      {
+        "arm": "once",
+        "digest": "ded6826b3721ee91c60f2438f5b7d7d47284b16ae5f0fc5dc2292e62d0ee1362",
+        "intervention_pin": "6b05e34ff169d179b49f1a6967a4047ce2576ea70557a27599ff26b6e24a6eb3",
+        "plan_pin": "6aa41323948de13071d379630f08753c614a0dbf4c1d2d8e0b617d149c8181b6",
+        "rows": [
+          [
+            "root-0",
+            -2.0
+          ],
+          [
+            "root-1",
+            -1.0
+          ],
+          [
+            "root-2",
+            -0.0
+          ],
+          [
+            "root-3",
+            -1.0
+          ],
+          [
+            "root-4",
+            -2.0
+          ]
+        ]
+      },
+      {
+        "arm": "repeat",
+        "digest": "877db31b45e8bff1c0e2806a91c48b4f2122aca38c2dccd8021437636cd32a4c",
+        "intervention_pin": "d9dc6726427462262de243cf7b3c51955c9353ffb3d5fa7d6afddcf97aad8352",
+        "plan_pin": "6aa41323948de13071d379630f08753c614a0dbf4c1d2d8e0b617d149c8181b6",
+        "rows": [
+          [
+            "root-0",
+            -1.0
+          ],
+          [
+            "root-1",
+            -0.0
+          ],
+          [
+            "root-2",
+            -1.0
+          ],
+          [
+            "root-3",
+            -2.0
+          ],
+          [
+            "root-4",
+            -3.0
+          ]
+        ]
+      }
+    ]
+  },
+  "execution": {
+    "credit": {
+      "allocation": {
+        "after": "base",
+        "before": "withheld",
+        "contrast": "allocation",
+        "coverage": {
+          "both_absent": 0,
+          "degraded": 1,
+          "equal": 1,
+          "gained_coverage": 0,
+          "gross_gain": 1.1959202099752564,
+          "gross_loss": 0.15754127698648007,
+          "improved": 3,
+          "lost_coverage": 0,
+          "net": 1.0383789329887763,
+          "scored_pairs": 5
+        },
+        "deltas": [
+          [
+            "root-0",
+            0.34792330342030664
+          ],
+          [
+            "root-1",
+            -0.15754127698648007
+          ],
+          [
+            "root-2",
+            0.2630344058337939
+          ],
+          [
+            "root-3",
+            0.0
+          ],
+          [
+            "root-4",
+            0.5849625007211559
+          ]
+        ],
+        "effect": 1.0383789329887763,
+        "excluded": 0,
+        "paired_totals": [
+          -7.3853372650634235,
+          -6.346958332074647
+        ],
+        "plan_pin": "86ed2459380eaa923c138ac15e34a67e70218acc7443b6300431a5bf8464de1b",
+        "receipts": [
+          "08d1ed6270ac36809ed22f6d74faef5e89739d9b22f679f2442e7fca51767646",
+          "af0b0fcf7cb6013412f76a12a73a4c47231a13fde246c5214cb658c60eee881c"
+        ]
+      },
+      "closure_residual": 1.1102230246251565e-16,
+      "endpoint_pairs": {
+        "after": "enabled",
+        "before": "withheld",
+        "contrast": "enabled_minus_withheld",
+        "coverage": {
+          "both_absent": 0,
+          "degraded": 1,
+          "equal": 1,
+          "gained_coverage": 0,
+          "gross_gain": 1.2214553020823942,
+          "gross_loss": 0.33441903907055953,
+          "improved": 3,
+          "lost_coverage": 0,
+          "net": 0.8870362630118347,
+          "scored_pairs": 5
+        },
+        "deltas": [
+          [
+            "root-0",
+            0.7104933828050148
+          ],
+          [
+            "root-1",
+            -0.33441903907055953
+          ],
+          [
+            "root-2",
+            0.2630344058337939
+          ],
+          [
+            "root-3",
+            0.24792751344358543
+          ],
+          [
+            "root-4",
+            0.0
+          ]
+        ],
+        "effect": 0.8870362630118347,
+        "excluded": 0,
+        "paired_totals": [
+          -7.3853372650634235,
+          -6.498301002051589
+        ],
+        "plan_pin": "86ed2459380eaa923c138ac15e34a67e70218acc7443b6300431a5bf8464de1b",
+        "receipts": [
+          "08d1ed6270ac36809ed22f6d74faef5e89739d9b22f679f2442e7fca51767646",
+          "e91dd35fd1349a466feccfdaa6420a38d9fbb4263046a6eb6ef6b63dd1bc7500"
+        ]
+      },
+      "information": {
+        "after": "enabled",
+        "before": "base",
+        "contrast": "information",
+        "coverage": {
+          "both_absent": 0,
+          "degraded": 2,
+          "equal": 1,
+          "gained_coverage": 0,
+          "gross_gain": 0.6104975928282936,
+          "gross_loss": 0.7618402628052353,
+          "improved": 2,
+          "lost_coverage": 0,
+          "net": -0.15134266997694168,
+          "scored_pairs": 5
+        },
+        "deltas": [
+          [
+            "root-0",
+            0.3625700793847082
+          ],
+          [
+            "root-1",
+            -0.17687776208407946
+          ],
+          [
+            "root-2",
+            0.0
+          ],
+          [
+            "root-3",
+            0.24792751344358543
+          ],
+          [
+            "root-4",
+            -0.5849625007211559
+          ]
+        ],
+        "effect": -0.15134266997694168,
+        "excluded": 0,
+        "paired_totals": [
+          -6.346958332074647,
+          -6.498301002051589
+        ],
+        "plan_pin": "86ed2459380eaa923c138ac15e34a67e70218acc7443b6300431a5bf8464de1b",
+        "receipts": [
+          "af0b0fcf7cb6013412f76a12a73a4c47231a13fde246c5214cb658c60eee881c",
+          "e91dd35fd1349a466feccfdaa6420a38d9fbb4263046a6eb6ef6b63dd1bc7500"
+        ]
+      },
+      "observed": {
+        "EBW": 5
+      },
+      "total": {
+        "after": "enabled",
+        "before": "withheld",
+        "contrast": "enabled_minus_withheld",
+        "coverage": {
+          "both_absent": 0,
+          "degraded": 1,
+          "equal": 1,
+          "gained_coverage": 0,
+          "gross_gain": 1.2214553020823942,
+          "gross_loss": 0.33441903907055953,
+          "improved": 3,
+          "lost_coverage": 0,
+          "net": 0.8870362630118347,
+          "scored_pairs": 5
+        },
+        "deltas": [
+          [
+            "root-0",
+            0.7104933828050148
+          ],
+          [
+            "root-1",
+            -0.33441903907055953
+          ],
+          [
+            "root-2",
+            0.2630344058337939
+          ],
+          [
+            "root-3",
+            0.24792751344358543
+          ],
+          [
+            "root-4",
+            0.0
+          ]
+        ],
+        "effect": 0.8870362630118347,
+        "excluded": 0,
+        "paired_totals": [
+          -7.3853372650634235,
+          -6.498301002051589
+        ],
+        "plan_pin": "86ed2459380eaa923c138ac15e34a67e70218acc7443b6300431a5bf8464de1b",
+        "receipts": [
+          "08d1ed6270ac36809ed22f6d74faef5e89739d9b22f679f2442e7fca51767646",
+          "e91dd35fd1349a466feccfdaa6420a38d9fbb4263046a6eb6ef6b63dd1bc7500"
+        ]
+      }
+    },
+    "inputs": [
+      [
+        0.5,
+        0.9,
+        0.2
+      ],
+      [
+        0.5,
+        0.2,
+        0.8
+      ],
+      [
+        0.6,
+        0.6,
+        0.3
+      ],
+      [
+        0.4,
+        0.7,
+        0.4
+      ],
+      [
+        0.5,
+        0.1,
+        0.1
+      ]
+    ],
+    "plan": {
+      "assumptions": "Enabled weights 1/4 base, 1/4 own, 1/2 rival. B sends own share to base, W sends it to rival. Controls replace only the own payload.",
+      "budget": "deterministic paired evaluation",
+      "cases": [
+        "root-0",
+        "root-1",
+        "root-2",
+        "root-3",
+        "root-4"
+      ],
+      "consumer": "mixture",
+      "evidence_pin": "13ddf3fd5718f8ec9a4f4e5d55269e79a6b6e2e13888ed06121c0513a5c05177",
+      "interventions": {
+        "base": "cae662172fd450bb0cd710a769079c05bfc5d8e35efa6576edc7d0377afdd4a2",
+        "enabled": "5b3975651c3cab92d044c096dc30a1c2d9525497457472de48c51ecb363d1f4a",
+        "rival": "2c18718610db98a58488aaee14f1d8703ae854dc61d37fdf351894860f051626",
+        "shuffled": "a003ea0232150eb66521132546460ab43329b26862d085ff9b00f80e4a2bf400",
+        "withheld": "7f287956e0ef1f947cf996ac09fb86b29c0ffd429ed4f3327deea938e4af7e26"
+      },
+      "origin_pin": "588e4c33c229d0e93cd7bf11190e865b12873c5caff99d3a97715edca1ea75b6",
+      "producer": "synthetic/1",
+      "protocol": "LEARN-CREDIT/1",
+      "seed": null,
+      "unit": "log2 probability",
+      "use_id": "mixture/slot-0"
+    },
+    "receipts": [
+      {
+        "arm": "enabled",
+        "digest": "e91dd35fd1349a466feccfdaa6420a38d9fbb4263046a6eb6ef6b63dd1bc7500",
+        "intervention_pin": "5b3975651c3cab92d044c096dc30a1c2d9525497457472de48c51ecb363d1f4a",
+        "plan_pin": "86ed2459380eaa923c138ac15e34a67e70218acc7443b6300431a5bf8464de1b",
+        "rows": [
+          [
+            "root-0",
+            -1.15200309344505
+          ],
+          [
+            "root-1",
+            -0.7983661388303496
+          ],
+          [
+            "root-2",
+            -1.15200309344505
+          ],
+          [
+            "root-3",
+            -1.0740005814437767
+          ],
+          [
+            "root-4",
+            -2.321928094887362
+          ]
+        ]
+      },
+      {
+        "arm": "base",
+        "digest": "af0b0fcf7cb6013412f76a12a73a4c47231a13fde246c5214cb658c60eee881c",
+        "intervention_pin": "cae662172fd450bb0cd710a769079c05bfc5d8e35efa6576edc7d0377afdd4a2",
+        "plan_pin": "86ed2459380eaa923c138ac15e34a67e70218acc7443b6300431a5bf8464de1b",
+        "rows": [
+          [
+            "root-0",
+            -1.5145731728297582
+          ],
+          [
+            "root-1",
+            -0.6214883767462701
+          ],
+          [
+            "root-2",
+            -1.15200309344505
+          ],
+          [
+            "root-3",
+            -1.3219280948873622
+          ],
+          [
+            "root-4",
+            -1.7369655941662063
+          ]
+        ]
+      },
+      {
+        "arm": "withheld",
+        "digest": "08d1ed6270ac36809ed22f6d74faef5e89739d9b22f679f2442e7fca51767646",
+        "intervention_pin": "7f287956e0ef1f947cf996ac09fb86b29c0ffd429ed4f3327deea938e4af7e26",
+        "plan_pin": "86ed2459380eaa923c138ac15e34a67e70218acc7443b6300431a5bf8464de1b",
+        "rows": [
+          [
+            "root-0",
+            -1.8624964762500649
+          ],
+          [
+            "root-1",
+            -0.46394709975979004
+          ],
+          [
+            "root-2",
+            -1.415037499278844
+          ],
+          [
+            "root-3",
+            -1.3219280948873622
+          ],
+          [
+            "root-4",
+            -2.321928094887362
+          ]
+        ]
+      },
+      {
+        "arm": "shuffled",
+        "digest": "a157bfceeb234f279e20dcdd4820a184c7148948452921bc9ceeaa0f87156d4c",
+        "intervention_pin": "a003ea0232150eb66521132546460ab43329b26862d085ff9b00f80e4a2bf400",
+        "plan_pin": "86ed2459380eaa923c138ac15e34a67e70218acc7443b6300431a5bf8464de1b",
+        "rows": [
+          [
+            "root-0",
+            -1.8624964762500649
+          ],
+          [
+            "root-1",
+            -0.5670405927238937
+          ],
+          [
+            "root-2",
+            -1.074000581443777
+          ],
+          [
+            "root-3",
+            -1.6214883767462702
+          ],
+          [
+            "root-4",
+            -1.3219280948873624
+          ]
+        ]
+      },
+      {
+        "arm": "rival",
+        "digest": "137b20870d422ba81f5cf198570eeeb53cca5f01156a5b79c06876e675ee9a3a",
+        "intervention_pin": "2c18718610db98a58488aaee14f1d8703ae854dc61d37fdf351894860f051626",
+        "plan_pin": "86ed2459380eaa923c138ac15e34a67e70218acc7443b6300431a5bf8464de1b",
+        "rows": [
+          [
+            "root-0",
+            -1.2344652536370229
+          ],
+          [
+            "root-1",
+            -0.7983661388303496
+          ],
+          [
+            "root-2",
+            -1.074000581443777
+          ],
+          [
+            "root-3",
+            -1.15200309344505
+          ],
+          [
+            "root-4",
+            -1.3219280948873624
+          ]
+        ]
+      }
+    ],
+    "rival": {
+      "after": "enabled",
+      "before": "rival",
+      "contrast": "rival_control",
+      "coverage": {
+        "both_absent": 0,
+        "degraded": 2,
+        "equal": 1,
+        "gained_coverage": 0,
+        "gross_gain": 0.16046467219324612,
+        "gross_loss": 1.0780025120012728,
+        "improved": 2,
+        "lost_coverage": 0,
+        "net": -0.9175378398080267,
+        "scored_pairs": 5
+      },
+      "deltas": [
+        [
+          "root-0",
+          0.08246216019197283
+        ],
+        [
+          "root-1",
+          0.0
+        ],
+        [
+          "root-2",
+          -0.07800251200127306
+        ],
+        [
+          "root-3",
+          0.07800251200127328
+        ],
+        [
+          "root-4",
+          -0.9999999999999998
+        ]
+      ],
+      "effect": -0.9175378398080267,
+      "excluded": 0,
+      "paired_totals": [
+        -5.580763162243562,
+        -6.498301002051589
+      ],
+      "plan_pin": "86ed2459380eaa923c138ac15e34a67e70218acc7443b6300431a5bf8464de1b",
+      "receipts": [
+        "137b20870d422ba81f5cf198570eeeb53cca5f01156a5b79c06876e675ee9a3a",
+        "e91dd35fd1349a466feccfdaa6420a38d9fbb4263046a6eb6ef6b63dd1bc7500"
+      ]
+    },
+    "shuffled": {
+      "after": "enabled",
+      "before": "shuffled",
+      "contrast": "shuffled_control",
+      "coverage": {
+        "both_absent": 0,
+        "degraded": 3,
+        "equal": 0,
+        "gained_coverage": 0,
+        "gross_gain": 1.2579811781075083,
+        "gross_loss": 1.3093280581077287,
+        "improved": 2,
+        "lost_coverage": 0,
+        "net": -0.05134688000022036,
+        "scored_pairs": 5
+      },
+      "deltas": [
+        [
+          "root-0",
+          0.7104933828050148
+        ],
+        [
+          "root-1",
+          -0.23132554610645584
+        ],
+        [
+          "root-2",
+          -0.07800251200127306
+        ],
+        [
+          "root-3",
+          0.5474877953024935
+        ],
+        [
+          "root-4",
+          -0.9999999999999998
+        ]
+      ],
+      "effect": -0.05134688000022036,
+      "excluded": 0,
+      "paired_totals": [
+        -6.446954122051369,
+        -6.498301002051589
+      ],
+      "plan_pin": "86ed2459380eaa923c138ac15e34a67e70218acc7443b6300431a5bf8464de1b",
+      "receipts": [
+        "a157bfceeb234f279e20dcdd4820a184c7148948452921bc9ceeaa0f87156d4c",
+        "e91dd35fd1349a466feccfdaa6420a38d9fbb4263046a6eb6ef6b63dd1bc7500"
+      ]
+    }
+  },
+  "invent004": {
+    "acquisition": {
+      "measured": {
+        "after": "offered",
+        "before": "denied",
+        "contrast": "acquisition",
+        "coverage": {
+          "both_absent": 0,
+          "degraded": 0,
+          "equal": 0,
+          "gained_coverage": 0,
+          "gross_gain": 1.0,
+          "gross_loss": 0.0,
+          "improved": 1,
+          "lost_coverage": 0,
+          "net": 1.0,
+          "scored_pairs": 1
+        },
+        "deltas": [
+          [
+            "x*x*y",
+            1.0
+          ]
+        ],
+        "effect": 1.0,
+        "excluded": 0,
+        "paired_totals": [
+          0.0,
+          1.0
+        ],
+        "plan_pin": "25efc9edd0531a756166fa7a2da4e8b50dd193b562988f091173d4fc7f738fb1",
+        "receipts": [
+          "b174006e1b5a0e1d1f5953324927bf46ee4d30263f209d1b04eac42f1c758017",
+          "e641970eecf3f34f89fb215850a6eae519eb5b329e1651ee8502bca0ca34937c"
+        ]
+      },
+      "plan": {
+        "assumptions": "One diagnostic search with a larger available instruction vocabulary when offered. Unequal candidate and visit counts. No constant-work or lifetime savings claim.",
+        "budget": "size 3, child fuel 96, full arm-specific enumeration",
+        "cases": [
+          "x*x*y"
+        ],
+        "consumer": "square-times search",
+        "evidence_pin": "a234c56748d8d72c97c25ba4f1c91e9688156949ef2bd15430ac617824e646cf",
+        "interventions": {
+          "denied": "bc4b840123323846c9ba793829b5e4c037cd047864dad146e9daaa336fdb3ad4",
+          "offered": "6d6535f01ecf525bad012308c01fdd86b94fc17bc73e1796b950140b5abbb350"
+        },
+        "origin_pin": "043de8465bac0fa9778c2345ed03306e7fd5f5f153331f6f96a6ec4e09686eff",
+        "producer": "INVENT-004/audit",
+        "protocol": "LEARN-CREDIT/1",
+        "seed": null,
+        "unit": "qualified acquisition",
+        "use_id": "discovery/offer"
+      },
+      "receipts": [
+        {
+          "arm": "denied",
+          "digest": "b174006e1b5a0e1d1f5953324927bf46ee4d30263f209d1b04eac42f1c758017",
+          "intervention_pin": "bc4b840123323846c9ba793829b5e4c037cd047864dad146e9daaa336fdb3ad4",
+          "plan_pin": "25efc9edd0531a756166fa7a2da4e8b50dd193b562988f091173d4fc7f738fb1",
+          "rows": [
+            [
+              "x*x*y",
+              0.0
+            ]
+          ]
+        },
+        {
+          "arm": "offered",
+          "digest": "e641970eecf3f34f89fb215850a6eae519eb5b329e1651ee8502bca0ca34937c",
+          "intervention_pin": "6d6535f01ecf525bad012308c01fdd86b94fc17bc73e1796b950140b5abbb350",
+          "plan_pin": "25efc9edd0531a756166fa7a2da4e8b50dd193b562988f091173d4fc7f738fb1",
+          "rows": [
+            [
+              "x*x*y",
+              1.0
+            ]
+          ]
+        }
+      ]
+    },
+    "conditional_accuracy": {
+      "measured": {
+        "after": "alternative",
+        "before": "reference",
+        "contrast": "computational",
+        "coverage": {
+          "both_absent": 0,
+          "degraded": 0,
+          "equal": 36,
+          "gained_coverage": 13,
+          "gross_gain": 0.0,
+          "gross_loss": 0.0,
+          "improved": 0,
+          "lost_coverage": 0,
+          "net": 0.0,
+          "scored_pairs": 36
+        },
+        "deltas": [
+          [
+            "0^0",
+            0.0
+          ],
+          [
+            "0^1",
+            0.0
+          ],
+          [
+            "0^2",
+            0.0
+          ],
+          [
+            "0^3",
+            0.0
+          ],
+          [
+            "0^4",
+            0.0
+          ],
+          [
+            "0^5",
+            0.0
+          ],
+          [
+            "0^6",
+            0.0
+          ],
+          [
+            "1^0",
+            0.0
+          ],
+          [
+            "1^1",
+            0.0
+          ],
+          [
+            "1^2",
+            0.0
+          ],
+          [
+            "1^3",
+            0.0
+          ],
+          [
+            "1^4",
+            0.0
+          ],
+          [
+            "1^5",
+            0.0
+          ],
+          [
+            "1^6",
+            0.0
+          ],
+          [
+            "2^0",
+            0.0
+          ],
+          [
+            "2^1",
+            0.0
+          ],
+          [
+            "2^2",
+            0.0
+          ],
+          [
+            "2^3",
+            0.0
+          ],
+          [
+            "2^4",
+            0.0
+          ],
+          [
+            "2^5",
+            0.0
+          ],
+          [
+            "2^6",
+            null
+          ],
+          [
+            "3^0",
+            0.0
+          ],
+          [
+            "3^1",
+            0.0
+          ],
+          [
+            "3^2",
+            0.0
+          ],
+          [
+            "3^3",
+            0.0
+          ],
+          [
+            "3^4",
+            0.0
+          ],
+          [
+            "3^5",
+            null
+          ],
+          [
+            "3^6",
+            null
+          ],
+          [
+            "4^0",
+            0.0
+          ],
+          [
+            "4^1",
+            0.0
+          ],
+          [
+            "4^2",
+            0.0
+          ],
+          [
+            "4^3",
+            0.0
+          ],
+          [
+            "4^4",
+            null
+          ],
+          [
+            "4^5",
+            null
+          ],
+          [
+            "4^6",
+            null
+          ],
+          [
+            "5^0",
+            0.0
+          ],
+          [
+            "5^1",
+            0.0
+          ],
+          [
+            "5^2",
+            0.0
+          ],
+          [
+            "5^3",
+            0.0
+          ],
+          [
+            "5^4",
+            null
+          ],
+          [
+            "5^5",
+            null
+          ],
+          [
+            "5^6",
+            null
+          ],
+          [
+            "6^0",
+            0.0
+          ],
+          [
+            "6^1",
+            0.0
+          ],
+          [
+            "6^2",
+            0.0
+          ],
+          [
+            "6^3",
+            null
+          ],
+          [
+            "6^4",
+            null
+          ],
+          [
+            "6^5",
+            null
+          ],
+          [
+            "6^6",
+            null
+          ]
+        ],
+        "effect": 0.0,
+        "excluded": 0,
+        "paired_totals": [
+          36.0,
+          36.0
+        ],
+        "plan_pin": "32c19655e1b0a1b4071ff4290ba17a96181ad957792794379d22469d6293edd6",
+        "receipts": [
+          "9ddce633cf67e592c88d9ad86817d8987bda74fbfc86dc2b9f607d857fd1f5e1",
+          "b18177c43e5fa32d3050fa31d155c2e2042685dd03d37a4ac90551b84a04b3ad"
+        ]
+      },
+      "plan": {
+        "assumptions": "Same child substitution, no output means missing correctness.",
+        "budget": "child fuel 96",
+        "cases": [
+          "0^0",
+          "0^1",
+          "0^2",
+          "0^3",
+          "0^4",
+          "0^5",
+          "0^6",
+          "1^0",
+          "1^1",
+          "1^2",
+          "1^3",
+          "1^4",
+          "1^5",
+          "1^6",
+          "2^0",
+          "2^1",
+          "2^2",
+          "2^3",
+          "2^4",
+          "2^5",
+          "2^6",
+          "3^0",
+          "3^1",
+          "3^2",
+          "3^3",
+          "3^4",
+          "3^5",
+          "3^6",
+          "4^0",
+          "4^1",
+          "4^2",
+          "4^3",
+          "4^4",
+          "4^5",
+          "4^6",
+          "5^0",
+          "5^1",
+          "5^2",
+          "5^3",
+          "5^4",
+          "5^5",
+          "5^6",
+          "6^0",
+          "6^1",
+          "6^2",
+          "6^3",
+          "6^4",
+          "6^5",
+          "6^6"
+        ],
+        "consumer": "power caller",
+        "evidence_pin": "0877c2928aa982f7cdb03f332d62570cf589e9d77ceb7d29b7a18c58564f69b5",
+        "interventions": {
+          "alternative": "a43a044e5841f8f9cc384f653d7ab511992b23f8fb2dc0c333be0279ed7c62dd",
+          "reference": "7d9355d2db157a0c728fdb73d0d64e8ddd5c93ab77c1d3915a185b7ae5865dd6"
+        },
+        "origin_pin": "3c22cb949d884621744171d2f5ce2e57bb8a20167668f72204b8e95eee6269be",
+        "producer": "INVENT-004/retry",
+        "protocol": "LEARN-CREDIT/1",
+        "seed": null,
+        "unit": "correct conditional on completion",
+        "use_id": "power/child-slot"
+      },
+      "receipts": [
+        {
+          "arm": "reference",
+          "digest": "9ddce633cf67e592c88d9ad86817d8987bda74fbfc86dc2b9f607d857fd1f5e1",
+          "intervention_pin": "7d9355d2db157a0c728fdb73d0d64e8ddd5c93ab77c1d3915a185b7ae5865dd6",
+          "plan_pin": "32c19655e1b0a1b4071ff4290ba17a96181ad957792794379d22469d6293edd6",
+          "rows": [
+            [
+              "0^0",
+              1.0
+            ],
+            [
+              "0^1",
+              1.0
+            ],
+            [
+              "0^2",
+              1.0
+            ],
+            [
+              "0^3",
+              1.0
+            ],
+            [
+              "0^4",
+              1.0
+            ],
+            [
+              "0^5",
+              1.0
+            ],
+            [
+              "0^6",
+              1.0
+            ],
+            [
+              "1^0",
+              1.0
+            ],
+            [
+              "1^1",
+              1.0
+            ],
+            [
+              "1^2",
+              1.0
+            ],
+            [
+              "1^3",
+              1.0
+            ],
+            [
+              "1^4",
+              1.0
+            ],
+            [
+              "1^5",
+              1.0
+            ],
+            [
+              "1^6",
+              1.0
+            ],
+            [
+              "2^0",
+              1.0
+            ],
+            [
+              "2^1",
+              1.0
+            ],
+            [
+              "2^2",
+              1.0
+            ],
+            [
+              "2^3",
+              1.0
+            ],
+            [
+              "2^4",
+              1.0
+            ],
+            [
+              "2^5",
+              1.0
+            ],
+            [
+              "2^6",
+              null
+            ],
+            [
+              "3^0",
+              1.0
+            ],
+            [
+              "3^1",
+              1.0
+            ],
+            [
+              "3^2",
+              1.0
+            ],
+            [
+              "3^3",
+              1.0
+            ],
+            [
+              "3^4",
+              1.0
+            ],
+            [
+              "3^5",
+              null
+            ],
+            [
+              "3^6",
+              null
+            ],
+            [
+              "4^0",
+              1.0
+            ],
+            [
+              "4^1",
+              1.0
+            ],
+            [
+              "4^2",
+              1.0
+            ],
+            [
+              "4^3",
+              1.0
+            ],
+            [
+              "4^4",
+              null
+            ],
+            [
+              "4^5",
+              null
+            ],
+            [
+              "4^6",
+              null
+            ],
+            [
+              "5^0",
+              1.0
+            ],
+            [
+              "5^1",
+              1.0
+            ],
+            [
+              "5^2",
+              1.0
+            ],
+            [
+              "5^3",
+              1.0
+            ],
+            [
+              "5^4",
+              null
+            ],
+            [
+              "5^5",
+              null
+            ],
+            [
+              "5^6",
+              null
+            ],
+            [
+              "6^0",
+              1.0
+            ],
+            [
+              "6^1",
+              1.0
+            ],
+            [
+              "6^2",
+              1.0
+            ],
+            [
+              "6^3",
+              null
+            ],
+            [
+              "6^4",
+              null
+            ],
+            [
+              "6^5",
+              null
+            ],
+            [
+              "6^6",
+              null
+            ]
+          ]
+        },
+        {
+          "arm": "alternative",
+          "digest": "b18177c43e5fa32d3050fa31d155c2e2042685dd03d37a4ac90551b84a04b3ad",
+          "intervention_pin": "a43a044e5841f8f9cc384f653d7ab511992b23f8fb2dc0c333be0279ed7c62dd",
+          "plan_pin": "32c19655e1b0a1b4071ff4290ba17a96181ad957792794379d22469d6293edd6",
+          "rows": [
+            [
+              "0^0",
+              1.0
+            ],
+            [
+              "0^1",
+              1.0
+            ],
+            [
+              "0^2",
+              1.0
+            ],
+            [
+              "0^3",
+              1.0
+            ],
+            [
+              "0^4",
+              1.0
+            ],
+            [
+              "0^5",
+              1.0
+            ],
+            [
+              "0^6",
+              1.0
+            ],
+            [
+              "1^0",
+              1.0
+            ],
+            [
+              "1^1",
+              1.0
+            ],
+            [
+              "1^2",
+              1.0
+            ],
+            [
+              "1^3",
+              1.0
+            ],
+            [
+              "1^4",
+              1.0
+            ],
+            [
+              "1^5",
+              1.0
+            ],
+            [
+              "1^6",
+              1.0
+            ],
+            [
+              "2^0",
+              1.0
+            ],
+            [
+              "2^1",
+              1.0
+            ],
+            [
+              "2^2",
+              1.0
+            ],
+            [
+              "2^3",
+              1.0
+            ],
+            [
+              "2^4",
+              1.0
+            ],
+            [
+              "2^5",
+              1.0
+            ],
+            [
+              "2^6",
+              1.0
+            ],
+            [
+              "3^0",
+              1.0
+            ],
+            [
+              "3^1",
+              1.0
+            ],
+            [
+              "3^2",
+              1.0
+            ],
+            [
+              "3^3",
+              1.0
+            ],
+            [
+              "3^4",
+              1.0
+            ],
+            [
+              "3^5",
+              1.0
+            ],
+            [
+              "3^6",
+              1.0
+            ],
+            [
+              "4^0",
+              1.0
+            ],
+            [
+              "4^1",
+              1.0
+            ],
+            [
+              "4^2",
+              1.0
+            ],
+            [
+              "4^3",
+              1.0
+            ],
+            [
+              "4^4",
+              1.0
+            ],
+            [
+              "4^5",
+              1.0
+            ],
+            [
+              "4^6",
+              1.0
+            ],
+            [
+              "5^0",
+              1.0
+            ],
+            [
+              "5^1",
+              1.0
+            ],
+            [
+              "5^2",
+              1.0
+            ],
+            [
+              "5^3",
+              1.0
+            ],
+            [
+              "5^4",
+              1.0
+            ],
+            [
+              "5^5",
+              1.0
+            ],
+            [
+              "5^6",
+              1.0
+            ],
+            [
+              "6^0",
+              1.0
+            ],
+            [
+              "6^1",
+              1.0
+            ],
+            [
+              "6^2",
+              1.0
+            ],
+            [
+              "6^3",
+              1.0
+            ],
+            [
+              "6^4",
+              1.0
+            ],
+            [
+              "6^5",
+              1.0
+            ],
+            [
+              "6^6",
+              1.0
+            ]
+          ]
+        }
+      ]
+    },
+    "denied_cost": {
+      "candidates": 1304172,
+      "fitted": 0,
+      "graphs": 1960,
+      "total": 0,
+      "visits": 38663591
+    },
+    "feasibility": {
+      "measured": {
+        "after": "alternative",
+        "before": "reference",
+        "contrast": "computational",
+        "coverage": {
+          "both_absent": 0,
+          "degraded": 0,
+          "equal": 36,
+          "gained_coverage": 0,
+          "gross_gain": 13.0,
+          "gross_loss": 0.0,
+          "improved": 13,
+          "lost_coverage": 0,
+          "net": 13.0,
+          "scored_pairs": 49
+        },
+        "deltas": [
+          [
+            "0^0",
+            0.0
+          ],
+          [
+            "0^1",
+            0.0
+          ],
+          [
+            "0^2",
+            0.0
+          ],
+          [
+            "0^3",
+            0.0
+          ],
+          [
+            "0^4",
+            0.0
+          ],
+          [
+            "0^5",
+            0.0
+          ],
+          [
+            "0^6",
+            0.0
+          ],
+          [
+            "1^0",
+            0.0
+          ],
+          [
+            "1^1",
+            0.0
+          ],
+          [
+            "1^2",
+            0.0
+          ],
+          [
+            "1^3",
+            0.0
+          ],
+          [
+            "1^4",
+            0.0
+          ],
+          [
+            "1^5",
+            0.0
+          ],
+          [
+            "1^6",
+            0.0
+          ],
+          [
+            "2^0",
+            0.0
+          ],
+          [
+            "2^1",
+            0.0
+          ],
+          [
+            "2^2",
+            0.0
+          ],
+          [
+            "2^3",
+            0.0
+          ],
+          [
+            "2^4",
+            0.0
+          ],
+          [
+            "2^5",
+            0.0
+          ],
+          [
+            "2^6",
+            1.0
+          ],
+          [
+            "3^0",
+            0.0
+          ],
+          [
+            "3^1",
+            0.0
+          ],
+          [
+            "3^2",
+            0.0
+          ],
+          [
+            "3^3",
+            0.0
+          ],
+          [
+            "3^4",
+            0.0
+          ],
+          [
+            "3^5",
+            1.0
+          ],
+          [
+            "3^6",
+            1.0
+          ],
+          [
+            "4^0",
+            0.0
+          ],
+          [
+            "4^1",
+            0.0
+          ],
+          [
+            "4^2",
+            0.0
+          ],
+          [
+            "4^3",
+            0.0
+          ],
+          [
+            "4^4",
+            1.0
+          ],
+          [
+            "4^5",
+            1.0
+          ],
+          [
+            "4^6",
+            1.0
+          ],
+          [
+            "5^0",
+            0.0
+          ],
+          [
+            "5^1",
+            0.0
+          ],
+          [
+            "5^2",
+            0.0
+          ],
+          [
+            "5^3",
+            0.0
+          ],
+          [
+            "5^4",
+            1.0
+          ],
+          [
+            "5^5",
+            1.0
+          ],
+          [
+            "5^6",
+            1.0
+          ],
+          [
+            "6^0",
+            0.0
+          ],
+          [
+            "6^1",
+            0.0
+          ],
+          [
+            "6^2",
+            0.0
+          ],
+          [
+            "6^3",
+            1.0
+          ],
+          [
+            "6^4",
+            1.0
+          ],
+          [
+            "6^5",
+            1.0
+          ],
+          [
+            "6^6",
+            1.0
+          ]
+        ],
+        "effect": 13.0,
+        "excluded": 0,
+        "paired_totals": [
+          36.0,
+          49.0
+        ],
+        "plan_pin": "9809dd2a3d69fde03451f8a0acc15b1dd789ad57d21c6f509639a4ffe60a6d78",
+        "receipts": [
+          "1e125d90237213b34bc8253089957b4bf0d35fbc4144e842e770f0ffae26f29a",
+          "798e4bb047c4ef92e23cacec6a2ca5278671c7639dd22a073eea85680a8f1820"
+        ]
+      },
+      "plan": {
+        "assumptions": "Counterfactual helper replacement with caller and inputs fixed. Failure to finish is an observed feasibility failure. The 32768-fuel run is a diagnostic only.",
+        "budget": "child fuel 96",
+        "cases": [
+          "0^0",
+          "0^1",
+          "0^2",
+          "0^3",
+          "0^4",
+          "0^5",
+          "0^6",
+          "1^0",
+          "1^1",
+          "1^2",
+          "1^3",
+          "1^4",
+          "1^5",
+          "1^6",
+          "2^0",
+          "2^1",
+          "2^2",
+          "2^3",
+          "2^4",
+          "2^5",
+          "2^6",
+          "3^0",
+          "3^1",
+          "3^2",
+          "3^3",
+          "3^4",
+          "3^5",
+          "3^6",
+          "4^0",
+          "4^1",
+          "4^2",
+          "4^3",
+          "4^4",
+          "4^5",
+          "4^6",
+          "5^0",
+          "5^1",
+          "5^2",
+          "5^3",
+          "5^4",
+          "5^5",
+          "5^6",
+          "6^0",
+          "6^1",
+          "6^2",
+          "6^3",
+          "6^4",
+          "6^5",
+          "6^6"
+        ],
+        "consumer": "power caller",
+        "evidence_pin": "0877c2928aa982f7cdb03f332d62570cf589e9d77ceb7d29b7a18c58564f69b5",
+        "interventions": {
+          "alternative": "a43a044e5841f8f9cc384f653d7ab511992b23f8fb2dc0c333be0279ed7c62dd",
+          "reference": "7d9355d2db157a0c728fdb73d0d64e8ddd5c93ab77c1d3915a185b7ae5865dd6"
+        },
+        "origin_pin": "3c22cb949d884621744171d2f5ce2e57bb8a20167668f72204b8e95eee6269be",
+        "producer": "INVENT-004/retry",
+        "protocol": "LEARN-CREDIT/1",
+        "seed": null,
+        "unit": "completed correctly at fixed fuel",
+        "use_id": "power/child-slot"
+      },
+      "receipts": [
+        {
+          "arm": "reference",
+          "digest": "1e125d90237213b34bc8253089957b4bf0d35fbc4144e842e770f0ffae26f29a",
+          "intervention_pin": "7d9355d2db157a0c728fdb73d0d64e8ddd5c93ab77c1d3915a185b7ae5865dd6",
+          "plan_pin": "9809dd2a3d69fde03451f8a0acc15b1dd789ad57d21c6f509639a4ffe60a6d78",
+          "rows": [
+            [
+              "0^0",
+              1.0
+            ],
+            [
+              "0^1",
+              1.0
+            ],
+            [
+              "0^2",
+              1.0
+            ],
+            [
+              "0^3",
+              1.0
+            ],
+            [
+              "0^4",
+              1.0
+            ],
+            [
+              "0^5",
+              1.0
+            ],
+            [
+              "0^6",
+              1.0
+            ],
+            [
+              "1^0",
+              1.0
+            ],
+            [
+              "1^1",
+              1.0
+            ],
+            [
+              "1^2",
+              1.0
+            ],
+            [
+              "1^3",
+              1.0
+            ],
+            [
+              "1^4",
+              1.0
+            ],
+            [
+              "1^5",
+              1.0
+            ],
+            [
+              "1^6",
+              1.0
+            ],
+            [
+              "2^0",
+              1.0
+            ],
+            [
+              "2^1",
+              1.0
+            ],
+            [
+              "2^2",
+              1.0
+            ],
+            [
+              "2^3",
+              1.0
+            ],
+            [
+              "2^4",
+              1.0
+            ],
+            [
+              "2^5",
+              1.0
+            ],
+            [
+              "2^6",
+              0.0
+            ],
+            [
+              "3^0",
+              1.0
+            ],
+            [
+              "3^1",
+              1.0
+            ],
+            [
+              "3^2",
+              1.0
+            ],
+            [
+              "3^3",
+              1.0
+            ],
+            [
+              "3^4",
+              1.0
+            ],
+            [
+              "3^5",
+              0.0
+            ],
+            [
+              "3^6",
+              0.0
+            ],
+            [
+              "4^0",
+              1.0
+            ],
+            [
+              "4^1",
+              1.0
+            ],
+            [
+              "4^2",
+              1.0
+            ],
+            [
+              "4^3",
+              1.0
+            ],
+            [
+              "4^4",
+              0.0
+            ],
+            [
+              "4^5",
+              0.0
+            ],
+            [
+              "4^6",
+              0.0
+            ],
+            [
+              "5^0",
+              1.0
+            ],
+            [
+              "5^1",
+              1.0
+            ],
+            [
+              "5^2",
+              1.0
+            ],
+            [
+              "5^3",
+              1.0
+            ],
+            [
+              "5^4",
+              0.0
+            ],
+            [
+              "5^5",
+              0.0
+            ],
+            [
+              "5^6",
+              0.0
+            ],
+            [
+              "6^0",
+              1.0
+            ],
+            [
+              "6^1",
+              1.0
+            ],
+            [
+              "6^2",
+              1.0
+            ],
+            [
+              "6^3",
+              0.0
+            ],
+            [
+              "6^4",
+              0.0
+            ],
+            [
+              "6^5",
+              0.0
+            ],
+            [
+              "6^6",
+              0.0
+            ]
+          ]
+        },
+        {
+          "arm": "alternative",
+          "digest": "798e4bb047c4ef92e23cacec6a2ca5278671c7639dd22a073eea85680a8f1820",
+          "intervention_pin": "a43a044e5841f8f9cc384f653d7ab511992b23f8fb2dc0c333be0279ed7c62dd",
+          "plan_pin": "9809dd2a3d69fde03451f8a0acc15b1dd789ad57d21c6f509639a4ffe60a6d78",
+          "rows": [
+            [
+              "0^0",
+              1.0
+            ],
+            [
+              "0^1",
+              1.0
+            ],
+            [
+              "0^2",
+              1.0
+            ],
+            [
+              "0^3",
+              1.0
+            ],
+            [
+              "0^4",
+              1.0
+            ],
+            [
+              "0^5",
+              1.0
+            ],
+            [
+              "0^6",
+              1.0
+            ],
+            [
+              "1^0",
+              1.0
+            ],
+            [
+              "1^1",
+              1.0
+            ],
+            [
+              "1^2",
+              1.0
+            ],
+            [
+              "1^3",
+              1.0
+            ],
+            [
+              "1^4",
+              1.0
+            ],
+            [
+              "1^5",
+              1.0
+            ],
+            [
+              "1^6",
+              1.0
+            ],
+            [
+              "2^0",
+              1.0
+            ],
+            [
+              "2^1",
+              1.0
+            ],
+            [
+              "2^2",
+              1.0
+            ],
+            [
+              "2^3",
+              1.0
+            ],
+            [
+              "2^4",
+              1.0
+            ],
+            [
+              "2^5",
+              1.0
+            ],
+            [
+              "2^6",
+              1.0
+            ],
+            [
+              "3^0",
+              1.0
+            ],
+            [
+              "3^1",
+              1.0
+            ],
+            [
+              "3^2",
+              1.0
+            ],
+            [
+              "3^3",
+              1.0
+            ],
+            [
+              "3^4",
+              1.0
+            ],
+            [
+              "3^5",
+              1.0
+            ],
+            [
+              "3^6",
+              1.0
+            ],
+            [
+              "4^0",
+              1.0
+            ],
+            [
+              "4^1",
+              1.0
+            ],
+            [
+              "4^2",
+              1.0
+            ],
+            [
+              "4^3",
+              1.0
+            ],
+            [
+              "4^4",
+              1.0
+            ],
+            [
+              "4^5",
+              1.0
+            ],
+            [
+              "4^6",
+              1.0
+            ],
+            [
+              "5^0",
+              1.0
+            ],
+            [
+              "5^1",
+              1.0
+            ],
+            [
+              "5^2",
+              1.0
+            ],
+            [
+              "5^3",
+              1.0
+            ],
+            [
+              "5^4",
+              1.0
+            ],
+            [
+              "5^5",
+              1.0
+            ],
+            [
+              "5^6",
+              1.0
+            ],
+            [
+              "6^0",
+              1.0
+            ],
+            [
+              "6^1",
+              1.0
+            ],
+            [
+              "6^2",
+              1.0
+            ],
+            [
+              "6^3",
+              1.0
+            ],
+            [
+              "6^4",
+              1.0
+            ],
+            [
+              "6^5",
+              1.0
+            ],
+            [
+              "6^6",
+              1.0
+            ]
+          ]
+        }
+      ]
+    },
+    "held_cases": 100,
+    "larger_budget_correct": 49,
+    "offered_cost": {
+      "candidates": 2352564,
+      "fitted": 290,
+      "graphs": 1960,
+      "total": 172,
+      "visits": 101358618
+    },
+    "work": {
+      "measured": {
+        "after": "alternative",
+        "before": "reference",
+        "contrast": "computational",
+        "coverage": {
+          "both_absent": 0,
+          "degraded": 11,
+          "equal": 13,
+          "gained_coverage": 0,
+          "gross_gain": 1472.0,
+          "gross_loss": 95.0,
+          "improved": 25,
+          "lost_coverage": 0,
+          "net": 1377.0,
+          "scored_pairs": 49
+        },
+        "deltas": [
+          [
+            "0^0",
+            0.0
+          ],
+          [
+            "0^1",
+            3.0
+          ],
+          [
+            "0^2",
+            3.0
+          ],
+          [
+            "0^3",
+            3.0
+          ],
+          [
+            "0^4",
+            3.0
+          ],
+          [
+            "0^5",
+            3.0
+          ],
+          [
+            "0^6",
+            3.0
+          ],
+          [
+            "1^0",
+            0.0
+          ],
+          [
+            "1^1",
+            0.0
+          ],
+          [
+            "1^2",
+            0.0
+          ],
+          [
+            "1^3",
+            0.0
+          ],
+          [
+            "1^4",
+            0.0
+          ],
+          [
+            "1^5",
+            0.0
+          ],
+          [
+            "1^6",
+            0.0
+          ],
+          [
+            "2^0",
+            0.0
+          ],
+          [
+            "2^1",
+            -3.0
+          ],
+          [
+            "2^2",
+            -3.0
+          ],
+          [
+            "2^3",
+            3.0
+          ],
+          [
+            "2^4",
+            21.0
+          ],
+          [
+            "2^5",
+            63.0
+          ],
+          [
+            "2^6",
+            151.0
+          ],
+          [
+            "3^0",
+            0.0
+          ],
+          [
+            "3^1",
+            -6.0
+          ],
+          [
+            "3^2",
+            -6.0
+          ],
+          [
+            "3^3",
+            12.0
+          ],
+          [
+            "3^4",
+            84.0
+          ],
+          [
+            "3^5",
+            169.0
+          ],
+          [
+            "3^6",
+            156.0
+          ],
+          [
+            "4^0",
+            0.0
+          ],
+          [
+            "4^1",
+            -9.0
+          ],
+          [
+            "4^2",
+            -9.0
+          ],
+          [
+            "4^3",
+            27.0
+          ],
+          [
+            "4^4",
+            109.0
+          ],
+          [
+            "4^5",
+            93.0
+          ],
+          [
+            "4^6",
+            77.0
+          ],
+          [
+            "5^0",
+            0.0
+          ],
+          [
+            "5^1",
+            -12.0
+          ],
+          [
+            "5^2",
+            -12.0
+          ],
+          [
+            "5^3",
+            48.0
+          ],
+          [
+            "5^4",
+            127.0
+          ],
+          [
+            "5^5",
+            108.0
+          ],
+          [
+            "5^6",
+            89.0
+          ],
+          [
+            "6^0",
+            0.0
+          ],
+          [
+            "6^1",
+            -15.0
+          ],
+          [
+            "6^2",
+            -15.0
+          ],
+          [
+            "6^3",
+            61.0
+          ],
+          [
+            "6^4",
+            39.0
+          ],
+          [
+            "6^5",
+            17.0
+          ],
+          [
+            "6^6",
+            -5.0
+          ]
+        ],
+        "effect": 1377.0,
+        "excluded": 0,
+        "paired_totals": [
+          -3337.0,
+          -1960.0
+        ],
+        "plan_pin": "08d5a233b660b899596427ca9fa41ab5c3f65aa3b30f6581d54e57d406e36402",
+        "receipts": [
+          "b2102b8da28d6015a11526c57a402d879e286672ec4b33bbe24436f7584c1b52",
+          "daf2277062cfcdaad8917dd5b34870946d97ef75e8b4d7b37d913209be66ceac"
+        ]
+      },
+      "plan": {
+        "assumptions": "Same child substitution, counts work even when execution fails.",
+        "budget": "child fuel 96",
+        "cases": [
+          "0^0",
+          "0^1",
+          "0^2",
+          "0^3",
+          "0^4",
+          "0^5",
+          "0^6",
+          "1^0",
+          "1^1",
+          "1^2",
+          "1^3",
+          "1^4",
+          "1^5",
+          "1^6",
+          "2^0",
+          "2^1",
+          "2^2",
+          "2^3",
+          "2^4",
+          "2^5",
+          "2^6",
+          "3^0",
+          "3^1",
+          "3^2",
+          "3^3",
+          "3^4",
+          "3^5",
+          "3^6",
+          "4^0",
+          "4^1",
+          "4^2",
+          "4^3",
+          "4^4",
+          "4^5",
+          "4^6",
+          "5^0",
+          "5^1",
+          "5^2",
+          "5^3",
+          "5^4",
+          "5^5",
+          "5^6",
+          "6^0",
+          "6^1",
+          "6^2",
+          "6^3",
+          "6^4",
+          "6^5",
+          "6^6"
+        ],
+        "consumer": "power caller",
+        "evidence_pin": "0877c2928aa982f7cdb03f332d62570cf589e9d77ceb7d29b7a18c58564f69b5",
+        "interventions": {
+          "alternative": "a43a044e5841f8f9cc384f653d7ab511992b23f8fb2dc0c333be0279ed7c62dd",
+          "reference": "7d9355d2db157a0c728fdb73d0d64e8ddd5c93ab77c1d3915a185b7ae5865dd6"
+        },
+        "origin_pin": "3c22cb949d884621744171d2f5ce2e57bb8a20167668f72204b8e95eee6269be",
+        "producer": "INVENT-004/retry",
+        "protocol": "LEARN-CREDIT/1",
+        "seed": null,
+        "unit": "negative recorded visits",
+        "use_id": "power/child-slot"
+      },
+      "receipts": [
+        {
+          "arm": "reference",
+          "digest": "b2102b8da28d6015a11526c57a402d879e286672ec4b33bbe24436f7584c1b52",
+          "intervention_pin": "7d9355d2db157a0c728fdb73d0d64e8ddd5c93ab77c1d3915a185b7ae5865dd6",
+          "plan_pin": "08d5a233b660b899596427ca9fa41ab5c3f65aa3b30f6581d54e57d406e36402",
+          "rows": [
+            [
+              "0^0",
+              -1.0
+            ],
+            [
+              "0^1",
+              -8.0
+            ],
+            [
+              "0^2",
+              -12.0
+            ],
+            [
+              "0^3",
+              -16.0
+            ],
+            [
+              "0^4",
+              -20.0
+            ],
+            [
+              "0^5",
+              -24.0
+            ],
+            [
+              "0^6",
+              -28.0
+            ],
+            [
+              "1^0",
+              -1.0
+            ],
+            [
+              "1^1",
+              -8.0
+            ],
+            [
+              "1^2",
+              -15.0
+            ],
+            [
+              "1^3",
+              -22.0
+            ],
+            [
+              "1^4",
+              -29.0
+            ],
+            [
+              "1^5",
+              -36.0
+            ],
+            [
+              "1^6",
+              -43.0
+            ],
+            [
+              "2^0",
+              -1.0
+            ],
+            [
+              "2^1",
+              -8.0
+            ],
+            [
+              "2^2",
+              -18.0
+            ],
+            [
+              "2^3",
+              -34.0
+            ],
+            [
+              "2^4",
+              -62.0
+            ],
+            [
+              "2^5",
+              -114.0
+            ],
+            [
+              "2^6",
+              -212.0
+            ],
+            [
+              "3^0",
+              -1.0
+            ],
+            [
+              "3^1",
+              -8.0
+            ],
+            [
+              "3^2",
+              -21.0
+            ],
+            [
+              "3^3",
+              -52.0
+            ],
+            [
+              "3^4",
+              -137.0
+            ],
+            [
+              "3^5",
+              -235.0
+            ],
+            [
+              "3^6",
+              -235.0
+            ],
+            [
+              "4^0",
+              -1.0
+            ],
+            [
+              "4^1",
+              -8.0
+            ],
+            [
+              "4^2",
+              -24.0
+            ],
+            [
+              "4^3",
+              -76.0
+            ],
+            [
+              "4^4",
+              -174.0
+            ],
+            [
+              "4^5",
+              -174.0
+            ],
+            [
+              "4^6",
+              -174.0
+            ],
+            [
+              "5^0",
+              -1.0
+            ],
+            [
+              "5^1",
+              -8.0
+            ],
+            [
+              "5^2",
+              -27.0
+            ],
+            [
+              "5^3",
+              -106.0
+            ],
+            [
+              "5^4",
+              -204.0
+            ],
+            [
+              "5^5",
+              -204.0
+            ],
+            [
+              "5^6",
+              -204.0
+            ],
+            [
+              "6^0",
+              -1.0
+            ],
+            [
+              "6^1",
+              -8.0
+            ],
+            [
+              "6^2",
+              -30.0
+            ],
+            [
+              "6^3",
+              -128.0
+            ],
+            [
+              "6^4",
+              -128.0
+            ],
+            [
+              "6^5",
+              -128.0
+            ],
+            [
+              "6^6",
+              -128.0
+            ]
+          ]
+        },
+        {
+          "arm": "alternative",
+          "digest": "daf2277062cfcdaad8917dd5b34870946d97ef75e8b4d7b37d913209be66ceac",
+          "intervention_pin": "a43a044e5841f8f9cc384f653d7ab511992b23f8fb2dc0c333be0279ed7c62dd",
+          "plan_pin": "08d5a233b660b899596427ca9fa41ab5c3f65aa3b30f6581d54e57d406e36402",
+          "rows": [
+            [
+              "0^0",
+              -1.0
+            ],
+            [
+              "0^1",
+              -5.0
+            ],
+            [
+              "0^2",
+              -9.0
+            ],
+            [
+              "0^3",
+              -13.0
+            ],
+            [
+              "0^4",
+              -17.0
+            ],
+            [
+              "0^5",
+              -21.0
+            ],
+            [
+              "0^6",
+              -25.0
+            ],
+            [
+              "1^0",
+              -1.0
+            ],
+            [
+              "1^1",
+              -8.0
+            ],
+            [
+              "1^2",
+              -15.0
+            ],
+            [
+              "1^3",
+              -22.0
+            ],
+            [
+              "1^4",
+              -29.0
+            ],
+            [
+              "1^5",
+              -36.0
+            ],
+            [
+              "1^6",
+              -43.0
+            ],
+            [
+              "2^0",
+              -1.0
+            ],
+            [
+              "2^1",
+              -11.0
+            ],
+            [
+              "2^2",
+              -21.0
+            ],
+            [
+              "2^3",
+              -31.0
+            ],
+            [
+              "2^4",
+              -41.0
+            ],
+            [
+              "2^5",
+              -51.0
+            ],
+            [
+              "2^6",
+              -61.0
+            ],
+            [
+              "3^0",
+              -1.0
+            ],
+            [
+              "3^1",
+              -14.0
+            ],
+            [
+              "3^2",
+              -27.0
+            ],
+            [
+              "3^3",
+              -40.0
+            ],
+            [
+              "3^4",
+              -53.0
+            ],
+            [
+              "3^5",
+              -66.0
+            ],
+            [
+              "3^6",
+              -79.0
+            ],
+            [
+              "4^0",
+              -1.0
+            ],
+            [
+              "4^1",
+              -17.0
+            ],
+            [
+              "4^2",
+              -33.0
+            ],
+            [
+              "4^3",
+              -49.0
+            ],
+            [
+              "4^4",
+              -65.0
+            ],
+            [
+              "4^5",
+              -81.0
+            ],
+            [
+              "4^6",
+              -97.0
+            ],
+            [
+              "5^0",
+              -1.0
+            ],
+            [
+              "5^1",
+              -20.0
+            ],
+            [
+              "5^2",
+              -39.0
+            ],
+            [
+              "5^3",
+              -58.0
+            ],
+            [
+              "5^4",
+              -77.0
+            ],
+            [
+              "5^5",
+              -96.0
+            ],
+            [
+              "5^6",
+              -115.0
+            ],
+            [
+              "6^0",
+              -1.0
+            ],
+            [
+              "6^1",
+              -23.0
+            ],
+            [
+              "6^2",
+              -45.0
+            ],
+            [
+              "6^3",
+              -67.0
+            ],
+            [
+              "6^4",
+              -89.0
+            ],
+            [
+              "6^5",
+              -111.0
+            ],
+            [
+              "6^6",
+              -133.0
+            ]
+          ]
+        }
+      ]
+    }
+  }
+}

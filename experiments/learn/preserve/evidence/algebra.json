@@ -1,0 +1,1 @@
+{"fresh": [{"attempts": 5622, "states": 653, "steps": 5}, {"attempts": 100000, "states": 22830, "steps": null}, {"attempts": 100000, "states": 18875, "steps": null}], "costs": [9, 8], "transfers": 36, "refused": 36, "step_cuts": 5, "i8_differences": 0, "i16_differences": 8, "example": [-14, -32, null, -624]}

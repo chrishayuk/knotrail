@@ -1,0 +1,23 @@
+{
+  "build": 0.6962216250249185,
+  "controls.run": 2.945508584030904,
+  "game.stage": 2.7817353749996983,
+  "objectives.run": 0.2766681670327671,
+  "reopen": 0.03078908397583291,
+  "replay": 0.29895833297632635,
+  "sizes": {
+    "additional.db": 700416,
+    "arithmetic.db": 86016,
+    "conditions.db": 1802240,
+    "explanation.db": 65536,
+    "incumbent.db": 167936,
+    "lexical.db": 196608,
+    "priority_game.db": 57344,
+    "priority_maths.db": 49152,
+    "proof.db": 69632
+  },
+  "study.frozen_input": 0.8739561249967664,
+  "transfer.lexical": 0.5665907500078902,
+  "transfer.maths": 1.256127375003416,
+  "transport.run": 0.37175783299608156
+}

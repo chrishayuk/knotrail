@@ -1,0 +1,176 @@
+{
+  "numbers": {
+    "cases": 1024,
+    "positives": 424,
+    "report": {
+      "fresh": {
+        "correct": 600,
+        "offered": 0,
+        "pin": "e67dcf365471db9e567915fdfde69e7278d62e627516caed610ff8d919184531",
+        "plan": [
+          {
+            "arg": 0,
+            "op": "Read"
+          },
+          {
+            "arg": 0,
+            "op": "Add"
+          }
+        ],
+        "probes": 89065,
+        "tests": 12288
+      },
+      "raw": {
+        "correct": 600,
+        "offered": 0,
+        "pin": "58fc3e52ecd0fcd58b721bd0b4be047ba930fafe38aa06342a417376c3d4209c",
+        "plan": [
+          {
+            "arg": 0,
+            "op": "Read"
+          },
+          {
+            "arg": 0,
+            "op": "Read"
+          }
+        ],
+        "probes": 738,
+        "tests": 0
+      },
+      "reuse": {
+        "correct": 1024,
+        "offered": 424,
+        "pin": "4487a2a004c4ed87ea8b72158778186a499a7e8e2e90ca5ce8ea3650ae43a47d",
+        "plan": [
+          {
+            "arg": 0,
+            "op": "Subtract"
+          },
+          {
+            "arg": 1,
+            "op": "Subtract"
+          }
+        ],
+        "probes": 797,
+        "tests": 1024
+      },
+      "supplied": {
+        "correct": 1024,
+        "offered": 424,
+        "pin": "39e0700c53e44be6106513985b6938019fd9009aecdf94476ab791999e502388",
+        "plan": [
+          {
+            "arg": 0,
+            "op": "Subtract"
+          },
+          {
+            "arg": 0,
+            "op": "Read"
+          }
+        ],
+        "probes": 797,
+        "tests": 1024
+      }
+    }
+  },
+  "opponent": {
+    "certified": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12
+    ],
+    "errors": 0,
+    "offers": 5486,
+    "pin": "17398992fadeb414c97e3b88393758bf9411f6aa3d331e59434f9e6a60afaa99",
+    "selected": 2587,
+    "tests": 66367
+  },
+  "tokens": {
+    "cases": 512,
+    "positives": 92,
+    "report": {
+      "fresh": {
+        "correct": 512,
+        "offered": 92,
+        "pin": "9180a5808e6a9fabf80f257459384c766f899be7afa0849a5706d588cd40fcbe",
+        "plan": [
+          {
+            "arg": 0,
+            "op": "Subtract"
+          },
+          {
+            "arg": 0,
+            "op": "Read"
+          }
+        ],
+        "probes": 24585019,
+        "shift_correct": 352,
+        "tests": 512
+      },
+      "raw": {
+        "correct": 420,
+        "offered": 0,
+        "pin": "8e25e50ffbac022160fbcb15670c2586783cee7f603e356c05e1eb08bc6ecca0",
+        "plan": [
+          {
+            "arg": 0,
+            "op": "Read"
+          },
+          {
+            "arg": 0,
+            "op": "Read"
+          }
+        ],
+        "probes": 256817,
+        "shift_correct": 420,
+        "tests": 0
+      },
+      "reuse": {
+        "correct": 512,
+        "offered": 92,
+        "pin": "bed66d7def1bb22fb757c80f58c5dcbcee3490e25fbc4faad8e203eda8a6a05a",
+        "plan": [
+          {
+            "arg": 0,
+            "op": "Subtract"
+          },
+          {
+            "arg": 1,
+            "op": "Subtract"
+          }
+        ],
+        "probes": 228021,
+        "shift_correct": 352,
+        "tests": 512
+      },
+      "supplied": {
+        "correct": 512,
+        "offered": 92,
+        "pin": "339c13997b652ff5c570fb07a5cc6b88e7b0135ed0f41f30f1822f72059f6879",
+        "plan": [
+          {
+            "arg": 0,
+            "op": "Subtract"
+          },
+          {
+            "arg": 0,
+            "op": "Read"
+          }
+        ],
+        "probes": 228021,
+        "shift_correct": 352,
+        "tests": 512
+      }
+    }
+  }
+}

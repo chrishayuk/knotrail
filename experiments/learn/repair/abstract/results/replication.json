@@ -1,0 +1,641 @@
+[
+  {
+    "acquired": 13,
+    "actions": 5477,
+    "generation": {
+      "held": "1ea69c800522b04ecb46ddbe82740013d0cef0e31356f1b79f80a3f4e43a33ef",
+      "seed": 150101,
+      "skips": 0,
+      "work": "12672 426229"
+    },
+    "recovered": 13,
+    "replicated": true,
+    "roles": {
+      "actions": 5477,
+      "errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "tests": 271658,
+      "wrong_role": 1951
+    },
+    "roots": 2048,
+    "scores": {
+      "absolute": {
+        "actions": "c1939d40d620dfc33347809364f313f2751854bee2fc416f0d598f8bdbd75e5c",
+        "changes": 225,
+        "errors": 1604,
+        "gains": 74,
+        "hits": 673,
+        "losses": 0,
+        "tests": null,
+        "wins": 1491
+      },
+      "deep": {
+        "actions": "310d743441263c16648e7ee5ba1ddd6f6d50dde29f2acab4b6eb11c22b8d56c3",
+        "changes": 486,
+        "errors": 0,
+        "gains": 269,
+        "hits": 2277,
+        "losses": 0,
+        "tests": 68490,
+        "wins": 1686
+      },
+      "fixed": {
+        "actions": "310d743441263c16648e7ee5ba1ddd6f6d50dde29f2acab4b6eb11c22b8d56c3",
+        "changes": 486,
+        "errors": 0,
+        "gains": 269,
+        "hits": 2277,
+        "losses": 0,
+        "tests": 68490,
+        "wins": 1686
+      },
+      "grid": {
+        "actions": "771d65c718277c0a1b26d37b4bb52ae0f26bc865356589ae60d10ae2fb69b9f0",
+        "changes": 224,
+        "errors": 1058,
+        "gains": 97,
+        "hits": 1219,
+        "losses": 0,
+        "tests": 116946,
+        "wins": 1514
+      },
+      "manual": {
+        "actions": "310d743441263c16648e7ee5ba1ddd6f6d50dde29f2acab4b6eb11c22b8d56c3",
+        "changes": 486,
+        "errors": 0,
+        "gains": 269,
+        "hits": 2277,
+        "losses": 0,
+        "tests": null,
+        "wins": 1686
+      },
+      "original": {
+        "actions": "d542da27c0fb77cec88f886690b318628e7557388dad3a55ad478cd041f5196e",
+        "changes": 0,
+        "errors": 2277,
+        "gains": 0,
+        "hits": 0,
+        "losses": 0,
+        "tests": 0,
+        "wins": 1417
+      },
+      "prefix": {
+        "actions": "771d65c718277c0a1b26d37b4bb52ae0f26bc865356589ae60d10ae2fb69b9f0",
+        "changes": 224,
+        "errors": 1058,
+        "gains": 97,
+        "hits": 1219,
+        "losses": 0,
+        "tests": 116946,
+        "wins": 1514
+      },
+      "primary_scope7x6": {
+        "actions": "7ee69fbe58caadf8dcfceadf2a6bde1377bf6d872db874ca6d62b2a19c6472b7",
+        "changes": 324,
+        "errors": 650,
+        "gains": 155,
+        "hits": 1627,
+        "losses": 0,
+        "tests": null,
+        "wins": 1572
+      },
+      "scramble": {
+        "actions": "d542da27c0fb77cec88f886690b318628e7557388dad3a55ad478cd041f5196e",
+        "changes": 0,
+        "errors": 2277,
+        "gains": 0,
+        "hits": 0,
+        "losses": 0,
+        "tests": 0,
+        "wins": 1417
+      },
+      "supplied": {
+        "actions": "310d743441263c16648e7ee5ba1ddd6f6d50dde29f2acab4b6eb11c22b8d56c3",
+        "changes": 486,
+        "errors": 0,
+        "gains": 269,
+        "hits": 2277,
+        "losses": 0,
+        "tests": 0,
+        "wins": 1686
+      }
+    },
+    "training": {
+      "deep": {
+        "blocks": 7387786190,
+        "cost": 2344011,
+        "pin": "2668855b7f922ba89346e64bc33b8f6f23bc65255dbceeb6f61c443d7653277e",
+        "plan": [
+          {
+            "arg": 0,
+            "op": "Subtract"
+          },
+          {
+            "arg": 1,
+            "op": "Subtract"
+          }
+        ],
+        "probes": 36865992,
+        "qualified": 13
+      },
+      "fixed": {
+        "blocks": 1397479890,
+        "cost": 214608,
+        "pin": "df02a0dc5ca6b646fcb768afd5855c649658752ccaadaee6fa411cdf5880b96a",
+        "plan": [
+          {
+            "arg": 0,
+            "op": "Subtract"
+          },
+          {
+            "arg": 1,
+            "op": "Subtract"
+          }
+        ],
+        "probes": 7127820,
+        "qualified": 13
+      },
+      "grid": {
+        "blocks": 3846979244,
+        "cost": 22480604,
+        "pin": "60ba266beead57efaf268036ecebf49a272fb00c8287e251475272a5eb928d2a",
+        "plan": [
+          {
+            "arg": 0,
+            "op": "Subtract"
+          },
+          {
+            "arg": 1,
+            "op": "Multiply"
+          }
+        ],
+        "probes": 58952505,
+        "qualified": 23
+      },
+      "prefix": {
+        "blocks": 3846979244,
+        "cost": 22480604,
+        "pin": "88e5910e3ae19b1c839d89d02152d94d326aed4f1f189e0de317681d1c2dcd9d",
+        "plan": [
+          {
+            "arg": 0,
+            "op": "Subtract"
+          },
+          {
+            "arg": 1,
+            "op": "Multiply"
+          }
+        ],
+        "probes": 58952505,
+        "qualified": 23
+      },
+      "scramble": {
+        "blocks": 2986233982,
+        "cost": 16197459,
+        "pin": "a79bf7b33ddd3e85e24c3e471a92da58a8f1463e05b6521fff10708d65cd61f7",
+        "plan": [
+          {
+            "arg": 0,
+            "op": "Multiply"
+          },
+          {
+            "arg": 3,
+            "op": "Multiply"
+          }
+        ],
+        "probes": 57297472,
+        "qualified": 0
+      }
+    }
+  },
+  {
+    "acquired": 13,
+    "actions": 5431,
+    "generation": {
+      "held": "9d2456d59b9dae0450257077dcd84421f6e60c7e15151cc9a11c203f51e13c7a",
+      "seed": 150102,
+      "skips": 0,
+      "work": "12695 433066"
+    },
+    "recovered": 13,
+    "replicated": true,
+    "roles": {
+      "actions": 5431,
+      "errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "tests": 268743,
+      "wrong_role": 1864
+    },
+    "roots": 2048,
+    "scores": {
+      "absolute": {
+        "actions": "4a2c3b78f242d49757739267ed7d195e6dc25e081c720e446b8daf3ad98dcff9",
+        "changes": 189,
+        "errors": 1636,
+        "gains": 63,
+        "hits": 658,
+        "losses": 0,
+        "tests": null,
+        "wins": 1502
+      },
+      "deep": {
+        "actions": "f0af78a29ed99dfffdb3cd1875cf8b32ddb92132f981243379b9fa43ef3563e8",
+        "changes": 464,
+        "errors": 0,
+        "gains": 267,
+        "hits": 2294,
+        "losses": 0,
+        "tests": 67902,
+        "wins": 1706
+      },
+      "fixed": {
+        "actions": "f0af78a29ed99dfffdb3cd1875cf8b32ddb92132f981243379b9fa43ef3563e8",
+        "changes": 464,
+        "errors": 0,
+        "gains": 267,
+        "hits": 2294,
+        "losses": 0,
+        "tests": 67902,
+        "wins": 1706
+      },
+      "grid": {
+        "actions": "03dc0b43df21a34f7418d4d64cc363dd9478b251bec02f20f595d2eb1ee3bbf3",
+        "changes": 257,
+        "errors": 978,
+        "gains": 124,
+        "hits": 1316,
+        "losses": 0,
+        "tests": 114019,
+        "wins": 1563
+      },
+      "manual": {
+        "actions": "f0af78a29ed99dfffdb3cd1875cf8b32ddb92132f981243379b9fa43ef3563e8",
+        "changes": 464,
+        "errors": 0,
+        "gains": 267,
+        "hits": 2294,
+        "losses": 0,
+        "tests": null,
+        "wins": 1706
+      },
+      "original": {
+        "actions": "5d571d45b8b39fe62c7e181af9efb366912821acb1dcaa19657dcff032969d3a",
+        "changes": 0,
+        "errors": 2294,
+        "gains": 0,
+        "hits": 0,
+        "losses": 0,
+        "tests": 0,
+        "wins": 1439
+      },
+      "prefix": {
+        "actions": "03dc0b43df21a34f7418d4d64cc363dd9478b251bec02f20f595d2eb1ee3bbf3",
+        "changes": 257,
+        "errors": 978,
+        "gains": 124,
+        "hits": 1316,
+        "losses": 0,
+        "tests": 114019,
+        "wins": 1563
+      },
+      "primary_scope7x6": {
+        "actions": "d2a7a386956eed2b40f686643400b5372603e7ba04862846395958e3e3451580",
+        "changes": 331,
+        "errors": 610,
+        "gains": 168,
+        "hits": 1684,
+        "losses": 0,
+        "tests": null,
+        "wins": 1607
+      },
+      "scramble": {
+        "actions": "5d571d45b8b39fe62c7e181af9efb366912821acb1dcaa19657dcff032969d3a",
+        "changes": 0,
+        "errors": 2294,
+        "gains": 0,
+        "hits": 0,
+        "losses": 0,
+        "tests": 0,
+        "wins": 1439
+      },
+      "supplied": {
+        "actions": "f0af78a29ed99dfffdb3cd1875cf8b32ddb92132f981243379b9fa43ef3563e8",
+        "changes": 464,
+        "errors": 0,
+        "gains": 267,
+        "hits": 2294,
+        "losses": 0,
+        "tests": 0,
+        "wins": 1706
+      }
+    },
+    "training": {
+      "deep": {
+        "blocks": 7765810643,
+        "cost": 2432370,
+        "pin": "1e4df4dcd69f139cf3ae7b61d7925cf71d3d1c4049822dbaaed2bdb43728423c",
+        "plan": [
+          {
+            "arg": 0,
+            "op": "Subtract"
+          },
+          {
+            "arg": 1,
+            "op": "Subtract"
+          }
+        ],
+        "probes": 38209447,
+        "qualified": 13
+      },
+      "fixed": {
+        "blocks": 1386875004,
+        "cost": 217590,
+        "pin": "2b42611bc618cc96ff744e1345e894cf66a81ce9049517b37e101569f673fbeb",
+        "plan": [
+          {
+            "arg": 0,
+            "op": "Subtract"
+          },
+          {
+            "arg": 1,
+            "op": "Subtract"
+          }
+        ],
+        "probes": 7077054,
+        "qualified": 13
+      },
+      "grid": {
+        "blocks": 3850621734,
+        "cost": 22939142,
+        "pin": "1ad12f07963cd93b54b90d9d2548ee8bf14c9e9f2910c6a1e46ce7438242cacd",
+        "plan": [
+          {
+            "arg": 0,
+            "op": "Subtract"
+          },
+          {
+            "arg": 1,
+            "op": "Multiply"
+          }
+        ],
+        "probes": 58947580,
+        "qualified": 23
+      },
+      "prefix": {
+        "blocks": 3850621734,
+        "cost": 22939142,
+        "pin": "e0226873a2d4744b586c8938543713a2b183d16d90b8993ea37ec4cd5e76e5cf",
+        "plan": [
+          {
+            "arg": 0,
+            "op": "Subtract"
+          },
+          {
+            "arg": 1,
+            "op": "Multiply"
+          }
+        ],
+        "probes": 58947580,
+        "qualified": 23
+      },
+      "scramble": {
+        "blocks": 2634905320,
+        "cost": 17098714,
+        "pin": "03080a542824dd32885e110376c71fd5a745a8c0e34f2ef5cdc0aa3f9bf201f1",
+        "plan": [
+          {
+            "arg": 0,
+            "op": "Read"
+          },
+          {
+            "arg": 0,
+            "op": "Read"
+          }
+        ],
+        "probes": 56988259,
+        "qualified": 0
+      }
+    }
+  },
+  {
+    "acquired": 13,
+    "actions": 5468,
+    "generation": {
+      "held": "26a2719007fcf22d786678fb78725189a6fcd8732e0899cd448bc5ad25f816d9",
+      "seed": 150103,
+      "skips": 1,
+      "work": "12730 442109"
+    },
+    "recovered": 13,
+    "replicated": true,
+    "roles": {
+      "actions": 5468,
+      "errors": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "tests": 272901,
+      "wrong_role": 1944
+    },
+    "roots": 2048,
+    "scores": {
+      "absolute": {
+        "actions": "a3acc27ae80427fd31606ef09283f550622c288f9de920520ab865d1358f6c82",
+        "changes": 180,
+        "errors": 1601,
+        "gains": 66,
+        "hits": 623,
+        "losses": 0,
+        "tests": null,
+        "wins": 1486
+      },
+      "deep": {
+        "actions": "8dc71fa3162d90a1d9b0a9e5e52ac46c7dbd21d472fef5ea6fadfb136b80813b",
+        "changes": 456,
+        "errors": 0,
+        "gains": 269,
+        "hits": 2224,
+        "losses": 0,
+        "tests": 69092,
+        "wins": 1689
+      },
+      "fixed": {
+        "actions": "8dc71fa3162d90a1d9b0a9e5e52ac46c7dbd21d472fef5ea6fadfb136b80813b",
+        "changes": 456,
+        "errors": 0,
+        "gains": 269,
+        "hits": 2224,
+        "losses": 0,
+        "tests": 69092,
+        "wins": 1689
+      },
+      "grid": {
+        "actions": "bb79423da86d086b8f30673719d9546b6ca8ee7d88622216de4cf4043caea8ba",
+        "changes": 224,
+        "errors": 1022,
+        "gains": 98,
+        "hits": 1202,
+        "losses": 0,
+        "tests": 116649,
+        "wins": 1518
+      },
+      "manual": {
+        "actions": "8dc71fa3162d90a1d9b0a9e5e52ac46c7dbd21d472fef5ea6fadfb136b80813b",
+        "changes": 456,
+        "errors": 0,
+        "gains": 269,
+        "hits": 2224,
+        "losses": 0,
+        "tests": null,
+        "wins": 1689
+      },
+      "original": {
+        "actions": "66f4b7e6f2a1dfdcd72fead74c21d41f050af025b177a488ce76f51e65b51797",
+        "changes": 0,
+        "errors": 2224,
+        "gains": 0,
+        "hits": 0,
+        "losses": 0,
+        "tests": 0,
+        "wins": 1420
+      },
+      "prefix": {
+        "actions": "bb79423da86d086b8f30673719d9546b6ca8ee7d88622216de4cf4043caea8ba",
+        "changes": 224,
+        "errors": 1022,
+        "gains": 98,
+        "hits": 1202,
+        "losses": 0,
+        "tests": 116649,
+        "wins": 1518
+      },
+      "primary_scope7x6": {
+        "actions": "83381ab812fa60d1fcdde53c293033b80b1f09a67e6407f9e55a772aa549ff49",
+        "changes": 321,
+        "errors": 636,
+        "gains": 153,
+        "hits": 1588,
+        "losses": 0,
+        "tests": null,
+        "wins": 1573
+      },
+      "scramble": {
+        "actions": "66f4b7e6f2a1dfdcd72fead74c21d41f050af025b177a488ce76f51e65b51797",
+        "changes": 0,
+        "errors": 2224,
+        "gains": 0,
+        "hits": 0,
+        "losses": 0,
+        "tests": 0,
+        "wins": 1420
+      },
+      "supplied": {
+        "actions": "8dc71fa3162d90a1d9b0a9e5e52ac46c7dbd21d472fef5ea6fadfb136b80813b",
+        "changes": 456,
+        "errors": 0,
+        "gains": 269,
+        "hits": 2224,
+        "losses": 0,
+        "tests": 0,
+        "wins": 1689
+      }
+    },
+    "training": {
+      "deep": {
+        "blocks": 6899692816,
+        "cost": 2364310,
+        "pin": "dbb1b2c4f409424ff9cd828e5ac402a6e7f7087133bc8bfdd3ada55e7321b0ea",
+        "plan": [
+          {
+            "arg": 0,
+            "op": "Subtract"
+          },
+          {
+            "arg": 1,
+            "op": "Subtract"
+          }
+        ],
+        "probes": 34834463,
+        "qualified": 13
+      },
+      "fixed": {
+        "blocks": 1376122276,
+        "cost": 217347,
+        "pin": "982c7feaf24c4e2ab17a8a4bf3b1665ec532ed51c77d6b35cde4eefd074148de",
+        "plan": [
+          {
+            "arg": 0,
+            "op": "Subtract"
+          },
+          {
+            "arg": 1,
+            "op": "Subtract"
+          }
+        ],
+        "probes": 7115870,
+        "qualified": 13
+      },
+      "grid": {
+        "blocks": 3836359979,
+        "cost": 21243067,
+        "pin": "fbb6190ece7326812fc2f7f0daef0010e18598a53b17b5a79329ee1aacde9afa",
+        "plan": [
+          {
+            "arg": 0,
+            "op": "Subtract"
+          },
+          {
+            "arg": 1,
+            "op": "Multiply"
+          }
+        ],
+        "probes": 58927812,
+        "qualified": 23
+      },
+      "prefix": {
+        "blocks": 3836359979,
+        "cost": 21243067,
+        "pin": "be4c4d06fb6fdba1bda900b5bcb5dd49936e3f7761ae08a073ba70edc3b2b10f",
+        "plan": [
+          {
+            "arg": 0,
+            "op": "Subtract"
+          },
+          {
+            "arg": 1,
+            "op": "Multiply"
+          }
+        ],
+        "probes": 58927812,
+        "qualified": 23
+      },
+      "scramble": {
+        "blocks": 2992189283,
+        "cost": 14414764,
+        "pin": "de67d8caaaa00e5ecf6d6dbc4b2122f3dc070c644866c07250f9d9fdb4124e8d",
+        "plan": [
+          {
+            "arg": 0,
+            "op": "Add"
+          },
+          {
+            "arg": 0,
+            "op": "Read"
+          }
+        ],
+        "probes": 57503927,
+        "qualified": 0
+      }
+    }
+  }
+]

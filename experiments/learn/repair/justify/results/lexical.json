@@ -1,0 +1,47 @@
+{
+  "both_signs": 42,
+  "certified": 0,
+  "decisions": "c89c2ba91c9a9df0180f0de8071f67d0d5b689363bb0d4e79ea08c8ef23290e8",
+  "events": 160,
+  "fit": 3401,
+  "gains": 5,
+  "layers": [
+    {
+      "attempts": 40,
+      "blocks": 309,
+      "capped": false,
+      "pure": 1,
+      "subsumed": 0
+    },
+    {
+      "attempts": 816,
+      "blocks": 25066,
+      "capped": false,
+      "pure": 80,
+      "subsumed": 26
+    },
+    {
+      "attempts": 7269,
+      "blocks": 312904,
+      "capped": false,
+      "pure": 687,
+      "subsumed": 577
+    },
+    {
+      "attempts": 25941,
+      "blocks": 1257881,
+      "capped": false,
+      "pure": 1893,
+      "subsumed": 1877
+    }
+  ],
+  "losses": 13,
+  "neutral": 126,
+  "nominations": 181,
+  "offers": 1702,
+  "pin": "f9c463dab5f39bcdc3c54a6b05cea56841328534e42bc4dc069b30beb69a201a",
+  "ruled_out": 53,
+  "source": "2cde1a389f46a4da64ad17bdb3d2b5ac21fceab59cc6acb1ae7a1fa66b3b1b70",
+  "supported_gains": 55,
+  "used": 144
+}

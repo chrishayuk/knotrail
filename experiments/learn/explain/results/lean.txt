@@ -1,0 +1,4 @@
+'original' depends on axioms: [propext]
+'learned' depends on axioms: [propext]
+'composed' depends on axioms: [propext]
+'reuse' depends on axioms: [propext]

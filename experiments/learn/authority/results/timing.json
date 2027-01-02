@@ -1,0 +1,54 @@
+{
+  "adaptive-1": [
+    {
+      "events": 0,
+      "graph_open_ns": 42,
+      "history_ns": 67167,
+      "row_10k_ns": 2029708,
+      "bytes": 258048,
+      "process_ns": 9741791
+    },
+    {
+      "events": 0,
+      "graph_open_ns": 166,
+      "history_ns": 124500,
+      "row_10k_ns": 2042958,
+      "bytes": 331776,
+      "process_ns": 12733375
+    },
+    {
+      "events": 16,
+      "graph_open_ns": 167,
+      "history_ns": 1367333,
+      "row_10k_ns": 2160834,
+      "bytes": 1040384,
+      "process_ns": 9534375
+    }
+  ],
+  "wide-1": [
+    {
+      "events": 0,
+      "graph_open_ns": 83,
+      "history_ns": 68250,
+      "row_10k_ns": 2094958,
+      "bytes": 258048,
+      "process_ns": 7662250
+    },
+    {
+      "events": 0,
+      "graph_open_ns": 208,
+      "history_ns": 117333,
+      "row_10k_ns": 2048208,
+      "bytes": 327680,
+      "process_ns": 7763042
+    },
+    {
+      "events": 16,
+      "graph_open_ns": 125,
+      "history_ns": 1374375,
+      "row_10k_ns": 2199625,
+      "bytes": 1032192,
+      "process_ns": 7536542
+    }
+  ]
+}

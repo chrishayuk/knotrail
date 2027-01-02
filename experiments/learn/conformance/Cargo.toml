@@ -1,0 +1,13 @@
+[package]
+name = "learn-route-client"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.88"
+publish = false
+
+[dependencies]
+knotrail = {version = "=0.10.2",default-features=false,features=["sqlite"]}
+knotrail-learn = {path="../../../crates/knotrail-learn"}
+learn-publication = {path="../publication"}
+
+[workspace]

@@ -1,0 +1,393 @@
+{
+  "bill_for_panel": 554247426,
+  "held": {
+    "Before": {
+      "bill": 26749658.66,
+      "paid_reviews": 32,
+      "extra": 0,
+      "unresolved": 42,
+      "beneficial_denied": 1,
+      "granted": 3,
+      "correct": 0,
+      "repairs": 3,
+      "damaging": 3,
+      "unpaid": 0,
+      "correct_short": 0,
+      "fresh_pass": 1,
+      "economic_net": -22678596.03,
+      "missed_opportunities": 48
+    },
+    "Proposed": {
+      "bill": 26923202.202,
+      "paid_reviews": 95,
+      "extra": 0,
+      "unresolved": 40,
+      "beneficial_denied": 1,
+      "granted": 3,
+      "correct": 1,
+      "repairs": 3,
+      "damaging": 2,
+      "unpaid": 0,
+      "correct_short": 0,
+      "fresh_pass": 2,
+      "economic_net": -22704802.44,
+      "missed_opportunities": 47
+    },
+    "Active": {
+      "bill": 26749658.66,
+      "paid_reviews": 32,
+      "extra": 0,
+      "unresolved": 42,
+      "beneficial_denied": 1,
+      "granted": 3,
+      "correct": 0,
+      "repairs": 3,
+      "damaging": 3,
+      "unpaid": 0,
+      "correct_short": 0,
+      "fresh_pass": 1,
+      "economic_net": -22678596.03,
+      "missed_opportunities": 48
+    },
+    "strict": {
+      "bill": 26749658.66,
+      "paid_reviews": 32,
+      "extra": 0,
+      "unresolved": 42,
+      "beneficial_denied": 1,
+      "granted": 3,
+      "correct": 0,
+      "repairs": 3,
+      "damaging": 3,
+      "unpaid": 0,
+      "correct_short": 0,
+      "fresh_pass": 1,
+      "economic_net": -22678596.03,
+      "missed_opportunities": 48
+    },
+    "net": {
+      "bill": 27199633.228,
+      "paid_reviews": 48,
+      "extra": 0,
+      "unresolved": 0,
+      "beneficial_denied": 22,
+      "granted": 10,
+      "correct": 5,
+      "repairs": 10,
+      "damaging": 5,
+      "unpaid": 0,
+      "correct_short": 0,
+      "fresh_pass": 1,
+      "economic_net": -13147123.64,
+      "missed_opportunities": 43
+    },
+    "full": {
+      "bill": 29429368.742,
+      "paid_reviews": 192,
+      "extra": 192,
+      "unresolved": 0,
+      "beneficial_denied": 32,
+      "granted": 10,
+      "correct": 8,
+      "repairs": 10,
+      "damaging": 2,
+      "unpaid": 0,
+      "correct_short": 0,
+      "fresh_pass": 2,
+      "economic_net": -15173333.54,
+      "missed_opportunities": 40
+    },
+    "adaptive": {
+      "bill": 29311865.956,
+      "paid_reviews": 192,
+      "extra": 180,
+      "unresolved": 0,
+      "beneficial_denied": 31,
+      "granted": 11,
+      "correct": 8,
+      "repairs": 11,
+      "damaging": 3,
+      "unpaid": 0,
+      "correct_short": 0,
+      "fresh_pass": 1,
+      "economic_net": -13667011.77,
+      "missed_opportunities": 40
+    }
+  },
+  "shift": {
+    "Before": {
+      "bill": 13513884.092,
+      "paid_reviews": 24,
+      "extra": 0,
+      "unresolved": 9,
+      "beneficial_denied": 3,
+      "granted": 7,
+      "correct": 6,
+      "repairs": 7,
+      "damaging": 1,
+      "unpaid": 0,
+      "correct_short": 0,
+      "fresh_pass": 5,
+      "economic_net": -5251846.17,
+      "missed_opportunities": 18
+    },
+    "Proposed": {
+      "bill": 13726406.106,
+      "paid_reviews": 87,
+      "extra": 0,
+      "unresolved": 3,
+      "beneficial_denied": 5,
+      "granted": 12,
+      "correct": 11,
+      "repairs": 12,
+      "damaging": 1,
+      "unpaid": 0,
+      "correct_short": 0,
+      "fresh_pass": 6,
+      "economic_net": 261880.54,
+      "missed_opportunities": 13
+    },
+    "Active": {
+      "bill": 13513884.092,
+      "paid_reviews": 24,
+      "extra": 0,
+      "unresolved": 9,
+      "beneficial_denied": 3,
+      "granted": 7,
+      "correct": 6,
+      "repairs": 7,
+      "damaging": 1,
+      "unpaid": 0,
+      "correct_short": 0,
+      "fresh_pass": 5,
+      "economic_net": -5251846.17,
+      "missed_opportunities": 18
+    },
+    "strict": {
+      "bill": 13513884.092,
+      "paid_reviews": 24,
+      "extra": 0,
+      "unresolved": 9,
+      "beneficial_denied": 3,
+      "granted": 7,
+      "correct": 6,
+      "repairs": 7,
+      "damaging": 1,
+      "unpaid": 0,
+      "correct_short": 0,
+      "fresh_pass": 5,
+      "economic_net": -5251846.17,
+      "missed_opportunities": 18
+    },
+    "net": {
+      "bill": 13601926.044,
+      "paid_reviews": 24,
+      "extra": 0,
+      "unresolved": 0,
+      "beneficial_denied": 1,
+      "granted": 4,
+      "correct": 2,
+      "repairs": 4,
+      "damaging": 2,
+      "unpaid": 0,
+      "correct_short": 0,
+      "fresh_pass": 1,
+      "economic_net": -8382184.81,
+      "missed_opportunities": 22
+    },
+    "full": {
+      "bill": 14716241.306,
+      "paid_reviews": 96,
+      "extra": 96,
+      "unresolved": 0,
+      "beneficial_denied": 0,
+      "granted": 2,
+      "correct": 0,
+      "repairs": 2,
+      "damaging": 2,
+      "unpaid": 0,
+      "correct_short": 0,
+      "fresh_pass": 0,
+      "economic_net": -11940039.74,
+      "missed_opportunities": 24
+    },
+    "adaptive": {
+      "bill": 14501231.78,
+      "paid_reviews": 96,
+      "extra": 74,
+      "unresolved": 0,
+      "beneficial_denied": 0,
+      "granted": 6,
+      "correct": 4,
+      "repairs": 6,
+      "damaging": 2,
+      "unpaid": 0,
+      "correct_short": 0,
+      "fresh_pass": 2,
+      "economic_net": -7018379.66,
+      "missed_opportunities": 20
+    }
+  },
+  "eligible": [
+    [
+      28,
+      32,
+      40,
+      52,
+      48,
+      44,
+      52
+    ],
+    [
+      28,
+      32,
+      40,
+      52,
+      48,
+      44,
+      44
+    ],
+    [
+      28,
+      32,
+      40,
+      52,
+      48,
+      44,
+      48
+    ],
+    [
+      28,
+      32,
+      40,
+      52,
+      48,
+      44,
+      56
+    ],
+    [
+      28,
+      32,
+      40,
+      52,
+      48,
+      44,
+      60
+    ],
+    [
+      28,
+      32,
+      40,
+      52,
+      48,
+      60,
+      52
+    ]
+  ],
+  "eligible_shift": 13,
+  "eligible_short": 0,
+  "damage_universe": 23,
+  "grants": {
+    "small": {
+      "true": 5,
+      "false": 2,
+      "misses": 1,
+      "damaged": 2,
+      "ineffective": 0,
+      "unpaid": 0
+    },
+    "large": {
+      "true": 0,
+      "false": 0,
+      "misses": 6,
+      "damaged": 0,
+      "ineffective": 0,
+      "unpaid": 0
+    }
+  },
+  "recovered": 0,
+  "lost": 5,
+  "best_edit": {
+    "small": {
+      "delta": 2212,
+      "discordant": [
+        4,
+        4,
+        7,
+        6
+      ],
+      "effect": 74,
+      "n": 128,
+      "protected": [
+        4,
+        4,
+        1,
+        0
+      ]
+    },
+    "large": {
+      "delta": 9848,
+      "discordant": [
+        18,
+        19,
+        28,
+        42
+      ],
+      "effect": 334,
+      "n": 640,
+      "protected": [
+        10,
+        13,
+        0,
+        -2
+      ]
+    }
+  },
+  "diagnostics": {
+    "total_audit_cost_milli": 88711404450,
+    "small_correct": 53,
+    "small_missed": 139,
+    "small_damaging": 79,
+    "small_false": 79,
+    "large_correct": 30,
+    "large_missed": 162,
+    "large_damaging": 19,
+    "large_false": 19,
+    "recovered": 16,
+    "lost": 39
+  },
+  "training": {
+    "pins": [
+      "34e867d80440aaf9851081ce87ae25ee9d167ac98801ea33d92263f0f26da59f",
+      "320732ad465a40ad6773ac7b4f31a15adba84e7c7758fbce73b9e16a5339d5fc"
+    ],
+    "ids": [
+      0,
+      2
+    ],
+    "meta": [
+      {
+        "assessment": 19572166,
+        "bill": 8932630378,
+        "effective": 2,
+        "grants": 2,
+        "harm": 1,
+        "pay": -8706067878
+      },
+      {
+        "assessment": 19572166,
+        "bill": 9005992108,
+        "effective": 2,
+        "grants": 2,
+        "harm": 1,
+        "pay": -8779429608
+      }
+    ],
+    "approved": false,
+    "standalone_cost_sum": 312585885.874,
+    "shared_cost": 37588772.618,
+    "study_only": 420560.024
+  },
+  "held_shared_cost": 33857219.964,
+  "shift_shared_cost": 17675471.818
+}
