@@ -181,3 +181,20 @@ fn a_file_system_without_hard_links_gets_no_backup() {
     assert!(left.is_empty(), "{left:?}");
     assert_eq!(check_all(&repo).unwrap(), sample.before());
 }
+#[test]
+fn a_backup_into_a_folder_that_is_not_there_names_it() {
+    let sample = Sample::new();
+    let scratch = Scratch::new("no-folder");
+    let from = scratch.0.join(NAMES[0]);
+    sample.publish(&from);
+    let folder = scratch.0.join("not-made");
+    let refused = quick(&from).unwrap().backup(&folder.join("copy"));
+    let Err(Failure::Io(e)) = refused else {
+        panic!("not refused as it should be: {refused:?}")
+    };
+    assert_eq!(e.kind(), io::ErrorKind::NotFound);
+    assert!(e.to_string().contains(&folder.display().to_string()), "{e}");
+    assert!(!folder.exists());
+    fs::create_dir(&folder).unwrap();
+    back_up(&from, &folder.join("copy")).unwrap();
+}

@@ -168,14 +168,22 @@ impl Repository {
     /// [`Self::check_heads`], [`Self::check_sessions`] and loading with
     /// [`Verify::Now`](super::Verify::Now) find that, in the original as in the copy.
     ///
-    /// Inside [`Self::look`] this is refused as [`Error::Unsupported`].
+    /// A folder for the copy that does not exist is refused as [`io::ErrorKind::NotFound`],
+    /// with its path, before anything is checked. Inside [`Self::look`] this is refused as
+    /// [`Error::Unsupported`].
     pub fn backup(&self, to: &Path) -> Result<Repository, Failure> {
         if self.is_looking() {
             return Err(Error::Unsupported.into());
         }
+        let to = path::absolute(target(to))?;
+        // Said before the whole original is checked, which can take long.
+        let folder = directory(&to);
+        if !folder.is_dir() {
+            let what = "there is no such folder for the backup, so make it first";
+            return Err(at(io::ErrorKind::NotFound, what, folder).into());
+        }
         // Whoever does not know everything may not make another repository of it.
         let found = self.check_original()?;
-        let to = path::absolute(target(to))?;
         free(&to)?;
         let copy = random(&self.db)?;
         let files = Files { file: to, copy };
