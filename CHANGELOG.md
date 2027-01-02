@@ -1,10 +1,12 @@
 # Changelog
 
-## Unreleased
+## [v0.11.1](https://github.com/chrishayuk/knotrail/releases/tag/v0.11.1) — 2027-01-02
+
+**Python, with `pip install knotrail`.** `from knotrail import Graph` writes a computation as Python, and every tick of it is kept. Wheels are for macOS 11 and newer, on Apple silicon and Intel, and for Linux on x86-64 and arm64 with glibc 2.28 and newer. Elsewhere pip builds from source, with Rust. Repositories and identities are as in v0.11.0, and v0.11.0 reads what this release writes.
 
 ### Added
 
-- **The Python binding can be built as a wheel.** `bindings/wheel.sh` puts the C library into it, installs it in an empty directory without Rust or variables, and runs the tests of the binding there. One wheel for each platform does for Python 3.9 and newer. Nothing is published yet. [The Python package](docs/python-packaging.md) says what was tested where and what comes before that.
+- **The Python binding can be built as a wheel.** `bindings/wheel.sh` puts the C library into it, installs it in an empty directory without Rust or variables, and runs the tests of the binding there. One wheel for each platform does for Python 3.9 and newer. [The Python package](docs/python-packaging.md) says what was tested where.
 - The C library says its version when asked for `version`. The Python package refuses a library of another version, and says what to do if it is missing or damaged.
 - **Python: `from knotrail import Graph`.** Write `y = 3 * x + 7`, run it, change an input or the graph, and only what is affected runs again. Every tick is kept: change the past, try something and take it back, fork, save and go on in another process, or replace a part once it gave the same on cases that you choose. [The guide](docs/python.md) shows it beside the same in Rust. It is a layer over `Store` and `Session`. **One name of theirs moves:** `knotrail.Graph` was the summary that `Store.graph` returns, and that is `knotrail.graph.Graph` now.
 - **The C library answers ten more requests:** `demand`, `replace`, `replaced`, `probe`, `trial`, `configure`, `spent`, `blockers`, `saved` and `copy`. `copy` gives a session that was told the same as another one, with its results, so that it can be saved under a name of its own. `save` can name another store than the one that the session computes on, `branch` can start at any published commit, and `operations` can name labels that wait for an observation. The format of requests is still 2, since every request of before means what it did.

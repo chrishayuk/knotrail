@@ -2,7 +2,7 @@
 
 [Knotrail outside Rust](bindings.md) · [Publishing the crates](releasing.md)
 
-**Prepared, not published.** `pip install knotrail` does not work yet. This page says how the package is built, what was tested on which system, and what is to be done before it is published.
+**On PyPI from v0.11.1.** `pip install knotrail` takes a wheel on the platforms below that are offered, and elsewhere builds from source, which needs Rust. This page says how the package is built, what was tested on which system, and what is done for each release.
 
 ```sh
 bindings/wheel.sh
@@ -34,13 +34,13 @@ The version is that of `Cargo.toml`. `knotrail/_version.py` repeats it, and neit
 | Linux x86-64, glibc 2.28 | Built and tested in the `manylinux_2_28` image with Python 3.9 to 3.15, and tested on the Ubuntu of the runner with 3.13 | Yes |
 | Linux arm64, glibc 2.28 | The same on a runner with arm64 | Yes |
 | Linux x86-64, musl 1.2 | Built and tested in the `musllinux_1_2` image with Python 3.9 to 3.15 | No, see below |
-| Windows x86-64 | Built and tried on Windows Server with Python 3.12. 35 of 38 tests passed, one was skipped, and two could not delete a file at their end that was still open | No, see below |
+| Windows x86-64 | Built and tried on Windows Server with Python 3.12. With 0.11.0, 5 of 126 tests failed and 184 parts ended in errors. The two small programs passed | No, see below |
 | Linux arm64 with musl, Windows arm64, others | Nothing | No |
 
 - **macOS 11 is what the library asks for,** and what the tag says. No test ran on anything as old. SQLite and the library of Rust are built for it too.
 - **Python 3.9 is the oldest** that the tests ran with.- **glibc 2.28** is that of the image. It fits Debian 10, Ubuntu 20.04, RHEL 8 and newer. `auditwheel` finds the tag from the finished library.
 - **musl** works. But the wheel then has to bring `libgcc_s`, under the GPL with the exception for run-time libraries, and its notice is not in the wheel yet. Until this is decided, pip builds from source on Alpine.
-- **Windows** builds and mostly works. The engine syncs a directory after writing a pack, by opening it as a file, and Windows refuses that. The binding of v0.8.0 writes no packs, but `compact`, `publish_packed` and `backup` in Rust do. It also notices only a missing database, not one that was replaced. This was read in the source and not run.
+- **Windows** builds, and most of the tests fail there. In 155 of them a read-only opening fails with `invalid uri authority`: Windows gives the path of the file as `\\?\C:\...`, and the URI that SQLite is given takes the part after `file://` as a host. Most other errors follow from that. The engine also syncs a directory after writing a pack, by opening it as a file, and Windows refuses that. It notices only a missing database, not one that was replaced. The last two were read in the source and not run.
 
 What depends on the system, in v0.8.0:
 
@@ -79,7 +79,7 @@ Each of these stops `import knotrail` or the installation:
 
 ## The workflow
 
-[`Wheels`](../.github/workflows/wheels.yml) runs by hand, once it is on `main`, and for pull requests that touch `bindings` or `pyproject.toml`. It builds and tests every row above that says so, and the source distribution with and without Rust. The wheels are kept as artifacts of the run. It can write nothing, has no secrets and uploads to no registry. `Publish to PyPI` calls it and uploads its files. It is apart from the main workflow, so a Mac that never comes delays only itself. Do not make it a required check. No run has got a Mac yet, so its job was never tried.
+[`Wheels`](../.github/workflows/wheels.yml) runs by hand, once it is on `main`, and for pull requests that touch `bindings` or `pyproject.toml`. It builds and tests every row above that says so, and the source distribution with and without Rust. The wheels are kept as artifacts of the run. It can write nothing, has no secrets and uploads to no registry. `Publish to PyPI` calls it and uploads its files. It is apart from the main workflow, so a Mac that never comes delays only itself. Do not make it a required check. Its job on macOS first passed on 2 January 2027, for 0.11.0.
 
 ## Before publishing
 
@@ -91,7 +91,7 @@ Publishing is permanent. A version can be yanked but never replaced, and a file 
 - [ ] Whether to offer musl and Windows, for the reasons above. [`Publish to PyPI`](../.github/workflows/publish.yml) leaves both out.
 - [ ] Whether to sign the macOS libraries with a Developer ID. They have the signature that the linker makes, which is enough for pip.
 
-The tags up to v0.11.0 have no `version` request in their C library, so the package cannot be built from them. The first one it can be published from is the next release.
+The tags up to v0.11.0 have no `version` request in their C library, so the package cannot be built from them. v0.11.1 is the first that is published. It went to PyPI without TestPyPI, which was not set up: the wheels of the `Wheels` run of the tag were installed and tried before the upload was approved.
 
 **To do once**
 
