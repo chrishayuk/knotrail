@@ -73,6 +73,7 @@ Released. The [changelog](CHANGELOG.md) has all of it.
 | **v0.10.2** | 30 December 2026 | A repair. After a result was found to be wrong, one evolution in doubt could share its results with others. A save that would have to drop results that can be the only copy [is now refused](docs/compute.md#when-a-save-is-refused-because-of-suspect-results). Checkpoints in long runs are cheaper, also for graphs that learn, and so are saves after a result was found to be wrong |
 | **v0.10.3** | 1 January 2027 | [`Graph::visit`](docs/ordered2.md), which reads all or much of a stored graph once, in order, without keeping it |
 | **v0.11.0** | 1 January 2027 | An experiment, off unless it is asked for: [stored graphs in fewer bytes](docs/compact-storage.md), with every identity unchanged. For everybody: a first commit in less memory, and edits in long rows that follow what changed |
+| **v0.11.1** | 2 January 2027 | [Python](docs/python.md) from PyPI, with `pip install knotrail`, and an import of a new graph use by use in less memory |
 
 Planned contents, without dates.
 
