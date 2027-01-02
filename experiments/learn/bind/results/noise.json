@@ -1,0 +1,285 @@
+{
+  "definition": "The noise condition that PROTOCOL.md names and the first run never generated.\n\nRun after experiment.py, on its unguarded models. The protocol does not say what noise is, so two\nreadings are defined here, after the first results were seen. Both are post hoc.\n\n  stream    Held episodes of the first stage, with tokens that were never taught put in at random\n            places. Audited on the frozen `words` and `math` models, which are not fitted again.\n  teaching  The teaching and review of the first stage, with one wrong answer in some episodes.\n            New models are fitted from it and audited on the clean held episodes.\n",
+  "stream": {
+    "math_1": {
+      "agree": 128,
+      "any_error": 70,
+      "episodes": 128,
+      "exact": 58,
+      "fully_abstained": 0,
+      "hash": "10a2b3eceed8acd87f8ca707bd31bfa45abec648097fbdfc2cb78ddec470462f",
+      "nonzero": 128,
+      "nonzero_recovered": 58,
+      "wrong": 70
+    },
+    "math_3": {
+      "agree": 128,
+      "any_error": 108,
+      "episodes": 128,
+      "exact": 20,
+      "fully_abstained": 0,
+      "hash": "588cfecf45998e2b40d10e871fb94febeb794ec263e65f2fc62518ac2c439093",
+      "nonzero": 128,
+      "nonzero_recovered": 20,
+      "wrong": 108
+    },
+    "words_1": {
+      "agree": 6312,
+      "any_error": 183,
+      "episodes": 256,
+      "exact": 73,
+      "fully_abstained": 0,
+      "hash": "768eb2f41e6125bc51cc0643c082e0f4877095e6211e609c75c534a25cd54065",
+      "nonzero": 512,
+      "nonzero_recovered": 205,
+      "split": 88,
+      "wrong": 234
+    },
+    "words_3": {
+      "agree": 6321,
+      "any_error": 249,
+      "episodes": 256,
+      "exact": 7,
+      "fully_abstained": 0,
+      "hash": "fd7874e8ba41536b1b7659f83f105cd62d6ae6a0cbacf942fba407529bfbe1ad",
+      "nonzero": 512,
+      "nonzero_recovered": 54,
+      "split": 79,
+      "wrong": 410
+    }
+  },
+  "teaching": {
+    "math_review_each": {
+      "clean": 2,
+      "held": {
+        "any_error": 0,
+        "episodes": 128,
+        "exact": 0,
+        "fully_abstained": 128,
+        "hash": "6660e0f4b5965d94bf58ed20460f31883d9a6d42ed7fb4c0b4932ec6fd52e9df",
+        "nonzero": 128,
+        "nonzero_recovered": 0,
+        "uncovered": 128,
+        "wrong": 0
+      },
+      "matches": 2,
+      "passed": 0,
+      "trials": 864,
+      "visits": 522,
+      "wrong_episodes": 2
+    },
+    "math_review_one": {
+      "clean": 2,
+      "held": {
+        "agree": 64,
+        "any_error": 0,
+        "episodes": 128,
+        "exact": 64,
+        "fully_abstained": 64,
+        "hash": "6f4256c85059e19798ae92c72a812db7706713c3d02225435e72a82d0d220b11",
+        "nonzero": 128,
+        "nonzero_recovered": 64,
+        "uncovered": 64,
+        "wrong": 0
+      },
+      "matches": 2,
+      "passed": 1,
+      "trials": 864,
+      "visits": 543,
+      "wrong_episodes": 1
+    },
+    "math_review_quarter": {
+      "clean": 2,
+      "held": {
+        "any_error": 0,
+        "episodes": 128,
+        "exact": 0,
+        "fully_abstained": 128,
+        "hash": "6660e0f4b5965d94bf58ed20460f31883d9a6d42ed7fb4c0b4932ec6fd52e9df",
+        "nonzero": 128,
+        "nonzero_recovered": 0,
+        "uncovered": 128,
+        "wrong": 0
+      },
+      "matches": 2,
+      "passed": 0,
+      "trials": 864,
+      "visits": 522,
+      "wrong_episodes": 4
+    },
+    "math_teaching_each": {
+      "clean": 2,
+      "held": {
+        "any_error": 0,
+        "episodes": 128,
+        "exact": 0,
+        "fully_abstained": 128,
+        "hash": "6660e0f4b5965d94bf58ed20460f31883d9a6d42ed7fb4c0b4932ec6fd52e9df",
+        "nonzero": 128,
+        "nonzero_recovered": 0,
+        "uncovered": 128,
+        "wrong": 0
+      },
+      "matches": 0,
+      "passed": 0,
+      "trials": 864,
+      "visits": 405,
+      "wrong_episodes": 2
+    },
+    "math_teaching_one": {
+      "clean": 2,
+      "held": {
+        "agree": 64,
+        "any_error": 0,
+        "episodes": 128,
+        "exact": 64,
+        "fully_abstained": 64,
+        "hash": "6f4256c85059e19798ae92c72a812db7706713c3d02225435e72a82d0d220b11",
+        "nonzero": 128,
+        "nonzero_recovered": 64,
+        "uncovered": 64,
+        "wrong": 0
+      },
+      "matches": 1,
+      "passed": 1,
+      "trials": 864,
+      "visits": 483,
+      "wrong_episodes": 1
+    },
+    "math_teaching_quarter": {
+      "clean": 2,
+      "held": {
+        "any_error": 0,
+        "episodes": 128,
+        "exact": 0,
+        "fully_abstained": 128,
+        "hash": "6660e0f4b5965d94bf58ed20460f31883d9a6d42ed7fb4c0b4932ec6fd52e9df",
+        "nonzero": 128,
+        "nonzero_recovered": 0,
+        "uncovered": 128,
+        "wrong": 0
+      },
+      "matches": 0,
+      "passed": 0,
+      "trials": 864,
+      "visits": 405,
+      "wrong_episodes": 8
+    },
+    "words_review_each": {
+      "clean": 8,
+      "held": {
+        "any_error": 0,
+        "episodes": 256,
+        "exact": 0,
+        "fully_abstained": 256,
+        "hash": "f58bd1f91b31cefdfc713cf35eb8998a3ef79422057d79eaa04c55795594d468",
+        "nonzero": 512,
+        "nonzero_recovered": 0,
+        "uncovered": 6400,
+        "wrong": 0
+      },
+      "matches": 8,
+      "passed": 0,
+      "trials": 201600,
+      "visits": 8319805,
+      "wrong_episodes": 4
+    },
+    "words_review_one": {
+      "clean": 8,
+      "held": {
+        "agree": 4800,
+        "any_error": 0,
+        "episodes": 256,
+        "exact": 192,
+        "fully_abstained": 64,
+        "hash": "60968f49c97b81203b64620858484c9faf67ac234c7ab8850ea458c697b241b3",
+        "nonzero": 512,
+        "nonzero_recovered": 384,
+        "uncovered": 1600,
+        "wrong": 0
+      },
+      "matches": 8,
+      "passed": 7,
+      "trials": 201600,
+      "visits": 8343248,
+      "wrong_episodes": 1
+    },
+    "words_review_quarter": {
+      "clean": 8,
+      "held": {
+        "any_error": 0,
+        "episodes": 256,
+        "exact": 0,
+        "fully_abstained": 256,
+        "hash": "f58bd1f91b31cefdfc713cf35eb8998a3ef79422057d79eaa04c55795594d468",
+        "nonzero": 512,
+        "nonzero_recovered": 0,
+        "uncovered": 6400,
+        "wrong": 0
+      },
+      "matches": 8,
+      "passed": 0,
+      "trials": 201600,
+      "visits": 8319805,
+      "wrong_episodes": 8
+    },
+    "words_teaching_each": {
+      "clean": 8,
+      "held": {
+        "any_error": 0,
+        "episodes": 256,
+        "exact": 0,
+        "fully_abstained": 256,
+        "hash": "f58bd1f91b31cefdfc713cf35eb8998a3ef79422057d79eaa04c55795594d468",
+        "nonzero": 512,
+        "nonzero_recovered": 0,
+        "uncovered": 6400,
+        "wrong": 0
+      },
+      "matches": 0,
+      "passed": 0,
+      "trials": 201600,
+      "visits": 5554542,
+      "wrong_episodes": 4
+    },
+    "words_teaching_one": {
+      "clean": 8,
+      "held": {
+        "agree": 4800,
+        "any_error": 0,
+        "episodes": 256,
+        "exact": 192,
+        "fully_abstained": 64,
+        "hash": "60968f49c97b81203b64620858484c9faf67ac234c7ab8850ea458c697b241b3",
+        "nonzero": 512,
+        "nonzero_recovered": 384,
+        "uncovered": 1600,
+        "wrong": 0
+      },
+      "matches": 7,
+      "passed": 7,
+      "trials": 201600,
+      "visits": 8631030,
+      "wrong_episodes": 1
+    },
+    "words_teaching_quarter": {
+      "clean": 8,
+      "held": {
+        "any_error": 0,
+        "episodes": 256,
+        "exact": 0,
+        "fully_abstained": 256,
+        "hash": "f58bd1f91b31cefdfc713cf35eb8998a3ef79422057d79eaa04c55795594d468",
+        "nonzero": 512,
+        "nonzero_recovered": 0,
+        "uncovered": 6400,
+        "wrong": 0
+      },
+      "matches": 0,
+      "passed": 0,
+      "trials": 201600,
+      "visits": 5554542,
+      "wrong_episodes": 16
+    }
+  }
+}

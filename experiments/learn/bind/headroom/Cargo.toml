@@ -1,0 +1,10 @@
+[package]
+name = "headroom"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+qlm-lexical = { path = "../../../../../qlm/crates/qlm-lexical" }
+
+[workspace]
