@@ -808,7 +808,10 @@ impl Repository {
             };
             // Each pack names the occurrences of the graphs by place, in a table of its own,
             // so that an index can still go by itself.
-            let places = match store.node_keys(&order.nodes()) {
+            // The keys of all commits, with repeats, and sorted and made once for all packs.
+            let places = store.node_keys(&order.nodes());
+            let places = places.and_then(|keys| Ok(crate::ordered2::dense::table_of(keys)?));
+            let places = match places {
                 Ok(places) => places,
                 Err(e) => {
                     self.discard(&made);
@@ -826,7 +829,7 @@ impl Repository {
                 }
                 has_places |= !places.is_empty();
                 let pack = (self.files).install(&mut made, |out| {
-                    store.pack_dense(&ids, &order.bases, places.clone(), out)
+                    store.pack_dense(&ids, &order.bases, &places, out)
                 });
                 match pack {
                     Ok(pack) => packed.push(pack),

@@ -37,7 +37,7 @@ fn pack_in(objects: &[(Pin, Vec<u8>)], is_placed: bool) -> (Vec<u8>, Pin) {
     } else {
         vec![]
     };
-    let mut writer = DenseWriter::placed(&mut out, places).unwrap();
+    let mut writer = DenseWriter::placed(&mut out, super::table_of(places).unwrap()).unwrap();
     for (id, bytes) in objects {
         writer.put(*id, bytes).unwrap();
     }

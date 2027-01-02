@@ -44,6 +44,7 @@ impl Places for Vec<u64> {
 }
 /// An ascending table of places, with what finds a value in it quickly: for each value of
 /// its highest bits, where values with them begin.
+#[derive(Default)]
 pub(crate) struct Lookup {
     places: Vec<u64>,
     starts: Vec<u32>,
@@ -54,6 +55,7 @@ const BUCKET: usize = 64;
 impl Lookup {
     /// Of values that are ascending, each once, and fewer than 2^32.
     pub fn new(places: Vec<u64>) -> Self {
+        debug_assert!(places.windows(2).all(|two| two[0] < two[1]));
         let bits = (places.len() / BUCKET).max(1).ilog2().min(24);
         let shift = u64::BITS - bits;
         let mut starts = vec![0u32; (1 << bits) + 1];

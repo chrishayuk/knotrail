@@ -1,12 +1,14 @@
 //! Writing a segment block by block.
 #[cfg(feature = "dense")]
+use super::block::Numbers;
+#[cfg(feature = "dense")]
 use super::{
     super::store::ByPin,
     changed::{is_below, DEEPEST, WORTH, WORTH_AGAIN},
     delta,
 };
 use super::{
-    block::{self, Numbers},
+    block,
     column::{Lookup, Places},
     names::Names,
     record::{ENOUGH, MOST},
@@ -17,6 +19,7 @@ use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
     io::{self, Write},
+    sync::Arc,
 };
 
 /// Chunks that wait for others of their map and level.
@@ -38,8 +41,9 @@ pub(crate) struct DenseWriter<W> {
     /// Chunks that are written as changes. They have their numbers already.
     #[cfg(feature = "dense")]
     later: Changes,
-    /// The table of places, ascending and each once. Empty if the pack has none.
-    places: Lookup,
+    /// The table of places, ascending and each once. Empty if the pack has none. The packs
+    /// of one compaction share it.
+    places: Arc<Lookup>,
 }
 /// See [`DenseWriter::put_change`].
 #[cfg(feature = "dense")]
@@ -56,25 +60,32 @@ struct Changes {
 /// So many changes rest on one whole chunk at most. They are gone if that is damaged.
 #[cfg(feature = "dense")]
 const RESTING: u8 = 64;
+/// The table of places that the packs of one compaction share, of these values in any
+/// order and with repeats. It is sorted and made once.
+pub(crate) fn table_of(mut places: Vec<u64>) -> io::Result<Arc<Lookup>> {
+    places.sort_unstable();
+    places.dedup();
+    places.shrink_to_fit();
+    if u32::try_from(places.len()).is_err() {
+        return Err(io::Error::other("more places than a table can have"));
+    }
+    Ok(Arc::new(Lookup::new(places)))
+}
 impl<W: Write> DenseWriter<W> {
     pub fn new(out: W) -> io::Result<Self> {
-        Self::placed(out, vec![])
+        Self::placed(out, Arc::default())
     }
-    /// One whose pack has a table of these places, if there are any. Columns can then name
-    /// them by where they stand. Without places the pack is the same as from [`Self::new`].
-    pub fn placed(mut out: W, mut places: Vec<u64>) -> io::Result<Self> {
-        places.sort_unstable();
-        places.dedup();
-        if u32::try_from(places.len()).is_err() {
-            return Err(io::Error::other("more places than a table can have"));
-        }
+    /// One whose pack has this table of places, if it has any, from [`table_of`]. Columns
+    /// can then name them by where they stand. Without places the pack is the same as from
+    /// [`Self::new`].
+    pub fn placed(mut out: W, places: Arc<Lookup>) -> io::Result<Self> {
         out.write_all(if places.is_empty() {
             MAGIC
         } else {
             PLACED_MAGIC
         })?;
         Ok(Self {
-            places: Lookup::new(places),
+            places,
             out,
             at: MAGIC.len() as u64,
             names: Names::default(),
@@ -215,7 +226,7 @@ impl<W: Write> DenseWriter<W> {
         #[cfg(feature = "dense")]
         self.flush_changes()?;
         let bodies: Vec<_> = waiting.objects.iter().map(|o| &o.1[..]).collect();
-        let places = (!self.places.is_empty()).then_some(&self.places);
+        let places = (!self.places.is_empty()).then_some(&*self.places);
         let made = block::chunks(&bodies, (map, level), &self.names, places);
         // **Only what was read back is written in this form.** Anything unusual, such as a
         // chunk that somebody forged, stays as it is.

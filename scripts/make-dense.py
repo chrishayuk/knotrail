@@ -435,6 +435,28 @@ def choose_objects(number, chance):
     return objects
 
 
+def refused_tables():
+    """Tables of places that the reader has to refuse when it reads them, and not later."""
+    top = dense.SECTION_HEAD.pack(U64_MAX, 0, 1)
+    require(dense.read_places(top + bytes([0b00]), 2) == [U64_MAX, U64_MAX], "a table at the top")
+    values = [3 * place for place in range(2 * dense.SECTION_PLACES)]
+    good = table_bytes(values, Writer(random.Random(0)))
+    second = dense.SECTION_HEAD.size
+    base, begins, width = dense.SECTION_HEAD.unpack_from(good, second)
+    # The same head with its bits one byte later or earlier. The length is still right.
+    moved = [good[:second] + dense.SECTION_HEAD.pack(base, at, width)
+             + good[second + dense.SECTION_HEAD.size:] for at in (begins + 1, begins - 1)]
+    require(dense.read_places(good, len(values)) == values, "a table of two sections")
+    for raw, count, what in [(top + bytes([0b10]), 2, "a place beyond 64 bits"),
+                             (moved[0], len(values), "bits that begin later"),
+                             (moved[1], len(values), "bits that begin earlier")]:
+        try:
+            dense.read_places(raw, count)
+        except Refused:
+            continue
+        raise Refused(f"a table with {what} was read")
+
+
 def main():
     parser = argparse.ArgumentParser(description="Write dense packs of every kind.")
     parser.add_argument("directory", type=Path)
@@ -443,6 +465,7 @@ def main():
     arguments = parser.parse_args()
     directory = arguments.directory / "python"
     try:
+        refused_tables()
         directory.mkdir(parents=True)
         for number in range(arguments.packs):
             chance = random.Random(f"{arguments.seed} {number}")

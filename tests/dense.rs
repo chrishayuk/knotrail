@@ -1,5 +1,7 @@
 #![cfg(feature = "dense")]
 //! Repositories with packs in the experimental dense form.
+#[path = "stored/seal.rs"]
+mod seal;
 use knotrail::{ordered2::*, pin, Error, Id, Pin};
 use std::{
     collections::BTreeSet,
@@ -125,34 +127,46 @@ fn the_pack_of_the_graphs_has_a_table_of_places_and_says_so() {
     assert!(has_named(&dir.file(), "places"));
     assert!(read(&repo.load(Verify::Now).unwrap(), tip) == expected);
     drop(repo);
-    // Without the row nobody would have been kept away, so the pack is refused.
-    let db = rusqlite::Connection::open(dir.file()).unwrap();
-    db.execute("DELETE FROM knotrail_feature WHERE name='places'", [])
-        .unwrap();
-    drop(db);
-    let refused = Repository::open(&dir.file(), Durability::System)
-        .and_then(|repo| repo.load(Verify::OnRead).map(drop));
-    assert!(matches!(refused, Err(Failure::Damaged(_))), "{refused:?}");
-    let db = rusqlite::Connection::open(dir.file()).unwrap();
+    // Without the row nobody would have been kept away, so the pack is refused, though
+    // the repository is sealed as it is.
+    seal::change(
+        &dir.file(),
+        "DELETE FROM knotrail_feature WHERE name='places'",
+    );
+    let opened = Repository::open(&dir.file(), Durability::System);
+    let refused = opened.and_then(|repo| repo.load(Verify::OnRead).map(drop));
+    assert!(
+        matches!(refused, Err(Failure::Damaged(Damage::Repository))),
+        "{refused:?}"
+    );
     let back = "INSERT INTO knotrail_feature (name, version, need) VALUES ('places', 1, 'read')";
-    db.execute(back, []).unwrap();
-    drop(db);
+    seal::change(&dir.file(), back);
+    assert!(
+        read(
+            &Repository::open(&dir.file(), Durability::System)
+                .unwrap()
+                .load(Verify::Now)
+                .unwrap(),
+            tip
+        ) == expected
+    );
     // A later version of the feature is refused by its name.
-    let db = rusqlite::Connection::open(dir.file()).unwrap();
-    db.execute(
+    seal::change(
+        &dir.file(),
         "UPDATE knotrail_feature SET version = 2 WHERE name='places'",
-        [],
-    )
-    .unwrap();
-    drop(db);
-    assert!(Repository::open(&dir.file(), Durability::System).is_err());
-    let db = rusqlite::Connection::open(dir.file()).unwrap();
-    db.execute(
+    );
+    match Repository::open(&dir.file(), Durability::System) {
+        Err(Failure::Io(e)) => {
+            let what = e.to_string();
+            assert_eq!(e.kind(), std::io::ErrorKind::Unsupported);
+            assert!(what.contains("feature places, version 2"), "{what}");
+        }
+        other => panic!("{:?}", other.map(drop)),
+    }
+    seal::change(
+        &dir.file(),
         "UPDATE knotrail_feature SET version = 1 WHERE name='places'",
-        [],
-    )
-    .unwrap();
-    drop(db);
+    );
     // The way back takes the row away.
     let mut repo = Repository::open(&dir.file(), Durability::System).unwrap();
     let store = repo.load(Verify::Now).unwrap();

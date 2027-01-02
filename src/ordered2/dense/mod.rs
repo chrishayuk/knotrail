@@ -51,17 +51,21 @@ mod writer;
 pub(crate) use block::node_keys;
 #[cfg(feature = "dense")]
 pub(crate) use changed::DEEPEST;
+#[cfg(feature = "dense")]
+pub(crate) use column::Lookup;
 pub(crate) use reader::Dense;
 #[cfg(feature = "dense")]
 pub(crate) use reader::{measure, Bytes, TAIL};
-pub(crate) use writer::DenseWriter;
 #[cfg(feature = "dense")]
 pub(crate) use writer::{level, map_of};
+pub(crate) use writer::{table_of, DenseWriter};
 
 use super::wire::{PIN, WORD};
 
 pub(crate) const MAGIC: &[u8; 8] = b"KTSEG004";
-/// Whether a pack begins as a dense one, of either form.
+/// Whether a pack begins as a dense one, of either form. Only repositories with the
+/// feature `dense` have such packs.
+#[cfg_attr(not(feature = "dense"), allow(dead_code))]
 pub(crate) fn is_dense(bytes: &[u8]) -> bool {
     bytes.starts_with(MAGIC) || bytes.starts_with(PLACED_MAGIC)
 }

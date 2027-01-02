@@ -80,11 +80,16 @@ impl Table {
             return Err(Error::Invalid);
         }
         bytes.drain(..heads);
-        Ok(Self {
+        let table = Self {
             sections: all,
             bits: bytes,
             count,
-        })
+        };
+        // A value beyond 64 bits is refused here, and not when it is first asked for.
+        match (0..count as u64).all(|place| table.value(place).is_some()) {
+            true => Ok(table),
+            false => Err(Error::Invalid),
+        }
     }
 }
 impl Places for Table {
@@ -139,14 +144,33 @@ mod tests {
         assert!(Table::read(vec![], 0).is_err());
     }
     #[test]
-    fn a_sum_beyond_64_bits_is_refused() {
-        // A section that begins at the top with a distance of one.
-        let mut bytes = u64::MAX.to_le_bytes().to_vec();
-        bytes.extend(0u64.to_le_bytes());
-        bytes.extend([1, 0b10]);
-        let table = Table::read(bytes, 2).unwrap();
-        assert_eq!(table.value(0), Some(u64::MAX));
-        assert_eq!(table.value(1), None);
+    fn a_sum_beyond_64_bits_is_refused_when_the_table_is_read() {
+        // A section that begins at the top with distances of none and one.
+        let section = |distances: u8| {
+            let mut bytes = u64::MAX.to_le_bytes().to_vec();
+            bytes.extend(0u64.to_le_bytes());
+            bytes.extend([1, distances]);
+            bytes
+        };
+        assert_eq!(Table::read(section(0b10), 2), Err(Error::Invalid));
+        // The same width without a sum that is too large.
+        let table = Table::read(section(0b00), 2).unwrap();
+        assert_eq!(table.value(1), Some(u64::MAX));
+    }
+    #[test]
+    fn a_section_whose_bits_begin_elsewhere_is_refused() {
+        let values: Vec<u64> = (0..2 * SECTION as u64).map(|v| v * 3).collect();
+        let bytes = write(&values);
+        assert!(Table::read(bytes.clone(), values.len()).is_ok());
+        // Where the bits of the second section begin, one byte later and one earlier. The
+        // length of the whole is still right.
+        let at = HEAD + 8;
+        let begins = u64::from_le_bytes(bytes[at..at + 8].try_into().unwrap());
+        for moved in [begins + 1, begins - 1] {
+            let mut harmed = bytes.clone();
+            harmed[at..at + 8].copy_from_slice(&moved.to_le_bytes());
+            assert_eq!(Table::read(harmed, values.len()), Err(Error::Invalid));
+        }
     }
     #[test]
     fn values_in_any_order_come_back() {

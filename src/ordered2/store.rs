@@ -356,10 +356,10 @@ impl<'b> Store<'b> {
         &self,
         ids: &[Pin],
         bases: &ByPin<Pin>,
-        places: Vec<u64>,
+        places: &std::sync::Arc<super::dense::Lookup>,
         out: &mut impl Write,
     ) -> Result<Pin, Failure> {
-        let mut writer = super::dense::DenseWriter::placed(out, places)?;
+        let mut writer = super::dense::DenseWriter::placed(out, places.clone())?;
         let mut above: Vec<Vec<Pin>> = vec![];
         let mut put = |id: &Pin, level: u8| -> Result<Option<u8>, Failure> {
             let body = self.once(&[*id]).remove(0)?;

@@ -83,12 +83,11 @@ A **column** has a length `n` that the reader knows already, and may name other 
 | 1 | A var with the first number, then near(n-1) with the folded distance of each further number from the one before it. The near is there also for `n = 1` |
 | 2 | `n` vars |
 | 3 | A byte `k` from 1 to 16, then `k` vars, the table. Then bits(n, w) with places in the table, where `w` is the fewest bits that hold `k-1`, so 0 for `k = 1`. A place of `k` or more is refused |
-| 8 and more | With `t` as the byte less 8: `t / 4` is the number of another column, which has to exist, and `s = t % 4`. Then near(n) with the folded distance of each number from the one at the same place of that column shifted left by `s` bits |
-
 | 4 | Only in a pack with a table of places. A column(n) `p` of one of the forms 0 to 3. Number `i` is the value at place `p[i]` of the table. A place that the table does not have is refused |
 | 5 | The same with some values that are not in the table. A column(n) `q` of one of the forms 0 to 3. Let `e` be how many of them are 0. Then a column(e) of one of the forms 0 to 3. Number `i` is the value at place `q[i] - 1` of the table if `q[i]` is not 0, and otherwise the next one of the column(e) |
+| 8 and more | With `t` as the byte less 8: `t / 4` is the number of another column, which has to exist, and `s = t % 4`. Then near(n) with the folded distance of each number from the one at the same place of that column shifted left by `s` bits |
 
-A writer may take any form. Readers accept all. A column of the forms 4 and 5 is read only as described there. A column of the forms 8 and more compares with the values of the other column, not with its places.
+A writer may take any form. Readers accept all, with one exception: **the forms 4 and 5 are only for the columns of a block of chunks** in a pack with a table of places. In a segment with changes, in a list of edits and in a pack without a table they are refused. A column of the forms 4 and 5 is read only as described there. A column of the forms 8 and more compares with the values of the other column, not with its places.
 
 ### Places
 
@@ -101,9 +100,9 @@ The table is in **sections** of 128 places, the last one with the rest. With `t`
 | 17 for each section | `u64` a base, `u64` where its bits begin, counted from the end of these 17 bytes of all sections, and a byte `w` from 0 to 64 |
 | | The bits of each section, one after the other |
 
-A section with `m` places has bits(m, w), which begin at a whole byte. The value at place `j` of it is its base plus number `j` of the bits. A sum beyond 64 bits is refused. The bits of the first section begin at 0, those of each further one where those of the one before end, and those of the last one end where the table ends, at the last 56 bytes of the file. Anything else is refused.
+A section with `m` places has bits(m, w), which begin at a whole byte. The value at place `j` of it is its base plus number `j` of the bits. **A table with a sum beyond 64 bits is refused when it is read,** and not when the place is first asked for. The bits of the first section begin at 0, those of each further one where those of the one before end, and those of the last one end where the table ends, at the last 56 bytes of the file. Anything else is refused.
 
-**What it costs.** The writer here gives each section its least value as the base and the fewest bits that hold the distance of the others from it. For identities that are random 64-bit numbers, as those of the engine are, that is about `72 - log2(t)` bits for each, or 52 with a million places, and the 17 bytes of each section add about one. In return the keys of `N` take close to nothing, runs of owners in `F` a few bits, and a target `log2(t)` bits. A reader keeps the table in memory from the first column that needs it, that is its bytes on disk.
+**What it costs.** The writer here gives each section its least value as the base and the fewest bits that hold the distance of the others from it. For identities that are random 64-bit numbers, as those of the engine are, that is about `72 - log2(t)` bits for each, or 52 with a million places, and the 17 bytes of each section add about one. In return the keys of `N` take close to nothing, runs of owners in `F` a few bits, and a target `log2(t)` bits. **Memory.** A reader keeps the table of each pack in memory from the first column that needs it until the pack is closed. That is its bits as on disk, at most 8 bytes for each place, and 24 bytes for each section of 128, **outside the limit that `hold` and `Store::hold_at_most` set**, since every block of the pack needs it. With the identities of the engine it is about 6.5 bytes for each occurrence and pack: 130 MB for each of three packs of a graph with 20 million occurrences. A writer of this crate makes the table once for all packs of a compaction.
 
 ## Blocks
 
