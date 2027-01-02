@@ -5,6 +5,8 @@ cargo fmt --all --check
 cargo fmt --manifest-path qualify/larql/Cargo.toml --check
 cargo fmt --manifest-path convert/Cargo.toml --check
 cargo clippy --workspace --locked --all-targets --all-features -- -D warnings
+# Some lints fire only without features, or only for one target.
+cargo clippy --locked -p knotrail --all-targets --no-default-features -- -D warnings
 cargo test --locked -p knotrail --no-default-features
 for feature in digest query sqlite ordered2 compute dense; do
   cargo clippy --locked -p knotrail --lib --features "$feature" -- -D warnings
