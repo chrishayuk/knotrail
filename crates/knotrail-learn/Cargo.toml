@@ -1,6 +1,6 @@
 [package]
 name = "knotrail-learn"
-version = "0.1.2"
+version = "0.2.0"
 edition = "2021"
 rust-version = "1.88"
 description = "Controlled discovery experiments and matched behavioural qualification for Knotrail"
@@ -10,7 +10,7 @@ include = ["src/**", "tests/**", "examples/**", "Cargo.toml", "Cargo.lock", "REA
 repository = "https://github.com/chrishayuk/knotrail"
 
 [dependencies]
-knotrail = { version = "=0.11.0", default-features = false, features = ["ordered2"] }
+knotrail = { version = "0.12", default-features = false, features = ["ordered2"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 
