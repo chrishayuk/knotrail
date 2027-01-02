@@ -46,11 +46,10 @@ impl Identity {
     pub fn named_by<V>(&self, value: &V, identity: impl FnOnce(&V) -> Pin) -> Pin {
         *self.0.get_or_init(|| identity(value))
     }
-    /// Whether the value has this identity, worked out again now. If nothing knew it
-    /// before, the value is whatever it is, and it is known from now on.
+    /// Whether the value has this identity, worked out again now. One that nobody worked
+    /// out cannot be checked, so it does not agree. Whatever is read back knows its own.
     pub fn agrees<O: Operations>(&self, ops: &O, value: &O::Value) -> bool {
-        let now = ops.identity(value);
-        *self.0.get_or_init(|| now) == now
+        self.0.get().is_some_and(|is| *is == ops.identity(value))
     }
     #[cfg(test)]
     pub fn is_known(&self) -> bool {
@@ -471,6 +470,13 @@ impl<V> Timeline<V> {
             .into_values()
         {
             self.live.drop(origin.map(|origin| origin.cause));
+        }
+    }
+    /// Work out the identity of every value that holds at some tick and has none yet.
+    #[cfg(feature = "sqlite")]
+    pub fn name_all<O: Operations<Value = V>>(&self, ops: &O) {
+        for kept in self.live.iter() {
+            kept.identity(ops);
         }
     }
     /// Every distinct result that holds at some tick, by cause.

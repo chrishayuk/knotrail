@@ -60,6 +60,8 @@ pub(in crate::compute) struct World<'g> {
     topics: Topics,
     base: Option<Base>,
 }
+/// What readers saw of each place.
+type Shows<O> = BTreeMap<Place, Shown<<O as Operations>::Value>>;
 impl<O: Operations> Session<O> {
     /// To be asked before a session moves to another graph.
     pub(super) fn before_revision<'g>(&self, graph: Graph<'g>) -> Before<'g, O::Value> {
@@ -108,7 +110,7 @@ impl<O: Operations> Session<O> {
         graph: &Lookups<'_>,
         places: &BTreeSet<Place>,
         before: &mut Before<'_, O::Value>,
-    ) -> Result<BTreeMap<Place, Shown>, Refusal<O::Error>> {
+    ) -> Result<Shows<O>, Refusal<O::Error>> {
         let is_new = matches!(before.change, Change::Tick);
         let lost = places.iter().copied().filter(|p| self.state.is_lost(*p));
         let lost: BTreeSet<Place> = lost.collect();

@@ -487,6 +487,9 @@ impl<C: Codec + 'static> Sessions<C> {
         let old = old
             .as_ref()
             .map(|(name, at, is_any)| (name.as_str(), *at, *is_any));
+        // What the save writes needs identities. They are worked out here, before anybody
+        // else has to wait for the write.
+        session.state().results.name_all(session.operations());
         let write = |gate: &Gate<'_>, seen: &Seen, is_anew| {
             // A second attempt relies on nothing that the first one did.
             let id = match is_anew {

@@ -95,11 +95,11 @@ cargo run --release --locked -p knotrail --example propagation --all-features --
 
 | Numbers in a row | Plain loop | Session, history | Session, value | Identities asked, history | Identities asked, value |
 |---:|---:|---:|---:|---:|---:|
-| 1,000 | 4.7 | 37.7 | 73.7 | 1 | 12 |
-| 4,000 | 18.9 | 51.9 | 190.3 | 1 | 12 |
-| 12,000 | 63.6 | 90.4 | 513.3 | 1 | 12 |
+| 1,000 | 4.1 | 35.9 | 67.0 | 1 | 12 |
+| 4,000 | 16.2 | 49.2 | 172.6 | 1 | 12 |
+| 12,000 | 58.4 | 86.1 | 464.6 | 1 | 12 |
 
-The one identity by history is that of the observation, which is part of the cause of what observed it. When every identity was worked out as soon as a result was made, it was 13 for each input, and the session by history took 551.8 microseconds at 12,000 numbers.
+The one identity by history is that of the observation, which is part of the cause of what observed it. When every identity was worked out as soon as a result was made, it was 13 for each input, and the session by history took 500.6 microseconds at 12,000 numbers. [Stopping early](#stopping-where-values-stay-the-same) compares a result with the one before by identity only where its provenance cannot tell them apart and its cause differs. In this chain that is the end of it, which nobody reads: 2 identities an input, and 128.8 microseconds and not 505.5. With small values the two take the same time: 32 to 42 microseconds at 1 and 16 numbers, before and after.
 
 ## Stopping where values stay the same
 
