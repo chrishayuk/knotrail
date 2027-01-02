@@ -65,10 +65,10 @@ enum Verdict {
     /// No current result is held.
     Unknown,
 }
-fn is_same<V>(held: &Kept<V>, cold: &Kept<V>) -> bool {
+fn is_same<O: Operations>(ops: &O, held: &Kept<O::Value>, cold: &Kept<O::Value>) -> bool {
     held.cause == cold.cause
         && match (&held.held, &cold.held) {
-            (Held::Value { identity: a, .. }, Held::Value { identity: b, .. }) => a == b,
+            (Held::Value { .. }, Held::Value { .. }) => held.identity(ops) == cold.identity(ops),
             (Held::Pending(a), Held::Pending(b)) => a == b,
             _ => false,
         }
@@ -129,7 +129,7 @@ impl<O: Operations> Comparison<'_, '_, '_, O> {
         };
         let is_traced = self.held.traces.covers(place.1);
         let has_same_history = !is_traced || origin.provenance == cold.provenance;
-        match is_same(kept, &cold.kept) && has_same_history {
+        match is_same(self.held.ops, kept, &cold.kept) && has_same_history {
             true => Verdict::Same,
             false => Verdict::Differs,
         }

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- **A compute session works out a result's identity only when something asks for it** ([#164](https://github.com/chrishayuk/knotrail/issues/164)): a reader that depends on the value alone, a save, a checkpoint, `check`, the effects of a probe, or what a change reports. Before, every result was given to `Operations::identity` as soon as it was made. With `Dependence::History`, the default, a chain over rows of 12,000 numbers took 90 microseconds an input and not 552, against 64 for a plain loop, and asked for one identity an input and not 13. With `Dependence::Value` every reader needs the identity of what it read, so it took 513 and not 554. No identity, cause, value or file changes: a result's identity is the same whenever it is worked out, and every copy of a result shares it.
+
 ## [v0.12.0](https://github.com/chrishayuk/knotrail/releases/tag/v0.12.0) — 2027-01-02
 
 **The compact form writes less.** A large commit to a compact repository is written as what it changes, with a list of edits that names what the graph already has, and a compaction names each occurrence by its place in a table. A graph of 5.1 million occurrences and 15.3 million uses takes 509 MB compacted, not 687 MB. One commit that changes 1.8 million of its records adds 33.6 MB, not 360 MB, and takes as long as before. The compact form is still an experiment, behind the feature `dense`: the form on disk can change in a later version.

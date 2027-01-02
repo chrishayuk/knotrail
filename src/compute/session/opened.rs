@@ -75,7 +75,7 @@ impl<O: Operations> Session<O> {
             written: last,
         } = rows;
         let is_true = |held: &Held<O::Value>| match held {
-            Held::Value { identity, value } => self.ops.identity(value) == *identity,
+            Held::Value { identity, value } => identity.agrees(&self.ops, value),
             Held::Pending(_) => true,
         };
         let mut damaged = 0;

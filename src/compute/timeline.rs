@@ -1,5 +1,5 @@
 //! Results of every operation at every tick, stored once per cause.
-use super::{runs::Runs, unread::Seen, Place, Wait};
+use super::{runs::Runs, unread::Seen, Operations, Place, Wait};
 use crate::{ordered2::Prefix, Id, Pin};
 use std::{
     borrow::Borrow,
@@ -7,7 +7,7 @@ use std::{
     hash::{BuildHasherDefault, Hash, Hasher},
     sync::{
         atomic::{AtomicUsize, Ordering::Relaxed},
-        Arc,
+        Arc, OnceLock,
     },
 };
 
@@ -21,13 +21,54 @@ pub(super) struct Kept<V> {
 }
 #[derive(Debug)]
 pub(super) enum Held<V> {
-    Value { identity: Pin, value: Arc<V> },
+    Value { identity: Identity, value: Arc<V> },
     Pending(Arc<[Wait]>),
+}
+/// The identity of a held value, worked out the first time something asks for it: a
+/// reader that depends on the value alone, a save, a checkpoint or a comparison. Most
+/// results are never asked, and for large values the digest is most of the work. Every
+/// copy of a result shares it, so it is worked out once.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Identity(Arc<OnceLock<Pin>>);
+impl Identity {
+    /// One that is known already, as when a result is read back.
+    pub fn known(identity: Pin) -> Self {
+        Self(Arc::new(OnceLock::from(identity)))
+    }
+    /// One that is worked out only when it is asked for.
+    pub fn later() -> Self {
+        Self::default()
+    }
+    pub fn of<O: Operations>(&self, ops: &O, value: &O::Value) -> Pin {
+        self.named_by(value, |value| ops.identity(value))
+    }
+    /// The same, for whoever has a function in place of the operations.
+    pub fn named_by<V>(&self, value: &V, identity: impl FnOnce(&V) -> Pin) -> Pin {
+        *self.0.get_or_init(|| identity(value))
+    }
+    /// Whether the value has this identity, worked out again now. If nothing knew it
+    /// before, the value is whatever it is, and it is known from now on.
+    pub fn agrees<O: Operations>(&self, ops: &O, value: &O::Value) -> bool {
+        let now = ops.identity(value);
+        *self.0.get_or_init(|| now) == now
+    }
+    #[cfg(test)]
+    pub fn is_known(&self) -> bool {
+        self.0.get().is_some()
+    }
 }
 impl<V> Kept<V> {
     pub fn value(&self) -> Option<&V> {
         match &self.held {
             Held::Value { value, .. } => Some(value),
+            Held::Pending(_) => None,
+        }
+    }
+    /// The identity of its value, worked out now if nothing asked before. None if it
+    /// is pending.
+    pub fn identity<O: Operations<Value = V>>(&self, ops: &O) -> Option<Pin> {
+        match &self.held {
+            Held::Value { identity, value } => Some(identity.of(ops, value)),
             Held::Pending(_) => None,
         }
     }
@@ -43,7 +84,7 @@ impl<V> Clone for Kept<V> {
     fn clone(&self) -> Self {
         let held = match &self.held {
             Held::Value { identity, value } => Held::Value {
-                identity: *identity,
+                identity: identity.clone(),
                 value: value.clone(),
             },
             Held::Pending(waits) => Held::Pending(waits.clone()),
@@ -446,11 +487,28 @@ mod tests {
     use super::*;
 
     const TICKS: u64 = 40;
+    /// Every copy shares the identity, which is worked out once, when it is first asked for.
+    #[test]
+    fn an_identity_is_worked_out_once_when_it_is_first_asked_for() {
+        let asked = std::cell::Cell::new(0);
+        let name = |value: &u8| {
+            asked.set(asked.get() + 1);
+            [*value; 32]
+        };
+        let first = Identity::later();
+        let copy = first.clone();
+        assert!(!first.is_known());
+        assert_eq!(copy.named_by(&7, name), [7; 32]);
+        assert!(first.is_known());
+        assert_eq!(first.named_by(&7, name), [7; 32]);
+        assert_eq!(asked.get(), 1);
+        assert!(Identity::known([2; 32]).is_known());
+    }
     fn kept(cause: u8) -> Kept<u8> {
         Kept {
             cause: [cause; 32],
             held: Held::Value {
-                identity: [cause; 32],
+                identity: Identity::known([cause; 32]),
                 value: Arc::new(cause),
             },
             seen: None,

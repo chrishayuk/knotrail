@@ -7,7 +7,7 @@ use crate::{
         pass,
         reach::{downstream, everything, Difference, Listed},
         step::{Done, Fresh},
-        timeline::{Held, Kept, Placed},
+        timeline::{Kept, Placed},
         trail, Operations, Place, Refusal, Trace,
     },
     ordered2::{Graph, Lookups},
@@ -271,10 +271,7 @@ impl<O: Operations> Session<O> {
     }
     fn shows(&self, (_, id): Place, result: Option<(&Kept<O::Value>, Pin)>) -> Shown {
         Shown {
-            value: result.map(|(kept, _)| match &kept.held {
-                Held::Value { identity, .. } => Some(*identity),
-                Held::Pending(_) => None,
-            }),
+            value: result.map(|(kept, _)| kept.identity(&self.ops)),
             provenance: result
                 .map(|result| result.1)
                 .filter(|_| self.traces().covers(id)),

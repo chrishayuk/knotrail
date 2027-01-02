@@ -2,7 +2,7 @@
 use super::{gate::Sound, sql};
 use crate::{
     compute::{
-        timeline::{Held, Kept},
+        timeline::{Held, Identity, Kept},
         Codec, Topic, Wait,
     },
     ordered2::wire::{Reader, Writer},
@@ -32,9 +32,17 @@ pub(super) struct Bytes {
     pub digest: Pin,
 }
 impl Bytes {
-    pub fn of<C: Codec>(codec: &C, kept: &Kept<C::Value>) -> Self {
+    /// `identity` names a value, if nothing asked for it before.
+    pub fn of<C: Codec>(
+        codec: &C,
+        kept: &Kept<C::Value>,
+        identity: impl Fn(&C::Value) -> Pin,
+    ) -> Self {
         let (kind, identity, value) = match &kept.held {
-            Held::Value { identity, value } => (VALUE, *identity, codec.encode(value)),
+            Held::Value {
+                identity: is,
+                value,
+            } => (VALUE, is.named_by(&**value, identity), codec.encode(value)),
             Held::Pending(waits) => (PENDING, [0; 32], write_waits(waits)),
         };
         let mut bytes = Self {
@@ -75,7 +83,7 @@ impl Bytes {
         }
         let held = match self.kind {
             VALUE => Held::Value {
-                identity: self.identity,
+                identity: Identity::known(self.identity),
                 value: Arc::new(codec.decode(&self.value)?),
             },
             PENDING => Held::Pending(read_waits(&self.value).ok()?),

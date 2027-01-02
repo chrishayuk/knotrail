@@ -91,6 +91,16 @@ So depending on the value alone pays when operations are expensive, or when the 
 cargo run --release --locked -p knotrail --example propagation --all-features -- 100000
 ```
 
+**A value's identity is worked out only when something asks for it:** a reader that depends on the value alone, a save, a checkpoint, `check`, the effects of a probe, or what a change reports. A reader by history names its input by how it came about, so with large values the default costs much less than depending on the value. A chain of 12 operations over rows of numbers, one input a tick, one worker, on an M3 Max, in microseconds for one input, median of five:
+
+| Numbers in a row | Plain loop | Session, history | Session, value | Identities asked, history | Identities asked, value |
+|---:|---:|---:|---:|---:|---:|
+| 1,000 | 4.7 | 37.7 | 73.7 | 1 | 12 |
+| 4,000 | 18.9 | 51.9 | 190.3 | 1 | 12 |
+| 12,000 | 63.6 | 90.4 | 513.3 | 1 | 12 |
+
+The one identity by history is that of the observation, which is part of the cause of what observed it. When every identity was worked out as soon as a result was made, it was 13 for each input, and the session by history took 551.8 microseconds at 12,000 numbers.
+
 ## Stopping where values stay the same
 
 To give every result its provenance, a change has to be followed to the end, even behind a value that did not change. `Session::skip_provenance` lets the engine stop there, unless something further on depends on history. The same swap as above with a chain behind it, without and with one audit of the total, fastest of five on the same busy machine:
