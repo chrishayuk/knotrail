@@ -87,6 +87,12 @@ pub enum Step {
     /// changes of older chunks, and only in a dense repository.
     #[cfg(feature = "dense")]
     Later,
+    /// The same, published in packs: made ready before the lock, and named under it.
+    #[cfg(feature = "dense")]
+    LaterPacked,
+    /// A new graph imported into the dense form while its rows arrive.
+    #[cfg(feature = "dense")]
+    ImportDense,
     /// The same for uses: one for every node at first, and then another target for one.
     #[cfg(feature = "dense")]
     Uses,
@@ -267,6 +273,25 @@ impl History {
                 let value = 1000 + i64::from(tip[0]);
                 let next = commit(&store, &[tip], &[put(1, value), put(NODES, value)])?;
                 repo.publish(MAIN, &next, &[])?;
+            }
+            #[cfg(feature = "dense")]
+            Step::LaterPacked => {
+                let store = repo.load(Verify::OnRead)?;
+                let tip = repo.head(MAIN)?.unwrap();
+                let value = 2000 + i64::from(tip[0]);
+                let edits: Vec<_> = (1..=NODES).step_by(3).map(|id| put(id, value)).collect();
+                let next = commit(&store, &[tip], &edits)?;
+                repo.publish_packed(MAIN, &next, &[])?;
+            }
+            #[cfg(feature = "dense")]
+            Step::ImportDense => {
+                let row = |id: u64| {
+                    let Edit::PutNode(_, body) = put(id, i64::try_from(id).unwrap()) else {
+                        unreachable!()
+                    };
+                    Ok((id, body, vec![one(id)]))
+                };
+                _ = repo.import_dense(MAIN, [7; 32], (1..=NODES).map(row), &[])?;
             }
             #[cfg(feature = "dense")]
             Step::Uses => {
