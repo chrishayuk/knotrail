@@ -11,6 +11,7 @@ import SwiftUI
     .defaultSize(width: 1320, height: 850)
     .commands {
       CommandGroup(after: .newItem) { OpenLiveGraph() }
+      CommandMenu("Research") { OpenLab() }
       CommandGroup(replacing: .newItem) {
         Button("Open Repository…") { model.open() }.keyboardShortcut("o")
         Button("Save Repository As…") { model.save() }.keyboardShortcut("s")
@@ -27,6 +28,10 @@ import SwiftUI
       LiveGraph().frame(minWidth: 980, minHeight: 620)
     }
     .defaultSize(width: 1100, height: 720)
+    Window("Learning Lab", id: WindowName.lab) {
+      LearningLab().frame(minWidth: 960, minHeight: 650)
+    }
+    .defaultSize(width: 1140, height: 780)
   }
 }
 
@@ -39,7 +44,18 @@ private struct OpenLiveGraph: View {
     }.keyboardShortcut("l", modifiers: [.command, .shift])
   }
 }
-private enum WindowName { static let live = "live" }
+private struct OpenLab: View {
+  @Environment(\.openWindow) private var openWindow
+  var body: some View {
+    Button { openWindow(id: WindowName.lab) } label: {
+      Label("Learning Lab", systemImage: "flask")
+    }
+  }
+}
+private enum WindowName {
+  static let live = "live"
+  static let lab = "learning-lab"
+}
 
 private let accent = Color.blue
 
@@ -123,6 +139,7 @@ struct Workbench: View {
         }
       }
       Section("Run") { OpenLiveGraph() }
+      Section("Research") { OpenLab() }
       Section("Repositories") {
         Button {
           m.perform("demo", title: "Power grid")

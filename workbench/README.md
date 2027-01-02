@@ -2,6 +2,16 @@
 
 A native graph explorer for macOS 14 or later, on Apple silicon and Intel.
 
+## Inspect a learning history
+
+Choose **Research → Learning Lab** in the sidebar or menu bar. The lab opens in its own window. Choose **Explore Sample** for an illustrative sorting experiment or **Import Recording…** for a consumer's JSON file. A failed import leaves the current recording in place.
+
+1. Select **Preserve ties**. Step from the baseline to R1, R2 and R3 to see acquisition, loss and recovery. Select any earlier revision to inspect its decision and evidence. Clear **Changed only** to see the example that passed throughout.
+2. Compare all transitions with the endpoints. The first and last results hide one gain and one loss of the same capability. The figures at the top cover the whole recording. The change under the selected revision covers only the selected panel.
+3. Choose **Interference Explorer**. Select a proposal, then select Gain or Loss on the canvas to highlight the corresponding observation. Search by proposal or shared address. Paired observations are separate evidence. A shared address alone cannot explain a loss on another panel.
+
+The lab reads a local recording without running the producer, changing a repository or publishing a revision. See the [recording format](LearningLab.md) to export results from another application.
+
 ## Get the app
 
 Download **Knotrail-Workbench-*version*-macos.zip** from the [latest release](https://github.com/chrishayuk/knotrail/releases/latest) that has it, unpack it and move the app to Applications. Neither Xcode nor Rust is needed.

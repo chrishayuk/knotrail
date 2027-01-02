@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **A Learning Lab in Workbench, as an experiment.** It reads the recording of a learner from a JSON file and shows when each ability was gained, lost and recovered from one revision to the next. A sample comes with the app. [The format of a recording](workbench/LearningLab.md).
+
 ## [v0.12.0](https://github.com/chrishayuk/knotrail/releases/tag/v0.12.0) — 2027-01-02
 
 **The compact form writes less.** A large commit to a compact repository is written as what it changes, with a list of edits that names what the graph already has, and a compaction names each occurrence by its place in a table. A graph of 5.1 million occurrences and 15.3 million uses takes 509 MB compacted, not 687 MB. One commit that changes 1.8 million of its records adds 33.6 MB, not 360 MB, and takes as long as before. The compact form is still an experiment, behind the feature `dense`: the form on disk can change in a later version.
