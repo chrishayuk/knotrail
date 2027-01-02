@@ -6,7 +6,7 @@ The run was repeated in a second folder. Models, fixtures, summary, the ambiguit
 
 ## What differs from the plan
 
-- **The frozen binary was lost.** `experiment.py` pinned the hash of a build in `/private/tmp` that a restart removed. The binary was built again from this branch and the pin was changed to the new build (`c7fa65ef…`). Whether the first build was ever run against these fixtures is not recorded, so "no tuning after seeing results" rests on the commit history alone.
+- **The frozen binary was lost.** `experiment.py` pinned the hash of a build in `/private/tmp` that a restart removed. The binary was built again from this branch and the pin was changed to the new build (`c7fa65ef…`). After the branch with the abstraction study was merged in, the experiments here build against Learn 0.2.0-alpha.1, so the pin changed once more (`f4c0cddf…`). Models, fixtures and every report replayed equal from the merged revision. Whether the first build was ever run against these fixtures is not recorded, so "no tuning after seeing results" rests on the commit history alone.
 - **The transfer probe needed a repair.** Its fit published a commit with a parent onto a branch that did not exist yet, which the engine refuses. The fork's branch is now started at the parent first, in a second write. The repair was made after the first failed fit and before any transfer result was seen.
 - **Noise is not in the fixtures.** The protocol names it. No variant generates it, so it was not tested.
 - The transfer probe is an added stage, written after the first stage was inspected, as its own header says.
