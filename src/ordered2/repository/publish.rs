@@ -1269,16 +1269,28 @@ mod tests {
                 format!("pack {pin:?} {length} {} {}", pack.objects, digest(&bytes))
             })
             .collect();
-        let rows = "SELECT s.level, s.pin, s.length, s.objects, p.data
-            FROM knotrail_segment s JOIN knotrail_part p USING(part)";
+        // A segment is in parts, one after another from its first.
+        let rows = "SELECT level, pin, length, objects, part FROM knotrail_segment";
         let mut rows = repo.db.prepare(rows).unwrap();
         let rows = rows.query_map([], |row| {
             let (level, pin) = (row.get::<_, i64>(0)?, row.get::<_, Vec<u8>>(1)?);
             let (length, objects) = (row.get::<_, i64>(2)?, row.get::<_, i64>(3)?);
-            let data = digest(&row.get::<_, Vec<u8>>(4)?);
-            Ok(format!("segment {level} {pin:?} {length} {objects} {data}"))
+            Ok((level, pin, length, objects, row.get::<_, i64>(4)?))
         });
-        named.extend(rows.unwrap().map(Result::unwrap));
+        let rows: Vec<_> = rows.unwrap().map(Result::unwrap).collect();
+        for (level, pin, length, objects, first) in rows {
+            let parts = usize::try_from(length)
+                .unwrap()
+                .div_ceil(super::super::segments::PART);
+            let last = first + i64::try_from(parts).unwrap();
+            let all = "SELECT data FROM knotrail_part WHERE part >= ?1 AND part < ?2 ORDER BY part";
+            let mut parts = repo.db.prepare(all).unwrap();
+            let data = parts.query_map([first, last], |row| row.get::<_, Vec<u8>>(0));
+            let data: Vec<u8> = data.unwrap().flat_map(Result::unwrap).collect();
+            assert_eq!(i64::try_from(data.len()).unwrap(), length);
+            let data = digest(&data);
+            named.push(format!("segment {level} {pin:?} {length} {objects} {data}"));
+        }
         named.sort();
         let mut features = repo.db.prepare(sql::FEATURES).unwrap();
         let features = features
